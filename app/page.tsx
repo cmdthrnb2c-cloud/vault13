@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
+import { listedSoldOut } from "@/lib/commerce";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
 type Product = {
   name: string;
@@ -8,6 +9,7 @@ type Product = {
   price: string;
   stock: number;
   image: string;
+  listing_status?: string | null;
 };
 
 type QPayUrl = {
@@ -321,7 +323,7 @@ return (
   ҮЛДЭГДЭЛ: {product.stock}
 </p>
 
-{product.stock > 0 ? (
+{product.stock > 0 && !listedSoldOut(product) ? (
   <button
    
 onClick={(e) => {
@@ -420,17 +422,17 @@ onClick={(e) => {
 </div>
 
       <button
+        disabled={!selectedProduct || listedSoldOut(selectedProduct) || !(selectedProduct.stock > 0)}
 onClick={() => {
-  if (selectedProduct) {
-    setCart((prev) => prev + 1);
-    setCartItems((prev) => [...prev, selectedProduct]);
-  }
+  if (!selectedProduct || listedSoldOut(selectedProduct) || !(selectedProduct.stock > 0)) return;
+  setCart((prev) => prev + 1);
+  setCartItems((prev) => [...prev, selectedProduct]);
   setSelectedProduct(null);
   setCheckoutOpen(true);
 }}
-        className="w-full bg-white text-black mt-6 py-4 font-bold"
+        className="w-full bg-white text-black mt-6 py-4 font-bold disabled:cursor-not-allowed disabled:bg-red-600 disabled:text-white"
       >
-        ХУДАЛДАН АВАХ
+        {selectedProduct && (listedSoldOut(selectedProduct) || !(selectedProduct.stock > 0)) ? "SOLD OUT" : "ХУДАЛДАН АВАХ"}
       </button>
     </div>
   </div>

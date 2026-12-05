@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { adminFetch } from "@/lib/admin-browser";
 import { formatMnt } from "@/lib/commerce";
 import {
@@ -13,13 +13,14 @@ import {
 } from "@/lib/inventory";
 import type { DailySales } from "@/lib/sales";
 
-export type AdminTab = "overview" | "inventory" | "orders" | "products" | "settings";
+export type AdminTab = "overview" | "inventory" | "orders" | "products" | "chat" | "settings";
 
 const TABS: { id: AdminTab; label: string }[] = [
   { id: "overview", label: "Тойм" },
   { id: "inventory", label: "Нөөц" },
   { id: "orders", label: "Захиалга" },
   { id: "products", label: "Бараа" },
+  { id: "chat", label: "Чат" },
   { id: "settings", label: "Тохиргоо" },
 ];
 
@@ -32,12 +33,19 @@ export function AdminTabs({
   onChange: (tab: AdminTab) => void;
   lowStockCount: number;
 }) {
+  const selectedRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    selectedRef.current?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [tab]);
+
   return (
     <nav className="sticky top-0 z-20 -mx-6 mt-6 flex gap-2 overflow-x-auto border-y border-white/10 bg-black/95 px-6 py-3 backdrop-blur">
       {TABS.map((item) => (
         <button
           key={item.id}
           type="button"
+          ref={tab === item.id ? selectedRef : undefined}
           onClick={() => onChange(item.id)}
           className={`shrink-0 min-h-11 rounded-full px-4 text-sm ${
             tab === item.id ? "bg-white text-black" : "border border-white/20 text-white/80"
@@ -271,7 +279,8 @@ export function InventoryPanel({
                 <div className="min-w-0">
                   <h3 className="font-semibold">{product.name}</h3>
                   <p className="mt-1 text-xs tracking-wider text-gray-500">{product.category}</p>
-                  <p className={`mt-2 text-sm ${low ? "text-amber-200" : "text-gray-300"}`}>
+                  <p className={`mt-2 text-sm ${product.listing_status === "sold_out" || low ? "text-amber-200" : "text-gray-300"}`}>
+                    {product.listing_status === "sold_out" ? "Дууссан гэж тэмдэглэсэн. " : ""}
                     Нийт бэлэн: {units} ш
                   </p>
                 </div>
