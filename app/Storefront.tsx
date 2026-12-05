@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { listedSoldOut } from "@/lib/commerce";
 import { hasPreorderOption, sellableStock } from "@/lib/inventory";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
 type ProductVariant = {
@@ -21,6 +22,7 @@ type Product = {
   images?: string[];
   videos?: string[];
   availability?: string;
+  listing_status?: string | null;
   store?: string;
   description?: string;
   variants?: ProductVariant[];
@@ -186,6 +188,10 @@ const selectedSizeStock =
 
 const addSelectedProductToCart = () => {
   if (!selectedProduct) return false;
+  if (listedSoldOut(selectedProduct)) {
+    alert("Энэ бараа одоогоор дууссан.");
+    return false;
+  }
 
   let cartItem: Product = selectedProduct;
 
@@ -578,6 +584,8 @@ onClick={(e) => {
                   <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-[#f26a35]/15 bg-[#3a1e12] px-3 py-2 text-[9px] font-semibold tracking-[0.06em] text-[#ff713d] sm:px-4 sm:text-[10px]">
                     <span aria-hidden="true">◷</span><span>УРЬДЧИЛСАН ЗАХИАЛГА</span>
                   </span>
+                ) : listedSoldOut(selectedProduct) ? (
+                  <span className="border border-red-400/30 px-3 py-2 text-[10px] tracking-[0.18em] text-red-300">SOLD OUT</span>
                 ) : (isVariantProduct
                     ? selectedVariant?.sizes.some((item) => item.stock > 0)
                     : selectedProduct.stock > 0) ? (
@@ -700,7 +708,9 @@ onClick={(e) => {
                 <div className="flex items-center justify-between gap-4 py-2">
                   <span className="text-xs text-white/45">Үлдэгдэл</span>
                   <span className="text-xs text-white/85">
-                    {isVariantProduct
+                    {listedSoldOut(selectedProduct)
+                      ? "Дууссан"
+                      : isVariantProduct
                       ? selectedVariantPreorder
                         ? "Захиалгаар"
                         : selectedSize
@@ -725,9 +735,11 @@ onClick={(e) => {
                 <button
                   type="button"
                   disabled={
-                    isVariantProduct
-                      ? !selectedSize || (!selectedVariantPreorder && selectedSizeStock <= 0)
-                      : !isPreorderProduct(selectedProduct) && selectedProduct.stock <= 0
+                    listedSoldOut(selectedProduct) || (
+                      isVariantProduct
+                        ? !selectedSize || (!selectedVariantPreorder && selectedSizeStock <= 0)
+                        : !isPreorderProduct(selectedProduct) && selectedProduct.stock <= 0
+                    )
                   }
                   onClick={addSelectedProductToCart}
                   className="w-full border border-[#b99a63]/70 px-5 py-4 text-[11px] font-semibold tracking-[0.16em] text-[#d7bd8d] transition hover:bg-[#b99a63]/10 disabled:cursor-not-allowed disabled:opacity-40"
@@ -737,9 +749,11 @@ onClick={(e) => {
                 <button
                   type="button"
                   disabled={
-                    isVariantProduct
-                      ? !selectedSize || (!selectedVariantPreorder && selectedSizeStock <= 0)
-                      : !isPreorderProduct(selectedProduct) && selectedProduct.stock <= 0
+                    listedSoldOut(selectedProduct) || (
+                      isVariantProduct
+                        ? !selectedSize || (!selectedVariantPreorder && selectedSizeStock <= 0)
+                        : !isPreorderProduct(selectedProduct) && selectedProduct.stock <= 0
+                    )
                   }
                   onClick={() => {
                     if (!addSelectedProductToCart()) return;

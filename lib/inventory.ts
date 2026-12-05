@@ -22,6 +22,7 @@ export type InventoryProduct = {
   description?: string | null;
   variants?: ProductVariant[] | null;
   low_stock_threshold?: number | null;
+  listing_status?: "available" | "sold_out" | string | null;
 };
 
 export type OrderLine = {
@@ -222,6 +223,14 @@ export function mapInventoryError(error: unknown) {
     return {
       status: 409,
       error: "Бараа эсвэл сонгосон өнгө/размер олдсонгүй.",
+      details,
+    };
+  }
+
+  if (details.includes("INVALID_IDEMPOTENCY")) {
+    return {
+      status: 400,
+      error: "Захиалгын давхардал хамгаалах түлхүүр буруу байна.",
       details,
     };
   }

@@ -45,7 +45,7 @@ export async function POST(request: Request) {
     const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
       .from("products")
-      .select("id, name, category, price, image, stock, availability, variants")
+      .select("id, name, category, price, image, stock, availability, variants, listing_status")
       .in("id", productIds);
 
     if (error) throw error;

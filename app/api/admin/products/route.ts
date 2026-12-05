@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-access";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
-import { normalizeAvailability, parsePrice, supportsVariants } from "@/lib/commerce";
+import { normalizeAvailability, normalizeListingStatus, parsePrice, supportsVariants, type ListingStatus } from "@/lib/commerce";
 import { sellableStock, type ProductVariant } from "@/lib/inventory";
 
 type ProductInput = {
@@ -19,8 +19,14 @@ type ProductInput = {
   description?: unknown;
   variants?: unknown;
   low_stock_threshold?: unknown;
+  listing_status?: unknown;
   updates?: Record<string, unknown>;
 };
+
+function validListingStatus(value: unknown): ListingStatus | null {
+  if (value === "available" || value === "sold_out") return value;
+  return null;
+}
 
 function validThreshold(value: unknown) {
   const threshold = Number(value);
@@ -105,6 +111,10 @@ function validateProduct(input: ProductInput) {
     ? 2
     : validThreshold(input.low_stock_threshold);
   if (lowStockThreshold === null) return null;
+  const listingStatus = input.listing_status === undefined
+    ? "available"
+    : validListingStatus(input.listing_status);
+  if (!listingStatus) return null;
 
   return {
     name,
@@ -115,6 +125,7 @@ function validateProduct(input: ProductInput) {
     videos,
     stock: stockForSave(stock, input.variants),
     low_stock_threshold: lowStockThreshold,
+    listing_status: listingStatus,
     availability: normalizeAvailability(input.availability),
     description,
     ...(input.variants !== undefined ? { variants: input.variants } : {}),
@@ -307,6 +318,14 @@ export async function PATCH(request: Request) {
 
   if ("availability" in source) {
     updates.availability = normalizeAvailability(source.availability);
+  }
+
+  if ("listing_status" in source) {
+    const listingStatus = validListingStatus(source.listing_status);
+    if (!listingStatus) {
+      return NextResponse.json({ error: "Борлуулалтын төлөв буруу байна." }, { status: 400 });
+    }
+    updates.listing_status = normalizeListingStatus(listingStatus);
   }
 
   if ("store" in source) {

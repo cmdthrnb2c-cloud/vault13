@@ -1,4 +1,4 @@
-import { normalizeAvailability, parsePrice } from "@/lib/commerce";
+import { listedSoldOut, normalizeAvailability, parsePrice } from "@/lib/commerce";
 import type { OrderLine, ProductVariant } from "@/lib/inventory";
 
 export type RequestedLine = {
@@ -17,6 +17,7 @@ export type CatalogProduct = {
   stock: number;
   availability?: string | null;
   variants?: ProductVariant[] | null;
+  listing_status?: string | null;
 };
 
 export function resolveOrderItems(products: CatalogProduct[], requestedItems: RequestedLine[]) {
@@ -46,6 +47,10 @@ export function resolveOrderItems(products: CatalogProduct[], requestedItems: Re
     const product = productMap.get(Number(requested.id));
     if (!product) {
       return { error: "Бараа олдсонгүй.", status: 409 as const };
+    }
+
+    if (listedSoldOut(product)) {
+      return { error: `${product.name} одоогоор дууссан.`, status: 409 as const };
     }
 
     const quantity = Number(requested.quantity);

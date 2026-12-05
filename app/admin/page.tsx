@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { ChatPanel } from "./chat-panel";
+import { ProductBrowser } from "./product-browser";
 import { AdminTabs, InventoryPanel, ManualOrderForm, OverviewPanel, type AdminTab } from "./panels";
 import { adminFetch, setAdminAccessToken } from "@/lib/admin-browser";
-import { formatMnt, normalizeAvailability, PREORDER_ORDER_STATUSES, supportsVariants, ulaanbaatarDate } from "@/lib/commerce";
+import { categoryFitsStore, formatMnt, normalizeAvailability, normalizeListingStatus, PREORDER_ORDER_STATUSES, SHOP_CATEGORIES, supportsVariants, ulaanbaatarDate } from "@/lib/commerce";
 import { lowStockLines, type AdminOrder, type InventoryProduct, type ProductVariant, type StockAlert } from "@/lib/inventory";
 import { summarizeDailySales } from "@/lib/sales";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
@@ -74,6 +76,7 @@ export default function AdminPage() {
     stock: "0",
     lowStockThreshold: "2",
     availability: "IN_STOCK",
+    listingStatus: "available" as "available" | "sold_out",
     description: "",
     image: "",
     images: [] as string[],
@@ -299,6 +302,7 @@ const resetProductForm = () => {
    stock: "0",
    lowStockThreshold: "2",
    availability: "IN_STOCK",
+   listingStatus: "available" as const,
    description: "",
    image: "",
    images: [],
@@ -323,6 +327,7 @@ const editProduct = (product: AdminProduct) => {
    stock: String(product.stock ?? 0),
    lowStockThreshold: String(product.low_stock_threshold ?? 2),
    availability: normalizeAvailability(product.availability),
+   listingStatus: normalizeListingStatus(product.listing_status),
    description: String(product.description ?? ""),
    image: String(product.image ?? existingImages[0] ?? ""),
    images: existingImages,
@@ -401,6 +406,7 @@ const saveProduct = async () => {
        stock: Number(productForm.stock),
        low_stock_threshold: Number(productForm.lowStockThreshold),
        availability: productForm.availability,
+       listing_status: productForm.listingStatus,
        description: productForm.description,
        image,
        images,
@@ -823,8 +829,18 @@ if (!loggedIn) {
         </>
         )}
 
+        {tab === "chat" && <ChatPanel />}
+
         {tab === "products" && (
-        <section className="mt-10 border border-white/20 p-6">
+        <>
+        <ProductBrowser
+          products={products}
+          onEdit={(product) => editProduct(product)}
+          onUpdated={(product) => {
+            setProducts((current) => current.map((item) => item.id === product.id ? product : item));
+          }}
+        />
+        <section className="mt-6 border border-white/20 p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 className="text-xl font-bold">БҮТЭЭГДЭХҮҮН УДИРДАХ</h2>
             <button type="button" onClick={resetProductForm} className="border border-white/30 px-4 py-2">
@@ -861,32 +877,33 @@ if (!loggedIn) {
             </label>
             <label className="space-y-2 text-sm text-gray-300">
               <span>Дэлгүүр</span>
-              <select value={productForm.store} onChange={(event) => setProductForm({
-                ...productForm,
-                store: event.target.value as "watches" | "culture",
-                category: event.target.value === "culture" ? "MUSIC_MERCH" : "WATCHES",
-              })} className="w-full border border-white/20 bg-black p-3">
+              <select value={productForm.store} onChange={(event) => {
+                const store = event.target.value as "watches" | "culture";
+                const category = categoryFitsStore(productForm.category, store)
+                  ? productForm.category
+                  : store === "watches" ? "WATCHES" : "CLOTHING";
+                setProductForm({ ...productForm, store, category });
+              }} className="w-full border border-white/20 bg-black p-3">
                 <option value="watches">WATCHES</option>
                 <option value="culture">CULTURE</option>
               </select>
             </label>
             <label className="space-y-2 text-sm text-gray-300">
               <span>Ангилал</span>
-              <select value={productForm.category} onChange={(event) => setProductForm({ ...productForm, category: event.target.value })} className="w-full border border-white/20 bg-black p-3">
-                {productForm.store === "watches" ? (
-                  <>
-                    <option value="WATCHES">ЦАГ</option>
-                    <option value="ACCESSORIES">АКСЕССУАР</option>
-                  </>
-                ) : (
-                  <>
-                    <option value="MUSIC_MERCH">MUSIC MERCH</option>
-                    <option value="FOOTWEAR">FOOTWEAR</option>
-                    <option value="CLOTHING">CLOTHING</option>
-                    <option value="FILM_CINEMA">FILM / CINEMA</option>
-                    <option value="MUSIC_VINYL">MUSIC / VINYL</option>
-                    <option value="ACCESSORIES">ACCESSORIES</option>
-                  </>
+              <select value={productForm.category} onChange={(event) => {
+                const category = event.target.value;
+                const store = category === "WATCHES"
+                  ? "watches"
+                  : category === "ACCESSORIES"
+                    ? productForm.store
+                    : "culture";
+                setProductForm({ ...productForm, category, store });
+              }} className="w-full border border-white/20 bg-black p-3">
+                {SHOP_CATEGORIES.map((item) => (
+                  <option key={item.value} value={item.value}>{item.label}</option>
+                ))}
+                {!SHOP_CATEGORIES.some((item) => item.value === productForm.category) && (
+                  <option value={productForm.category}>{productForm.category}</option>
                 )}
               </select>
             </label>
@@ -899,6 +916,20 @@ if (!loggedIn) {
               <select value={productForm.availability} onChange={(event) => setProductForm({ ...productForm, availability: event.target.value })} className="w-full border border-white/20 bg-black p-3">
                 <option value="IN_STOCK">In stock (Бэлэн байгаа)</option>
                 <option value="PREORDER">Preorder (Урьдчилсан захиалга)</option>
+              </select>
+            </label>
+            <label className="space-y-2 text-sm text-gray-300">
+              <span>Борлуулалт</span>
+              <select
+                value={productForm.listingStatus}
+                onChange={(event) => setProductForm({
+                  ...productForm,
+                  listingStatus: event.target.value === "sold_out" ? "sold_out" : "available",
+                })}
+                className="min-h-11 w-full border border-white/20 bg-black p-3 text-base"
+              >
+                <option value="available">Бэлэн — зарах боломжтой</option>
+                <option value="sold_out">Дууссан — шинэ захиалга авахгүй</option>
               </select>
             </label>
             {productForm.variants.length > 0 ? (
@@ -980,7 +1011,7 @@ if (!loggedIn) {
                   <div>
                     <h3 className="font-bold">ӨНГӨ, РАЗМЕР, ҮЛДЭГДЭЛ</h3>
                     <p className="mt-1 max-w-xl text-xs text-gray-500">
-                      Цаг, хувцас, гутал, аксессуарт өнгөөр нь үлдэгдэл хөтөлнө. Размергүй бол нэг мөрөнд OS гэж бичнэ.
+                      Цаг, хувцас, гутал, хүрэм, аксессуарт өнгөөр нь үлдэгдэл хөтөлнө. Размергүй бол нэг мөрөнд OS гэж бичнэ.
                     </p>
                   </div>
                   <button
@@ -1209,6 +1240,7 @@ if (!loggedIn) {
             {adminMessage && <p className="self-center text-sm text-amber-200" role="status">{adminMessage}</p>}
           </div>
         </section>
+        </>
         )}
 
         {tab === "orders" && (
