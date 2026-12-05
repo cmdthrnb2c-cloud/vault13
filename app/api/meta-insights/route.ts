@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { hasAdminSession } from "@/lib/admin-auth";
+import { requireAdmin } from "@/lib/admin-access";
 import {
   getMetaInsightsReport,
   MetaMonitoringError,
 } from "@/lib/meta-monitoring";
 
 export async function GET(request: Request) {
-  if (!hasAdminSession(request)) {
+  if (!(await requireAdmin(request))) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 

@@ -1,11 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { createClient } from "@supabase/supabase-js";
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!
-);
+import { hasPreorderOption, sellableStock } from "@/lib/inventory";
+import { getBrowserSupabase } from "@/lib/supabase-browser";
 type ProductVariant = {
   color: string;
   price?: number;
@@ -115,6 +112,8 @@ const [products, setProducts] = useState<Product[]>(initialProducts);
 const [storefrontMedia, setStorefrontMedia] = useState<Record<string, string>>({});
  useEffect(() => {
   const fetchProducts = async () => {
+    const supabase = getBrowserSupabase();
+    if (!supabase) return;
     const { data, error } = await supabase
       .from("products")
       .select("*")
@@ -180,11 +179,7 @@ const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
 const [selectedSize, setSelectedSize] = useState("");
 
 const selectedVariant = selectedProduct?.variants?.[selectedVariantIndex] ?? null;
-const isVariantProduct = Boolean(
-  selectedProduct &&
-  ["CLOTHING", "FOOTWEAR"].includes(selectedProduct.category) &&
-  selectedProduct.variants?.length
-);
+const isVariantProduct = Boolean(selectedProduct?.variants?.length);
 const selectedVariantPreorder = selectedVariant?.availability === "PREORDER";
 const selectedSizeStock =
   selectedVariant?.sizes.find((item) => item.size === selectedSize)?.stock ?? 0;
@@ -395,7 +390,9 @@ return (
     return belongsToStore && matchesCategory;
   })
   .map((product, index) => {
-    const canAddToCart = isPreorderProduct(product) || product.stock > 0;
+    const unitsAvailable = sellableStock(product);
+    const canAddToCart = hasPreorderOption(product) || unitsAvailable > 0;
+    const needsVariant = (product.variants?.length ?? 0) > 0;
 
     return (
     <div
@@ -432,9 +429,9 @@ return (
         </h3>
 
 <div className="mt-3">
-  {isPreorderProduct(product) ? (
+  {unitsAvailable <= 0 && hasPreorderOption(product) ? (
     <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-[#f26a35]/15 bg-[#3a1e12] px-3 py-1.5 text-[9px] font-semibold tracking-[0.08em] text-[#ff713d]"><span aria-hidden="true">◷</span><span className="truncate">УРЬДЧИЛСАН ЗАХИАЛГА</span></span>
-  ) : product.stock > 0 ? (
+  ) : unitsAvailable > 0 ? (
     <span className="inline-flex items-center gap-2 rounded-full border border-[#18b957]/15 bg-[#092b1b] px-3 py-1.5 text-[9px] font-semibold tracking-[0.08em] text-[#20c866]"><span className="h-2 w-2 rounded-full bg-[#18c65b]" />БЭЛЭН</span>
   ) : (
     <span className="inline-flex rounded-full border border-red-400/25 bg-red-400/10 px-3 py-1.5 text-[9px] font-semibold tracking-[0.12em] text-red-300">ДУУССАН</span>
@@ -446,6 +443,10 @@ return (
     type="button"
 onClick={(e) => {
   e.stopPropagation();
+  if (needsVariant) {
+    setSelectedProduct(product);
+    return;
+  }
 
   setCart((prev) => prev + 1);
   setCartItems((prev) => [...prev, product]);
@@ -462,7 +463,7 @@ onClick={(e) => {
 
     className="mt-5 w-full rounded-full border border-white/20 py-3 text-[10px] font-semibold tracking-[0.14em] transition hover:border-white hover:bg-white hover:text-black"
   >
-    САГСАНД НЭМЭХ
+    {needsVariant ? "СОНГОХ" : "САГСАНД НЭМЭХ"}
   </button>
 ) : (
   <button
@@ -699,7 +700,13 @@ onClick={(e) => {
                 <div className="flex items-center justify-between gap-4 py-2">
                   <span className="text-xs text-white/45">Үлдэгдэл</span>
                   <span className="text-xs text-white/85">
-                    {isPreorderProduct(selectedProduct)
+                    {isVariantProduct
+                      ? selectedVariantPreorder
+                        ? "Захиалгаар"
+                        : selectedSize
+                          ? `${selectedSizeStock} ширхэг`
+                          : `${sellableStock(selectedProduct)} ширхэг`
+                      : isPreorderProduct(selectedProduct)
                       ? "Захиалгаар"
                       : selectedProduct.stock > 0
                         ? `${selectedProduct.stock} ширхэг`
@@ -945,6 +952,16 @@ onClick={(e) => {
     setQpayUrls([]);
     setQpayInvoiceId("");
     const requestStartedAt = performance.now();
+    let reservedOrderId: number | null = null;
+    let reservedToken = "";
+    const releaseReservation = async () => {
+      if (!reservedOrderId || !reservedToken) return;
+      await fetch("/api/orders/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: reservedOrderId, checkoutToken: reservedToken }),
+      }).catch(() => undefined);
+    };
 
     try {
       const orderItems = cartItems.map((item) => {
@@ -983,8 +1000,10 @@ onClick={(e) => {
         return;
       }
 
-      setQpayOrderId(Number(orderData.orderId));
-      setQpayCheckoutToken(orderData.checkoutToken);
+      reservedOrderId = Number(orderData.orderId);
+      reservedToken = String(orderData.checkoutToken ?? "");
+      setQpayOrderId(reservedOrderId);
+      setQpayCheckoutToken(reservedToken);
 
       const response = await fetch("/api/qpay/invoice", {
         method: "POST",
@@ -1001,6 +1020,7 @@ onClick={(e) => {
       );
 
       if (!response.ok) {
+        await releaseReservation();
         alert(data.error || "QPay нэхэмжлэл үүссэнгүй");
         return;
       }
@@ -1009,6 +1029,7 @@ onClick={(e) => {
       setQpayUrls(data.urls || []);
       setQpayInvoiceId(data.invoice_id || "");
     } catch {
+      await releaseReservation();
       alert("QPay сервертэй холбогдож чадсангүй.");
     } finally {
       qpayInvoiceRequestInFlight.current = false;
@@ -1086,10 +1107,13 @@ onClick={(e) => {
       );
 
       setCheckoutOpen(false);
-      const { data: refreshedProducts } = await supabase
-        .from("products")
-        .select("*")
-        .order("id", { ascending: false });
+      const supabase = getBrowserSupabase();
+      const { data: refreshedProducts } = supabase
+        ? await supabase
+          .from("products")
+          .select("*")
+          .order("id", { ascending: false })
+        : { data: null };
 
       if (refreshedProducts) setProducts(refreshedProducts as Product[]);
       setCart(0);

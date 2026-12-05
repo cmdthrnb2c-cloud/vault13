@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { hasAdminSession } from "@/lib/admin-auth";
+import { requireAdmin } from "@/lib/admin-access";
 import { createAdminSupabaseClient } from "@/lib/admin-supabase";
 
 export const runtime = "nodejs";
@@ -32,7 +32,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (!(await hasAdminSession(request))) {
+  if (!(await requireAdmin(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

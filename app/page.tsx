@@ -1,11 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
-import { createClient } from "@supabase/supabase-js";
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!
-);
+import { getBrowserSupabase } from "@/lib/supabase-browser";
 type Product = {
   name: string;
   category: string;
@@ -79,6 +75,8 @@ export default function Home() {
 const [products, setProducts] = useState(initialProducts);
  useEffect(() => {
   const fetchProducts = async () => {
+    const supabase = getBrowserSupabase();
+    if (!supabase) return;
     const { data, error } = await supabase
       .from("products")
       .select("*")
@@ -681,6 +679,11 @@ onClick={() => {
         return;
       }
 
+      const supabase = getBrowserSupabase();
+      if (!supabase) {
+        alert("Дэлгүүрийн холболт тохируулаагүй байна.");
+        return;
+      }
       const { error } = await supabase.from("orders").insert([
         {
           customer_name: customerName,
