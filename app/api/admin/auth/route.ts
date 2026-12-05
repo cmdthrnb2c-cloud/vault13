@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/admin-access";
 import {
   clearAdminSessionCookie,
   createAdminSessionCookie,
-  hasAdminSession,
   isValidAdminPassword,
 } from "@/lib/admin-auth";
 
 export async function GET(request: Request) {
   try {
-    return NextResponse.json({ authenticated: hasAdminSession(request) });
+    return NextResponse.json({ authenticated: await requireAdmin(request) });
   } catch {
     return NextResponse.json(
       { error: "Админы тохиргоо дутуу байна." },

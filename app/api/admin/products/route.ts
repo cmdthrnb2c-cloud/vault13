@@ -1,8 +1,9 @@
 
 import { NextResponse } from "next/server";
-import { hasAdminSession } from "@/lib/admin-auth";
+import { requireAdmin } from "@/lib/admin-access";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
-import { normalizeAvailability, parsePrice } from "@/lib/commerce";
+import { normalizeAvailability, parsePrice, supportsVariants } from "@/lib/commerce";
+import { sellableStock, type ProductVariant } from "@/lib/inventory";
 
 type ProductInput = {
   id?: unknown;
@@ -17,8 +18,21 @@ type ProductInput = {
   availability?: unknown;
   description?: unknown;
   variants?: unknown;
+  low_stock_threshold?: unknown;
   updates?: Record<string, unknown>;
 };
+
+function validThreshold(value: unknown) {
+  const threshold = Number(value);
+  return Number.isSafeInteger(threshold) && threshold >= 0 && threshold <= 100000
+    ? threshold
+    : null;
+}
+
+function stockForSave(stock: number, variants: unknown) {
+  if (!Array.isArray(variants) || variants.length === 0) return stock;
+  return sellableStock({ stock, variants: variants as ProductVariant[] });
+}
 
 function validUrlArray(value: unknown) {
   return Array.isArray(value) &&
@@ -80,12 +94,17 @@ function validateProduct(input: ProductInput) {
     (input.images !== undefined && !validUrlArray(input.images)) ||
     (input.videos !== undefined && !validUrlArray(input.videos)) ||
     (input.variants !== undefined && (
-      !["CLOTHING", "FOOTWEAR"].includes(category) ||
-      !validVariants(input.variants)
+      !validVariants(input.variants) ||
+      (Array.isArray(input.variants) && input.variants.length > 0 && !supportsVariants(category))
     ))
   ) {
     return null;
   }
+
+  const lowStockThreshold = input.low_stock_threshold === undefined
+    ? 2
+    : validThreshold(input.low_stock_threshold);
+  if (lowStockThreshold === null) return null;
 
   return {
     name,
@@ -94,7 +113,8 @@ function validateProduct(input: ProductInput) {
     image,
     images: images.length ? images : [image],
     videos,
-    stock,
+    stock: stockForSave(stock, input.variants),
+    low_stock_threshold: lowStockThreshold,
     availability: normalizeAvailability(input.availability),
     description,
     ...(input.variants !== undefined ? { variants: input.variants } : {}),
@@ -105,7 +125,7 @@ function validateProduct(input: ProductInput) {
 }
 
 export async function GET(request: Request) {
-  if (!hasAdminSession(request)) {
+  if (!(await requireAdmin(request))) {
     return NextResponse.json(
       { error: "Нэвтрэх шаардлагатай." },
       { status: 401 }
@@ -131,7 +151,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!hasAdminSession(request)) {
+  if (!(await requireAdmin(request))) {
     return NextResponse.json(
       { error: "Нэвтрэх шаардлагатай." },
       { status: 401 }
@@ -176,7 +196,7 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  if (!hasAdminSession(request)) {
+  if (!(await requireAdmin(request))) {
     return NextResponse.json(
       { error: "Нэвтрэх шаардлагатай." },
       { status: 401 }
@@ -263,9 +283,10 @@ export async function PATCH(request: Request) {
   }
 
   if ("variants" in source) {
+    const category = String(source.category ?? "");
     if (
-      !["CLOTHING", "FOOTWEAR"].includes(String(source.category ?? "")) ||
-      !validVariants(source.variants)
+      !validVariants(source.variants) ||
+      (Array.isArray(source.variants) && source.variants.length > 0 && !supportsVariants(category))
     ) {
       return NextResponse.json(
         { error: "Өнгө, размерын мэдээлэл буруу байна." },
@@ -273,6 +294,15 @@ export async function PATCH(request: Request) {
       );
     }
     updates.variants = source.variants;
+    updates.stock = stockForSave(Number(source.stock ?? 0), source.variants);
+  }
+
+  if ("low_stock_threshold" in source) {
+    const threshold = validThreshold(source.low_stock_threshold);
+    if (threshold === null) {
+      return NextResponse.json({ error: "Бага нөөцийн босго буруу байна." }, { status: 400 });
+    }
+    updates.low_stock_threshold = threshold;
   }
 
   if ("availability" in source) {
@@ -314,7 +344,7 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  if (!hasAdminSession(request)) {
+  if (!(await requireAdmin(request))) {
     return NextResponse.json(
       { error: "Нэвтрэх шаардлагатай." },
       { status: 401 }

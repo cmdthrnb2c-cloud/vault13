@@ -1,7 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { normalizeAvailability, PREORDER_ORDER_STATUSES } from "@/lib/commerce";
+import { useEffect, useMemo, useState } from "react";
+import { AdminTabs, InventoryPanel, ManualOrderForm, OverviewPanel, type AdminTab } from "./panels";
+import { adminFetch, setAdminAccessToken } from "@/lib/admin-browser";
+import { formatMnt, normalizeAvailability, PREORDER_ORDER_STATUSES, supportsVariants, ulaanbaatarDate } from "@/lib/commerce";
+import { lowStockLines, type AdminOrder, type InventoryProduct, type ProductVariant, type StockAlert } from "@/lib/inventory";
+import { summarizeDailySales } from "@/lib/sales";
+import { getBrowserSupabase } from "@/lib/supabase-browser";
 
 type MetaInsight = {
   date_start?: string;
@@ -23,51 +28,7 @@ type MetaAlert = {
   dateStop?: string;
 };
 
-type ProductVariant = {
-  color: string;
-  price?: number;
-  images: string[];
-  availability: "IN_STOCK" | "PREORDER";
-  sizes: { size: string; stock: number }[];
-};
-
-type AdminProduct = {
-  id: number;
-  name: string;
-  category: string;
-  price: string | number;
-  image: string;
-  images?: string[];
-  videos?: string[];
-  store?: "watches" | "culture";
-  stock: number;
-  availability?: string | null;
-  description?: string | null;
-  variants?: ProductVariant[];
-};
-
-type AdminOrder = {
-  id: number;
-  customer_name: string;
-  customer_phone: string;
-  customer_address: string;
-  payment_method: string;
-  payment_status?: string;
-  order_status?: string;
-  inventory_issue?: boolean;
-  has_preorder?: boolean;
-  expected_arrival_at?: string | null;
-  is_overdue?: boolean;
-  items: Array<{
-    id?: number;
-    product_id?: number;
-    name?: string;
-    price?: number;
-    quantity?: number;
-  }>;
-  total: number | string;
-  created_at: string;
-};
+type AdminProduct = InventoryProduct;
 
 const formatInsightValue = (value?: string, fractionDigits = 0) => {
   const number = Number(value);
@@ -85,6 +46,15 @@ export default function AdminPage() {
   const [loggedIn, setLoggedIn] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
   const [password, setPassword] = useState("");
+  const [email, setEmail] = useState("");
+  const [tab, setTab] = useState<AdminTab>("overview");
+  const [salesDate, setSalesDate] = useState(ulaanbaatarDate);
+  const [alerts, setAlerts] = useState<StockAlert[]>([]);
+  const [realtimeStatus, setRealtimeStatus] = useState<"live" | "offline" | "connecting" | "unconfigured">(
+    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+      ? "connecting"
+      : "unconfigured"
+  );
   const [storefrontMedia, setStorefrontMedia] = useState<Record<string, string>>({});
   const [storefrontFiles, setStorefrontFiles] = useState<Record<string, File | null>>({});
   const [storefrontSaving, setStorefrontSaving] = useState<string | null>(null);
@@ -102,6 +72,7 @@ export default function AdminPage() {
     category: "WATCHES",
     price: "",
     stock: "0",
+    lowStockThreshold: "2",
     availability: "IN_STOCK",
     description: "",
     image: "",
@@ -137,19 +108,31 @@ const filteredOrders = orders.filter((order) => {
   return matchesSearch && matchesDate;
 });
 
+const sales = useMemo(
+  () => summarizeDailySales(orders, salesDate),
+  [orders, salesDate]
+);
+const lowStock = useMemo(() => lowStockLines(products), [products]);
+
 useEffect(() => {
  let cancelled = false;
- fetch("/api/admin/auth", { cache: "no-store" })
-   .then(async (response) => {
+ const supabase = getBrowserSupabase();
+
+ void (async () => {
+   try {
+     if (supabase) {
+       const { data } = await supabase.auth.getSession();
+       setAdminAccessToken(data.session?.access_token ?? null);
+     }
+     const response = await adminFetch("/api/admin/auth");
      const result = await response.json();
      if (!cancelled) setLoggedIn(response.ok && result.authenticated === true);
-   })
-   .catch(() => {
+   } catch {
      if (!cancelled) setAdminMessage("Админы нэвтрэлтийг шалгаж чадсангүй.");
-   })
-   .finally(() => {
+   } finally {
      if (!cancelled) setAuthChecked(true);
-   });
+   }
+ })();
 
  return () => {
    cancelled = true;
@@ -160,37 +143,92 @@ useEffect(() => {
  if (!loggedIn) return;
  let cancelled = false;
  const loadAdminData = async () => {
-   const [productsResponse, ordersResponse] = await Promise.all([
-     fetch("/api/admin/products", { cache: "no-store" }),
-     fetch("/api/admin/orders", { cache: "no-store" }),
+   const [productsResponse, ordersResponse, alertsResponse] = await Promise.all([
+     adminFetch("/api/admin/products"),
+     adminFetch("/api/admin/orders"),
+     adminFetch("/api/admin/alerts"),
    ]);
-   const [productsResult, ordersResult] = await Promise.all([
+   const [productsResult, ordersResult, alertsResult] = await Promise.all([
      productsResponse.json(),
      ordersResponse.json(),
+     alertsResponse.json(),
    ]);
 
    if (cancelled) return;
-  if (!productsResponse.ok) {
-  setAdminMessage(productsResult.error || "Бараа ачаалж чадсангүй.");
-  return;
-}
+   if (!productsResponse.ok) {
+     setAdminMessage(productsResult.error || "Бараа ачаалж чадсангүй.");
+   } else {
+     setProducts(productsResult.products ?? []);
+   }
 
-setProducts(productsResult.products ?? []);
+   if (!ordersResponse.ok) {
+     setAdminMessage(ordersResult.error || "Захиалга ачаалж чадсангүй.");
+   } else {
+     setOrders(ordersResult.orders ?? []);
+   }
 
-if (!ordersResponse.ok) {
-  setAdminMessage(ordersResult.error || "Захиалга ачаалж чадсангүй.");
-  return;
-}
-
-setOrders(ordersResult.orders ?? []);
+   if (alertsResponse.ok) setAlerts(alertsResult.alerts ?? []);
  };
 
  void loadAdminData().catch(() => {
    if (!cancelled) setAdminMessage("Админы мэдээлэл ачаалж чадсангүй.");
  });
+ const interval = window.setInterval(() => {
+   void loadAdminData().catch(() => undefined);
+ }, 20000);
  return () => {
    cancelled = true;
+   window.clearInterval(interval);
  };
+}, [loggedIn]);
+
+useEffect(() => {
+  if (!loggedIn) return;
+  const supabase = getBrowserSupabase();
+  if (!supabase) return;
+
+  const channel = supabase
+    .channel("vault13-admin-inventory")
+    .on("postgres_changes", { event: "*", schema: "public", table: "products" }, (payload) => {
+      if (payload.eventType === "DELETE") {
+        const id = Number(payload.old.id);
+        setProducts((current) => current.filter((product) => Number(product.id) !== id));
+        return;
+      }
+      const row = payload.new as AdminProduct;
+      setProducts((current) => {
+        const exists = current.some((product) => product.id === row.id);
+        return exists
+          ? current.map((product) => product.id === row.id ? { ...product, ...row } : product)
+          : [...current, row];
+      });
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => {
+      void adminFetch("/api/admin/orders")
+        .then((response) => response.json())
+        .then((result) => {
+          if (Array.isArray(result.orders)) setOrders(result.orders);
+        })
+        .catch(() => undefined);
+    })
+    .on("postgres_changes", { event: "*", schema: "public", table: "stock_notifications" }, () => {
+      void adminFetch("/api/admin/alerts")
+        .then((response) => response.json())
+        .then((result) => {
+          if (Array.isArray(result.alerts)) setAlerts(result.alerts);
+        })
+        .catch(() => undefined);
+    })
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED") setRealtimeStatus("live");
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        setRealtimeStatus("offline");
+      }
+    });
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
 }, [loggedIn]);
 
 
@@ -217,7 +255,7 @@ const saveStorefrontImage = async (key: string) => {
 
   try {
     const uploaded = await uploadMediaFiles([file]);
-    const response = await fetch("/api/storefront-media", {
+    const response = await adminFetch("/api/storefront-media", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ key, url: uploaded[0] }),
@@ -240,7 +278,7 @@ const saveStorefrontImage = async (key: string) => {
 
 useEffect(() => {
   if (!loggedIn) return;
-  fetch("/api/storefront-media", { cache: "no-store" })
+  adminFetch("/api/storefront-media", { cache: "no-store" })
     .then(async (response) => {
       const result = await response.json();
       setStorefrontMedia(result.media ?? {});
@@ -259,6 +297,7 @@ const resetProductForm = () => {
    category: "WATCHES",
    price: "",
    stock: "0",
+   lowStockThreshold: "2",
    availability: "IN_STOCK",
    description: "",
    image: "",
@@ -282,6 +321,7 @@ const editProduct = (product: AdminProduct) => {
    category: String(product.category ?? "WATCHES"),
    price: String(product.price ?? ""),
    stock: String(product.stock ?? 0),
+   lowStockThreshold: String(product.low_stock_threshold ?? 2),
    availability: normalizeAvailability(product.availability),
    description: String(product.description ?? ""),
    image: String(product.image ?? existingImages[0] ?? ""),
@@ -296,7 +336,7 @@ const uploadMediaFiles = async (files: File[]) => {
  for (const file of files) {
    const formData = new FormData();
    formData.append("file", file);
-   const response = await fetch("/api/admin/upload", {
+   const response = await adminFetch("/api/admin/upload", {
      method: "POST",
      body: formData,
    });
@@ -349,7 +389,7 @@ const saveProduct = async () => {
      throw new Error("Дор хаяж нэг зураг эсвэл зургийн URL оруулна уу.");
    }
 
-   const response = await fetch("/api/admin/products", {
+   const response = await adminFetch("/api/admin/products", {
      method: editingProductId === null ? "POST" : "PATCH",
      headers: { "Content-Type": "application/json" },
      body: JSON.stringify({
@@ -359,12 +399,13 @@ const saveProduct = async () => {
        category: productForm.category,
        price: Number(productForm.price.replace(/[^\d]/g, "")),
        stock: Number(productForm.stock),
+       low_stock_threshold: Number(productForm.lowStockThreshold),
        availability: productForm.availability,
        description: productForm.description,
        image,
        images,
        videos,
-       variants: ["CLOTHING", "FOOTWEAR"].includes(productForm.category)
+       variants: supportsVariants(productForm.category)
          ? variants
          : [],
      }),
@@ -392,7 +433,7 @@ const deleteProduct = async () => {
  const product = products.find((item) => Number(item.id) === editingProductId);
  if (!product || !confirm(`"${product.name}" барааг устгах уу?`)) return;
 
- const response = await fetch("/api/admin/products", {
+ const response = await adminFetch("/api/admin/products", {
    method: "DELETE",
    headers: { "Content-Type": "application/json" },
    body: JSON.stringify({ id: editingProductId }),
@@ -416,7 +457,7 @@ useEffect(() => {
     setMetaInsightsError("");
 
     try {
-      const response = await fetch("/api/meta-insights", { cache: "no-store" });
+      const response = await adminFetch("/api/meta-insights", { cache: "no-store" });
       const result = (await response.json()) as {
         ok: boolean;
         error?: string;
@@ -486,7 +527,7 @@ if (!loggedIn) {
         <button
           onClick={async () => {
             setAdminMessage("");
-            const response = await fetch("/api/admin/auth", {
+            const response = await adminFetch("/api/admin/auth", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ password }),
@@ -499,10 +540,56 @@ if (!loggedIn) {
             setPassword("");
             setLoggedIn(true);
           }}
-          className="w-full border border-white py-4"
+          className="min-h-11 w-full border border-white py-4"
         >
           НЭВТРЭХ
         </button>
+        {process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY && (
+          <form
+            className="mt-8 border-t border-white/15 pt-6"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              setAdminMessage("");
+              const supabase = getBrowserSupabase();
+              if (!supabase) {
+                setAdminMessage("Supabase тохиргоо дутуу байна.");
+                return;
+              }
+              const { data, error } = await supabase.auth.signInWithPassword({
+                email: email.trim(),
+                password,
+              });
+              if (error || !data.session) {
+                setAdminMessage(error?.message || "Нэвтрэхэд алдаа гарлаа.");
+                return;
+              }
+              setAdminAccessToken(data.session.access_token);
+              const response = await adminFetch("/api/admin/auth");
+              const result = await response.json();
+              if (!response.ok || result.authenticated !== true) {
+                setAdminAccessToken(null);
+                await supabase.auth.signOut();
+                setAdminMessage("Энэ бүртгэл админ эрхгүй. admin_users хүснэгтэд нэмнэ үү.");
+                return;
+              }
+              setPassword("");
+              setLoggedIn(true);
+            }}
+          >
+            <p className="mb-3 text-sm text-gray-400">Эсвэл Supabase бүртгэлээр</p>
+            <input
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="Имэйл"
+              autoComplete="username"
+              className="mb-3 min-h-11 w-full border border-white bg-black p-4 text-base"
+            />
+            <button type="submit" className="min-h-11 w-full border border-white py-4">
+              БҮРТГЭЛЭЭР НЭВТРЭХ
+            </button>
+          </form>
+        )}
           </>
         )}
         {adminMessage && <p className="mt-4 text-amber-300" role="alert">{adminMessage}</p>}
@@ -520,34 +607,64 @@ if (!loggedIn) {
         <button
           type="button"
           onClick={async () => {
-            await fetch("/api/admin/auth", { method: "DELETE" });
+            await adminFetch("/api/admin/auth", { method: "DELETE" });
+            setAdminAccessToken(null);
+            const supabase = getBrowserSupabase();
+            if (supabase) await supabase.auth.signOut();
             setLoggedIn(false);
             setProducts([]);
             setOrders([]);
+            setAlerts([]);
           }}
           className="mt-4 border border-white/30 px-4 py-2 text-sm"
         >
           ГАРАХ
         </button>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-10">
-          <div className="border border-white/20 p-6">
-            <p className="text-gray-500">БҮТЭЭГДЭХҮҮН</p>
-            <p className="text-3xl font-bold mt-3">{products.length}</p>
-          </div>
+        <AdminTabs tab={tab} onChange={setTab} lowStockCount={lowStock.length} />
+        {adminMessage && (
+          <p className="mt-4 border border-amber-300/40 p-3 text-sm text-amber-200" role="status">
+            {adminMessage}
+          </p>
+        )}
 
-          <div className="border border-white/20 p-6">
-            <p className="text-gray-500">ЗАХИАЛГА</p>
-            <p className="text-3xl font-bold mt-3">{orders.length}</p>
-          </div>
+        {tab === "overview" && (
+          <OverviewPanel
+            products={products}
+            sales={sales}
+            salesDate={salesDate}
+            onSalesDate={setSalesDate}
+            realtimeStatus={realtimeStatus}
+            alerts={alerts}
+            onAcknowledge={(id) => {
+              void adminFetch("/api/admin/alerts", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id }),
+              }).then((response) => {
+                if (response.ok) setAlerts((current) => current.filter((alert) => alert.id !== id));
+              });
+            }}
+            onOpenInventory={() => setTab("inventory")}
+          />
+        )}
 
-          <div className="border border-white/20 p-6">
-            <p className="text-gray-500">БОРЛУУЛАЛТ</p>
-            <p className="text-3xl font-bold mt-3">0₮</p>
-          </div>
-        </div>
+        {tab === "inventory" && (
+          <InventoryPanel
+            products={products}
+            realtimeStatus={realtimeStatus}
+            onEdit={(product) => {
+              editProduct(product);
+              setTab("products");
+            }}
+            onSaved={(product) => {
+              setProducts((current) => current.map((item) => item.id === product.id ? product : item));
+            }}
+          />
+        )}
 
-        
+        {tab === "settings" && (
+        <>
 <section className="mt-10 border border-white/20 p-6">
   <p className="text-xs tracking-[0.2em] text-gray-500">WEBSITE SETTINGS</p>
   <h2 className="mt-2 text-xl font-bold">STOREFRONT MEDIA</h2>
@@ -703,7 +820,10 @@ if (!loggedIn) {
             </>
           )}
         </section>
+        </>
+        )}
 
+        {tab === "products" && (
         <section className="mt-10 border border-white/20 p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 className="text-xl font-bold">БҮТЭЭГДЭХҮҮН УДИРДАХ</h2>
@@ -781,16 +901,24 @@ if (!loggedIn) {
                 <option value="PREORDER">Preorder (Урьдчилсан захиалга)</option>
               </select>
             </label>
-            {productForm.availability === "IN_STOCK" ? (
+            {productForm.variants.length > 0 ? (
+              <p className="self-end border border-white/15 p-3 text-sm text-gray-300">
+                Нийт бэлэн үлдэгдэл өнгө, размерын нийлбэрээр тооцогдоно.
+              </p>
+            ) : productForm.availability === "IN_STOCK" ? (
               <label className="space-y-2 text-sm text-gray-300">
                 <span>Үлдэгдэл</span>
-                <input type="number" min="0" step="1" value={productForm.stock} onChange={(event) => setProductForm({ ...productForm, stock: event.target.value })} className="w-full border border-white/20 bg-black p-3" />
+                <input type="number" min="0" step="1" value={productForm.stock} onChange={(event) => setProductForm({ ...productForm, stock: event.target.value })} className="min-h-11 w-full border border-white/20 bg-black p-3 text-base" />
               </label>
             ) : (
               <p className="self-end border border-amber-300/30 p-3 text-sm text-amber-200">
                 Урьдчилсан захиалга 6–9 хоногт ирнэ. Барааны биет үлдэгдлээс хасахгүй.
               </p>
             )}
+            <label className="space-y-2 text-sm text-gray-300">
+              <span>Бага нөөцийн босго</span>
+              <input type="number" min="0" step="1" value={productForm.lowStockThreshold} onChange={(event) => setProductForm({ ...productForm, lowStockThreshold: event.target.value })} className="min-h-11 w-full border border-white/20 bg-black p-3 text-base" />
+            </label>
             <div className="space-y-3 text-sm text-gray-300 md:col-span-2">
               <label className="block space-y-2">
                 <span>Зургийн URL (эхний зураг)</span>
@@ -846,10 +974,15 @@ if (!loggedIn) {
                 </div>
               )}
             </div>
-            {["CLOTHING", "FOOTWEAR"].includes(productForm.category) && (
+            {supportsVariants(productForm.category) && (
               <div className="space-y-4 border border-white/20 p-4 md:col-span-2">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="font-bold">ӨНГӨ, РАЗМЕР, ҮЛДЭГДЭЛ</h3>
+                  <div>
+                    <h3 className="font-bold">ӨНГӨ, РАЗМЕР, ҮЛДЭГДЭЛ</h3>
+                    <p className="mt-1 max-w-xl text-xs text-gray-500">
+                      Цаг, хувцас, гутал, аксессуарт өнгөөр нь үлдэгдэл хөтөлнө. Размергүй бол нэг мөрөнд OS гэж бичнэ.
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setProductForm({
@@ -1076,8 +1209,18 @@ if (!loggedIn) {
             {adminMessage && <p className="self-center text-sm text-amber-200" role="status">{adminMessage}</p>}
           </div>
         </section>
+        )}
 
-   <div className="mt-6 border border-white/20 p-6">
+        {tab === "orders" && (
+        <>
+        <ManualOrderForm
+          products={products}
+          onCreated={(order) => {
+            setOrders((current) => [order, ...current.filter((item) => item.id !== order.id)]);
+            setAdminMessage("Захиалга бүртгэгдлээ.");
+          }}
+        />
+   <div className="mt-6 border border-white/20 p-4 sm:p-6">
   <h2 className="text-xl font-bold">ЗАХИАЛГУУД</h2>
 
 <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1108,7 +1251,10 @@ if (!loggedIn) {
         key={order.id}
         className="border border-white/20 p-5"
       >
-        <p>
+        <p className="text-xs tracking-[0.14em] text-gray-500">
+          #{order.id} · {order.currency || "MNT"} · {order.channel === "INSTAGRAM" ? "Instagram" : order.channel === "FACEBOOK" ? "Facebook" : order.channel === "OTHER" ? "Гараар" : "Дэлгүүр"}
+        </p>
+        <p className="mt-2">
           <strong>Нэр:</strong> {order.customer_name}
         </p>
         <p>
@@ -1124,6 +1270,12 @@ if (!loggedIn) {
 <p className="mt-1">
   <strong>Төлбөрийн төлөв:</strong> {order.payment_status === "PAID" ? "Төлбөр баталгаажсан" : "Төлбөр хүлээгдэж байна"}
 </p>
+{order.notes && <p className="mt-2 text-sm text-gray-300">{order.notes}</p>}
+{order.stock_reserved && order.payment_status !== "PAID" && order.order_status !== "Цуцлагдсан" && (
+  <p className="mt-2 text-sm text-amber-200">
+    Үлдэгдэл түр хаагдсан. Цуцлах эсвэл 24 цагт төлбөр ороогүй бол буцаана.
+  </p>
+)}
 {order.inventory_issue && (
   <p className="mt-2 border border-red-400/40 p-3 text-red-200" role="alert">
     Төлбөр баталгаажсан боловч үлдэгдэл хүрэлцээгүй байна. Нийлүүлэгч/нөөцийг яаралтай шалгана уу.
@@ -1151,7 +1303,7 @@ if (!loggedIn) {
     value={order.order_status ?? "Төлбөр хүлээгдэж байна"}
     onChange={async (event) => {
       const orderStatus = event.target.value;
-      const response = await fetch("/api/admin/orders", {
+      const response = await adminFetch("/api/admin/orders", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: order.id, orderStatus }),
@@ -1184,7 +1336,9 @@ if (!loggedIn) {
     {Array.isArray(order.items) &&
       order.items.map((item, index: number) => (
         <li key={`${item.id ?? item.name ?? "item"}-${index}`} className="text-gray-300">
-          {item.name ?? "Нэргүй бараа"} — {Number(item.price ?? 0).toLocaleString()}₮ × {Number(item.quantity ?? 1)}
+          {item.name ?? "Нэргүй бараа"}
+          {item.variant_color || item.variant_size ? ` (${[item.variant_color, item.variant_size].filter(Boolean).join(" / ")})` : ""}
+          {" — "}{formatMnt(item.price)} × {Number(item.quantity ?? 1)}
         </li>
       ))}
   </ul>
@@ -1192,7 +1346,7 @@ if (!loggedIn) {
 
 <p>
   <strong>Нийт:</strong>{" "}
-  {Number(order.total).toLocaleString()}₮
+  {formatMnt(order.total)}
 </p>
 
         
@@ -1204,6 +1358,8 @@ if (!loggedIn) {
   </div>
 )}
   </div>
+        </>
+        )}
 </div>
     </main>
   );
