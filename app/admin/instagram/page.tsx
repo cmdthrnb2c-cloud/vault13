@@ -42,6 +42,15 @@ export default function InstagramAdminPage() {
   const [selected, setSelected] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
+  const [comments, setComments] = useState<{
+    id: number;
+    username?: string | null;
+    from_id?: string | null;
+    text?: string | null;
+    public_reply?: string | null;
+    status?: string | null;
+    handoff_reason?: string | null;
+  }[]>([]);
 
   const loadList = async () => {
     const response = await fetch("/api/admin/instagram", { cache: "no-store" });
@@ -52,6 +61,7 @@ export default function InstagramAdminPage() {
     }
     setPaused(result.paused === true);
     setConversations(result.conversations ?? []);
+    setComments(result.comments ?? []);
   };
 
   const loadThread = async (conversationId: number) => {
@@ -207,6 +217,22 @@ export default function InstagramAdminPage() {
               <li key={`id-${item.id}`}>{item.ig_user_id} — {titleOf(item)}</li>
             ))}
             {conversations.length === 0 && <li>Одоогоор илгээгч алга.</li>}
+          </ul>
+        </div>
+        <div className="mt-4 border border-white/15 p-4 text-sm">
+          <p className="font-semibold">Сүүлийн сэтгэгдэл</p>
+          {comments.length === 0 && <p className="mt-2 text-gray-500">Сэтгэгдэл алга.</p>}
+          <ul className="mt-3 space-y-3">
+            {comments.map((comment) => (
+              <li key={comment.id} className="border-t border-white/10 pt-3">
+                <p className="text-xs text-gray-500">
+                  {comment.username ? `@${comment.username}` : comment.from_id} · {comment.status}
+                  {comment.handoff_reason ? ` · ${comment.handoff_reason}` : ""}
+                </p>
+                <p className="mt-1">{comment.text}</p>
+                {comment.public_reply && <p className="mt-1 text-gray-300">{comment.public_reply}</p>}
+              </li>
+            ))}
           </ul>
         </div>
 

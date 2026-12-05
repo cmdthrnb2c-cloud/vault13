@@ -31,9 +31,7 @@ Existing orders receive the migration's conservative `PENDING` payment status. T
 
 ## Instagram bot
 
-The shop pages stay as they are. The bot is a separate webhook and a conversation page at `/admin/instagram`.
-
-Apply `supabase/migrations/20261205140000_instagram_bot.sql` in the Supabase SQL editor after the checkout and color/size scripts that are already on the site. It adds conversation storage and one order function. It does not replace the website order or payment function.
+The shop pages stay as they are. The bot answers Instagram messages and comments. Conversations and recent comments are at `/admin/instagram`.
 
 Set these on Vercel, and do not commit them:
 
@@ -46,14 +44,21 @@ Set these on Vercel, and do not commit them:
 - `OWNER_INSTAGRAM_USER_ID` — the numeric Instagram-scoped id of the owner's personal account. The bot DMs this id when it hands a chat over.
 - `VAULT13_SITE_URL` — optional public site address, used as the link inside that DM. Example: `https://vault13-six.vercel.app`.
 - `INSTAGRAM_HUMAN_AGENT` — set to `true` only after Meta approves the Human Agent feature. It lets a handoff DM and a late manual reply go out for up to 7 days. Leave it unset until then.
+- `INSTAGRAM_PUBLIC_PRICE` — optional. `true` by default, so a public comment reply can include the price. Set `false` to keep the price only in the private DM.
 
-After the first bot migration, also run `supabase/migrations/20261205160000_instagram_handoff.sql`. It only adds handoff columns to the conversation list.
+Run these in the Supabase SQL editor, in order, after the checkout and color/size scripts the site already uses:
+
+1. `supabase/migrations/20261205140000_instagram_bot.sql`
+2. `supabase/migrations/20261205160000_instagram_handoff.sql`
+3. `supabase/migrations/20261205170000_instagram_comments.sql`
+
+The second file only adds handoff columns. The third only adds a table of comment ids so a repeated delivery does not reply twice.
 
 To find the personal account id: message the business Instagram from the personal account, open `/admin/instagram`, and copy the sender id shown there into `OWNER_INSTAGRAM_USER_ID`. Send that personal message at least once every 24 hours so the handoff DM can be delivered. If the window is closed, the chat still appears at the top of `/admin/instagram` until you press “Бот үргэлжлүүлнэ”.
 
 Watch prices the owner confirmed live in `lib/instagram/store-facts.ts`. A product row in Supabase is used instead when the same watch is already in the database. Tissot is out of stock; Rolex, Omega Seamaster Diver 300, TOMI, and Casio are in stock.
 
-In Meta, point the webhook to `https://<the-site>/api/instagram/webhook`, subscribe to `messages`, and use the same verify token. Product photos are sent only when the product row already stores a public `https` link.
+In the Meta app, request `instagram_business_manage_messages` (or `instagram_manage_messages`) and `instagram_business_manage_comments` (or `instagram_manage_comments`). Point the webhook to `https://<the-site>/api/instagram/webhook`, subscribe to both `messages` and `comments`, and use the same verify token. Product photos are sent only when the product row already stores a public `https` link. A comment gets a short public reply and the full answer in a private DM. Comments that are only emojis or @mentions are ignored. Comments from the business account itself are ignored.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 

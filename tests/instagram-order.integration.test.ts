@@ -30,6 +30,8 @@ describe("Instagram orders on the existing shop schema", () => {
     apply("supabase/20261124010000_variant_inventory.sql");
     apply("supabase/v13-product-media-migration.sql");
     apply("supabase/migrations/20261205140000_instagram_bot.sql");
+    apply("supabase/migrations/20261205160000_instagram_handoff.sql");
+    apply("supabase/migrations/20261205170000_instagram_comments.sql");
 
     query(`
       insert into public.products (name, category, price, image, images, stock, availability, variants)

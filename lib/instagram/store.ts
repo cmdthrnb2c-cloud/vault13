@@ -274,3 +274,89 @@ export async function saveBotTurn(
   });
   if (messageError) throw messageError;
 }
+
+export async function claimComment(
+  supabase: Client,
+  comment: {
+    commentId: string;
+    mediaId: string | null;
+    fromId: string;
+    username: string | null;
+    text: string;
+    permalink: string | null;
+    status?: string;
+  }
+) {
+  const inserted = await supabase.from("instagram_comments").insert({
+    comment_id: comment.commentId,
+    media_id: comment.mediaId,
+    from_id: comment.fromId,
+    username: comment.username,
+    text: comment.text,
+    permalink: comment.permalink,
+    status: comment.status ?? "processing",
+  }).select("id").single();
+
+  if (inserted.error?.code === "23505") return { duplicate: true as const };
+  if (inserted.error) throw inserted.error;
+  return { duplicate: false as const };
+}
+
+export async function finishComment(
+  supabase: Client,
+  commentId: string,
+  update: {
+    status: "replied" | "skipped" | "failed" | "handed_off";
+    replyText?: string | null;
+    publicReply?: string | null;
+    handoffReason?: string | null;
+  }
+) {
+  const { error } = await supabase.from("instagram_comments").update({
+    status: update.status,
+    reply_text: update.replyText ?? null,
+    public_reply: update.publicReply ?? null,
+    handoff_reason: update.handoffReason ?? null,
+  }).eq("comment_id", commentId);
+  if (error) throw error;
+}
+
+export async function handoffCommentAuthor(
+  supabase: Client,
+  input: {
+    fromId: string;
+    username: string | null;
+    question: string;
+    reason: string;
+    notifyStatus: "sent" | "failed" | "skipped";
+    notifyError: string | null;
+  }
+) {
+  const existing = await findConversation(supabase, input.fromId);
+  const now = new Date().toISOString();
+  const fields = {
+    handed_off: true,
+    handoff_reason: input.reason,
+    handoff_question: input.question.slice(0, 500),
+    handoff_notify_status: input.notifyStatus,
+    handoff_notify_error: input.notifyError,
+    handoff_notified_at: input.notifyStatus === "sent" ? now : null,
+    needs_followup: true,
+    ig_username: input.username,
+    last_message_preview: input.question.slice(0, 180),
+    updated_at: now,
+  };
+
+  if (existing) {
+    const { error } = await supabase.from("ig_conversations").update(fields).eq("id", existing.id);
+    if (error) throw error;
+    return existing.id;
+  }
+
+  const created = await supabase.from("ig_conversations").insert({
+    ig_user_id: input.fromId,
+    ...fields,
+  }).select("id").single();
+  if (created.error) throw created.error;
+  return Number(created.data.id);
+}

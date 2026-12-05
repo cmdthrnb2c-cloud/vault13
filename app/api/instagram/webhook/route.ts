@@ -1,10 +1,26 @@
 import { createShopAi } from "@/lib/instagram/ai";
-import { sendInstagramReply, sendOwnerHandoff } from "@/lib/instagram/graph";
-import { adminConversationUrl, handoffNotifyStatus, ownerHandoffText } from "@/lib/instagram/handoff";
+import {
+  sendInstagramReply,
+  sendOwnerHandoff,
+  sendPrivateCommentReply,
+  sendPublicCommentReply,
+} from "@/lib/instagram/graph";
+import { adminConversationUrl, adminInstagramUrl, handoffNotifyStatus, ownerHandoffText } from "@/lib/instagram/handoff";
+import {
+  buildPublicCommentReply,
+  isNoiseComment,
+  isOwnInstagramComment,
+  publicPricesEnabled,
+  readInboundComments,
+} from "@/lib/instagram/comments";
 import { readInboundMessages } from "@/lib/instagram/payload";
 import { verifyMetaSignature, verifyToken } from "@/lib/instagram/signature";
 import {
+  claimComment,
   claimCustomerMessage,
+  finishComment,
+  handoffCommentAuthor,
+  loadBotPaused,
   loadCatalog,
   placeInstagramOrder,
   releaseClaim,
@@ -50,11 +66,13 @@ export async function POST(request: Request) {
   }
 
   const messages = readInboundMessages(payload);
-  if (messages.length === 0) return Response.json({ ok: true });
+  const comments = readInboundComments(payload);
+  if (messages.length === 0 && comments.length === 0) return Response.json({ ok: true });
 
   try {
     const supabase = createSupabaseAdminClient();
     for (const message of messages) await processIncoming(supabase, message);
+    for (const comment of comments) await processComment(supabase, comment);
   } catch (error) {
     console.error("[instagram] webhook failed:", error instanceof Error ? error.message : "unknown error");
     return new Response("Temporary failure", { status: 500 });
@@ -160,5 +178,69 @@ async function processIncoming(
   } catch (error) {
     await releaseClaim(supabase, message.mid);
     throw error;
+  }
+}
+
+async function processComment(
+  supabase: ReturnType<typeof createSupabaseAdminClient>,
+  comment: ReturnType<typeof readInboundComments>[number]
+) {
+  const businessId = process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID?.trim() || null;
+  if (isOwnInstagramComment(comment.fromId, comment.entryId, businessId)) return;
+
+  const paused = await loadBotPaused(supabase);
+  const noise = isNoiseComment(comment.text);
+  const claim = await claimComment(supabase, {
+    ...comment,
+    status: paused || noise ? "skipped" : "processing",
+  });
+  if (claim.duplicate || paused || noise) return;
+
+  try {
+    const catalog = await loadCatalog(supabase);
+    const result = await runCustomerTurn({
+      text: comment.text,
+      draft: {},
+      catalog,
+      placeOrder: async () => ({
+        ok: false,
+        error: "Сэтгэгдлээс захиалга нээхгүй. Дэлгэрэнгүйг хувийн захидлаар үргэлжлүүлнэ.",
+      }),
+    });
+    const publicReply = buildPublicCommentReply(result.reply, publicPricesEnabled());
+    const publicSent = await sendPublicCommentReply(comment.commentId, publicReply);
+    const privateSent = await sendPrivateCommentReply(comment.commentId, result.reply);
+    const delivered = publicSent.ok && privateSent.ok;
+
+    if (result.handoff) {
+      const notice = ownerHandoffText({
+        customerLabel: comment.username ? `@${comment.username} (${comment.fromId})` : comment.fromId,
+        question: comment.text.slice(0, 300),
+        reason: result.handoff.reason,
+        adminUrl: adminInstagramUrl(),
+        postUrl: comment.permalink,
+      });
+      const ownerSent = await sendOwnerHandoff(notice);
+      if (!ownerSent.ok) console.error("[instagram] comment handoff was not delivered:", ownerSent.error);
+      const noticeStatus = handoffNotifyStatus(ownerSent);
+      await handoffCommentAuthor(supabase, {
+        fromId: comment.fromId,
+        username: comment.username,
+        question: comment.text,
+        reason: result.handoff.reason,
+        notifyStatus: noticeStatus.notifyStatus,
+        notifyError: noticeStatus.notifyError,
+      });
+    }
+
+    await finishComment(supabase, comment.commentId, {
+      status: result.handoff ? "handed_off" : delivered ? "replied" : "failed",
+      replyText: result.reply,
+      publicReply,
+      handoffReason: result.handoff?.reason ?? null,
+    });
+  } catch (error) {
+    console.error("[instagram] comment reply failed:", error instanceof Error ? error.message : "unknown error");
+    await finishComment(supabase, comment.commentId, { status: "failed" });
   }
 }

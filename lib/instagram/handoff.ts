@@ -51,6 +51,7 @@ export function ownerHandoffText(input: {
   question: string;
   reason: HandoffReason;
   adminUrl: string;
+  postUrl?: string | null;
 }) {
   const why = {
     out_of_stock: "Дэлгүүрт байгаа бараа дууссан. Захиалгаар авах тухай асуусан.",
@@ -64,13 +65,23 @@ export function ownerHandoffText(input: {
     `Асуусан: ${input.question}`,
     `Шалтгаан: ${why}`,
     `Харилцаа: ${input.adminUrl}`,
+    ...(input.postUrl ? [`Пост: ${input.postUrl}`] : []),
   ].join("\n");
 }
 
+function siteBase() {
+  return (process.env.VAULT13_SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
+}
+
 export function adminConversationUrl(conversationId: number) {
-  const base = (process.env.VAULT13_SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
   const path = `/admin/instagram?conversation=${conversationId}`;
+  const base = siteBase();
   return base ? `${base}${path}` : path;
+}
+
+export function adminInstagramUrl() {
+  const base = siteBase();
+  return base ? `${base}/admin/instagram` : "/admin/instagram";
 }
 
 export function humanAgentEnabled() {

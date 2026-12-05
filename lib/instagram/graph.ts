@@ -34,14 +34,11 @@ export function instagramSendingConfigured() {
   return graphTarget() !== null;
 }
 
-async function postMessage(body: unknown) {
-  const target = graphTarget();
-  if (!target) return { ok: false as const, error: "Instagram илгээх токен тохируулаагүй байна." };
-
-  const response = await fetch(target.url, {
+async function postGraph(url: string, token: string, body: unknown) {
+  const response = await fetch(url, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${target.token}`,
+      Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
@@ -57,6 +54,36 @@ async function postMessage(body: unknown) {
     // The status is enough.
   }
   return { ok: false as const, error: detail };
+}
+
+async function postMessage(body: unknown) {
+  const target = graphTarget();
+  if (!target) return { ok: false as const, error: "Instagram илгээх токен тохируулаагүй байна." };
+  return postGraph(target.url, target.token, body);
+}
+
+export async function sendPublicCommentReply(commentId: string, message: string) {
+  const target = graphTarget();
+  if (!/^\d+$/.test(commentId)) {
+    return { ok: false as const, error: "Сэтгэгдлийн дугаар буруу байна." };
+  }
+  if (!target) return { ok: false as const, error: "Instagram илгээх токен тохируулаагүй байна." };
+  const version = process.env.META_GRAPH_VERSION?.trim() || "v21.0";
+  return postGraph(
+    `https://graph.facebook.com/${version}/${commentId}/replies`,
+    target.token,
+    { message: message.slice(0, 1000) }
+  );
+}
+
+export async function sendPrivateCommentReply(commentId: string, text: string) {
+  if (!/^\d+$/.test(commentId)) {
+    return { ok: false as const, error: "Сэтгэгдлийн дугаар буруу байна." };
+  }
+  return postMessage({
+    recipient: { comment_id: commentId },
+    message: { text: text.slice(0, 1000) },
+  });
 }
 
 export async function sendOwnerHandoff(text: string) {

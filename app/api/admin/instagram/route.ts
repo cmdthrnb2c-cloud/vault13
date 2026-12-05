@@ -36,8 +36,12 @@ export async function GET(request: Request) {
       });
     }
 
-    const conversations = await supabase.from("ig_conversations").select(CONVERSATION_COLUMNS).order("updated_at", { ascending: false }).limit(100);
+    const [conversations, comments] = await Promise.all([
+      supabase.from("ig_conversations").select(CONVERSATION_COLUMNS).order("updated_at", { ascending: false }).limit(100),
+      supabase.from("instagram_comments").select("id, comment_id, username, from_id, text, public_reply, reply_text, status, handoff_reason, permalink, created_at").order("id", { ascending: false }).limit(30),
+    ]);
     if (conversations.error) throw conversations.error;
+    if (comments.error) throw comments.error;
     return NextResponse.json({
       configured: instagramSendingConfigured(),
       paused: settings.data?.paused === true,
@@ -45,6 +49,7 @@ export async function GET(request: Request) {
         ...conversation,
         window: outboundWindow(conversation.last_customer_message_at),
       })),
+      comments: comments.data ?? [],
     });
   } catch (error) {
     const details = error instanceof Error ? error.message : String(error);
