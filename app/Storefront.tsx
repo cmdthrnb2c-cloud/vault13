@@ -1,11 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { createClient } from "@supabase/supabase-js";
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!
-);
+import { getBrowserSupabase } from "@/lib/supabase-browser";
 type ProductVariant = {
   color: string;
   price?: number;
@@ -115,6 +111,8 @@ const [products, setProducts] = useState<Product[]>(initialProducts);
 const [storefrontMedia, setStorefrontMedia] = useState<Record<string, string>>({});
  useEffect(() => {
   const fetchProducts = async () => {
+    const supabase = getBrowserSupabase();
+    if (!supabase) return;
     const { data, error } = await supabase
       .from("products")
       .select("*")
@@ -1086,10 +1084,10 @@ onClick={(e) => {
       );
 
       setCheckoutOpen(false);
-      const { data: refreshedProducts } = await supabase
-        .from("products")
-        .select("*")
-        .order("id", { ascending: false });
+      const supabase = getBrowserSupabase();
+      const { data: refreshedProducts } = supabase
+        ? await supabase.from("products").select("*").order("id", { ascending: false })
+        : { data: null };
 
       if (refreshedProducts) setProducts(refreshedProducts as Product[]);
       setCart(0);

@@ -1,0 +1,362 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { linePrice, matchVariant, toBotCatalog } from "@/lib/instagram/catalog";
+import type { InboundInstagramMessage } from "@/lib/instagram/payload";
+import type { IgOrderRequest } from "@/lib/instagram/plan";
+import type { PlaceResult } from "@/lib/instagram/turn";
+import type { Draft } from "@/lib/instagram/types";
+
+type Client = SupabaseClient;
+
+type ConversationRow = {
+  id: number;
+  mode: "bot" | "human";
+  handedOff: boolean;
+  draft: Draft;
+  last_order_id: number | null;
+  last_customer_message_at: string | null;
+};
+
+function asDraft(value: unknown): Draft {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return value as Draft;
+}
+
+function asConversation(value: unknown): ConversationRow | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  const id = Number(row.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  const lastOrderId = Number(row.last_order_id);
+  return {
+    id,
+    mode: row.mode === "human" ? "human" : "bot",
+    handedOff: row.handed_off === true,
+    draft: asDraft(row.draft),
+    last_order_id: Number.isSafeInteger(lastOrderId) && lastOrderId > 0 ? lastOrderId : null,
+    last_customer_message_at: typeof row.last_customer_message_at === "string"
+      ? row.last_customer_message_at
+      : null,
+  };
+}
+
+async function findConversation(supabase: Client, igUserId: string) {
+  const { data, error } = await supabase
+    .from("ig_conversations")
+    .select("id, mode, handed_off, draft, last_order_id, last_customer_message_at")
+    .eq("ig_user_id", igUserId)
+    .maybeSingle();
+  if (error) throw error;
+  return asConversation(data);
+}
+
+export async function loadBotPaused(supabase: Client) {
+  const { data, error } = await supabase.from("ig_bot_settings").select("paused").eq("id", 1).maybeSingle();
+  if (error) throw error;
+  return data?.paused === true;
+}
+
+export async function loadCatalog(supabase: Client) {
+  const { data, error } = await supabase.from("products").select("*").order("id", { ascending: true });
+  if (error) throw error;
+  return toBotCatalog(data);
+}
+
+export type ClaimedConversation = {
+  duplicate: boolean;
+  conversationId: number;
+  mode: "bot" | "human";
+  handedOff: boolean;
+  paused: boolean;
+  draft: Draft;
+  recentOrderId: number | null;
+  lastCustomerMessageAt: string | null;
+};
+
+export async function claimCustomerMessage(
+  supabase: Client,
+  message: InboundInstagramMessage
+): Promise<ClaimedConversation> {
+  const paused = await loadBotPaused(supabase);
+  let conversation = await findConversation(supabase, message.senderId);
+  const incomingAt = message.timestamp ?? Date.now();
+  const receivedAt = new Date(incomingAt).toISOString();
+
+  if (!conversation) {
+    const inserted = await supabase
+      .from("ig_conversations")
+      .insert({
+        ig_user_id: message.senderId,
+        last_customer_message_at: receivedAt,
+        last_message_preview: (message.text || "Зураг").slice(0, 180),
+      })
+      .select("id, mode, handed_off, draft, last_order_id, last_customer_message_at")
+      .single();
+
+    if (inserted.error?.code === "23505") {
+      conversation = await findConversation(supabase, message.senderId);
+    } else if (inserted.error) {
+      throw inserted.error;
+    } else {
+      conversation = asConversation(inserted.data);
+    }
+  }
+
+  if (!conversation) throw new Error("Instagram conversation could not be saved.");
+
+  const messageInsert = await supabase.from("ig_messages").insert({
+    conversation_id: conversation.id,
+    meta_message_id: message.mid,
+    direction: "in",
+    sender: "customer",
+    body: message.text,
+    attachments: message.attachments,
+  }).select("id").single();
+
+  if (messageInsert.error?.code === "23505") {
+    return {
+      duplicate: true,
+      conversationId: conversation.id,
+      mode: conversation.mode,
+      handedOff: conversation.handedOff,
+      paused,
+      draft: conversation.draft,
+      recentOrderId: conversation.last_order_id,
+      lastCustomerMessageAt: conversation.last_customer_message_at,
+    };
+  }
+  if (messageInsert.error) throw messageInsert.error;
+
+  const previous = conversation.last_customer_message_at
+    ? Date.parse(conversation.last_customer_message_at)
+    : 0;
+  const lastAt = new Date(Math.max(previous, incomingAt)).toISOString();
+  await supabase.from("ig_conversations").update({
+    last_customer_message_at: lastAt,
+    last_message_preview: (message.text || "Зураг").slice(0, 180),
+    updated_at: lastAt,
+  }).eq("id", conversation.id);
+
+  return {
+    duplicate: false,
+    conversationId: conversation.id,
+    mode: conversation.mode,
+    handedOff: conversation.handedOff,
+    paused,
+    draft: conversation.draft,
+    recentOrderId: conversation.last_order_id,
+    lastCustomerMessageAt: lastAt,
+  };
+}
+
+export async function releaseClaim(supabase: Client, metaMessageId: string) {
+  await supabase.from("ig_messages").delete().eq("meta_message_id", metaMessageId);
+}
+
+function readPlacedOrder(data: unknown) {
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row || typeof row !== "object") return null;
+  const record = row as Record<string, unknown>;
+  if (record.missing === true) return { id: 0, total: 0, duplicate: true };
+  const id = Number(record.id);
+  const total = Number(record.total);
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  return { id, total: Number.isFinite(total) ? total : 0, duplicate: record.duplicate === true };
+}
+
+export async function placeInstagramOrder(
+  supabase: Client,
+  input: { conversationId: number; order: IgOrderRequest }
+): Promise<PlaceResult> {
+  const ids = [...new Set(input.order.items.map((item) => item.id))];
+  const { data, error } = await supabase.from("products").select("*").in("id", ids);
+  if (error) throw error;
+
+  const catalog = toBotCatalog(data);
+  const items = [];
+  let total = 0;
+
+  for (const requested of input.order.items) {
+    const product = catalog.find((entry) => entry.id === requested.id);
+    if (!product) return { ok: false, error: "Бараа олдсонгүй. Захиалга хадгалаагүй." };
+    const variant = requested.variantColor ? matchVariant(product, requested.variantColor) : null;
+    const price = linePrice(product, requested.variantColor);
+    if (!price) return { ok: false, error: `${product.name}-ийн үнэ системд алга. Захиалга хадгалаагүй.` };
+    total += price * requested.quantity;
+    items.push({
+      product_id: product.id,
+      name: product.name,
+      category: product.category,
+      image: variant?.images?.[0] || product.image,
+      availability: variant?.availability ?? product.availability,
+      quantity: requested.quantity,
+      variant_color: requested.variantColor ?? null,
+      variant_size: requested.variantSize ?? null,
+    });
+  }
+
+  const { data: created, error: rpcError } = await supabase.rpc("create_vault13_instagram_order", {
+    p_idempotency_key: input.order.idempotencyKey,
+    p_conversation_id: input.conversationId,
+    p_customer_name: input.order.customerName,
+    p_customer_phone: input.order.customerPhone,
+    p_customer_address: input.order.customerAddress,
+    p_items: items,
+    p_total: total,
+  });
+
+  if (rpcError) {
+    const details = rpcError.message ?? "";
+    if (details.includes("INSUFFICIENT_STOCK")) {
+      return { ok: false, error: "Үлдэгдэл хүрэлцэхгүй байна. Захиалга хадгалаагүй." };
+    }
+    if (details.includes("PRICE_MISSING") || details.includes("TOTAL_MISMATCH")) {
+      return { ok: false, error: "Үнэ каталогтой таарахгүй байна. Захиалга хадгалаагүй." };
+    }
+    throw rpcError;
+  }
+
+  const placed = readPlacedOrder(created);
+  if (!placed || placed.id <= 0) return { ok: false, error: "Захиалгын дугаарыг уншиж чадсангүй." };
+  return { ok: true, ...placed };
+}
+
+export async function saveBotTurn(
+  supabase: Client,
+  input: {
+    conversationId: number;
+    draft: Draft;
+    clearDraft: boolean;
+    customerName?: string | null;
+    reply: string;
+    images: string[];
+    intent: string;
+    needsFollowup: boolean;
+    orderId: number | null;
+    sendStatus: "sent" | "failed" | "skipped";
+    handoff?: {
+      reason: string;
+      question: string;
+      notifyStatus: "sent" | "failed" | "skipped";
+      notifyError: string | null;
+    } | null;
+  }
+) {
+  const now = new Date().toISOString();
+  const updates: Record<string, unknown> = {
+    draft: input.clearDraft ? {} : input.draft,
+    needs_followup: input.needsFollowup,
+    last_message_preview: input.reply.slice(0, 180),
+    updated_at: now,
+  };
+  if (input.orderId) updates.last_order_id = input.orderId;
+  if (input.customerName) updates.customer_name = input.customerName;
+  if (input.handoff) {
+    updates.handed_off = true;
+    updates.handoff_reason = input.handoff.reason;
+    updates.handoff_question = input.handoff.question.slice(0, 500);
+    updates.handoff_notify_status = input.handoff.notifyStatus;
+    updates.handoff_notify_error = input.handoff.notifyError;
+    updates.handoff_notified_at = input.handoff.notifyStatus === "sent" ? now : null;
+    updates.needs_followup = true;
+  }
+
+  const { error } = await supabase.from("ig_conversations").update(updates).eq("id", input.conversationId);
+  if (error) throw error;
+
+  const { error: messageError } = await supabase.from("ig_messages").insert({
+    conversation_id: input.conversationId,
+    direction: "out",
+    sender: "bot",
+    body: input.reply,
+    attachments: input.images.map((url) => ({ type: "image", url })),
+    intent: input.intent,
+    send_status: input.sendStatus,
+  });
+  if (messageError) throw messageError;
+}
+
+export async function claimComment(
+  supabase: Client,
+  comment: {
+    commentId: string;
+    mediaId: string | null;
+    fromId: string;
+    username: string | null;
+    text: string;
+    permalink: string | null;
+    status?: string;
+  }
+) {
+  const inserted = await supabase.from("instagram_comments").insert({
+    comment_id: comment.commentId,
+    media_id: comment.mediaId,
+    from_id: comment.fromId,
+    username: comment.username,
+    text: comment.text,
+    permalink: comment.permalink,
+    status: comment.status ?? "processing",
+  }).select("id").single();
+
+  if (inserted.error?.code === "23505") return { duplicate: true as const };
+  if (inserted.error) throw inserted.error;
+  return { duplicate: false as const };
+}
+
+export async function finishComment(
+  supabase: Client,
+  commentId: string,
+  update: {
+    status: "replied" | "skipped" | "failed" | "handed_off";
+    replyText?: string | null;
+    publicReply?: string | null;
+    handoffReason?: string | null;
+  }
+) {
+  const { error } = await supabase.from("instagram_comments").update({
+    status: update.status,
+    reply_text: update.replyText ?? null,
+    public_reply: update.publicReply ?? null,
+    handoff_reason: update.handoffReason ?? null,
+  }).eq("comment_id", commentId);
+  if (error) throw error;
+}
+
+export async function handoffCommentAuthor(
+  supabase: Client,
+  input: {
+    fromId: string;
+    username: string | null;
+    question: string;
+    reason: string;
+    notifyStatus: "sent" | "failed" | "skipped";
+    notifyError: string | null;
+  }
+) {
+  const existing = await findConversation(supabase, input.fromId);
+  const now = new Date().toISOString();
+  const fields = {
+    handed_off: true,
+    handoff_reason: input.reason,
+    handoff_question: input.question.slice(0, 500),
+    handoff_notify_status: input.notifyStatus,
+    handoff_notify_error: input.notifyError,
+    handoff_notified_at: input.notifyStatus === "sent" ? now : null,
+    needs_followup: true,
+    ig_username: input.username,
+    last_message_preview: input.question.slice(0, 180),
+    updated_at: now,
+  };
+
+  if (existing) {
+    const { error } = await supabase.from("ig_conversations").update(fields).eq("id", existing.id);
+    if (error) throw error;
+    return existing.id;
+  }
+
+  const created = await supabase.from("ig_conversations").insert({
+    ig_user_id: input.fromId,
+    ...fields,
+  }).select("id").single();
+  if (created.error) throw created.error;
+  return Number(created.data.id);
+}
