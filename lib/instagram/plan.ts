@@ -8,11 +8,17 @@ import {
   matchSize,
   matchVariant,
   productImages,
-  similarAvailable,
   variantPurchasable,
   type BotProduct,
   type BotVariant,
 } from "@/lib/instagram/catalog";
+import {
+  carriedFactReply,
+  factForQuery,
+  outOfStockReply,
+  unknownProductReply,
+  type Handoff,
+} from "@/lib/instagram/handoff";
 import { parseCustomerMessage, type IntentName, type Slots } from "@/lib/instagram/intent";
 import type { Draft } from "@/lib/instagram/types";
 
@@ -40,6 +46,7 @@ export type TurnPlan = {
   order: IgOrderRequest | null;
   intent: IntentName;
   needsFollowup: boolean;
+  handoff: Handoff | null;
 };
 
 type Selection =
@@ -84,6 +91,7 @@ function shell(intent: IntentName, draft: Draft): TurnPlan {
     order: null,
     intent,
     needsFollowup: false,
+    handoff: null,
   };
 }
 
@@ -153,19 +161,13 @@ function selectProduct(catalog: BotProduct[], slots: Slots, draft: Draft): Selec
   return { kind: "none" };
 }
 
-function soldOutReply(product: BotProduct, catalog: BotProduct[], draft: Draft, intent: IntentName): TurnPlan {
-  const price = linePrice(product);
-  const priceText = price
-    ? `Каталог дээрх үнэ нь ${formatMnt(price)}.`
-    : "Үнэ нь системд ороогүй байна.";
-  const similar = similarAvailable(catalog, product);
-  const extra = similar.length > 0
-    ? `\nОйролцоо бэлэн бараа:\n${listProducts(similar)}`
-    : "\nОдоогоор ойролцоо бэлэн бараа алга. Эзэн тантай холбогдож болно.";
+function soldOutReply(product: BotProduct, draft: Draft, intent: IntentName): TurnPlan {
+  const asked = outOfStockReply(product.name, linePrice(product), product.name);
   return {
     ...shell(intent, { ...draft, productId: product.id }),
-    needsFollowup: similar.length === 0,
-    reply: `«${product.name}» одоогоор дууссан, зарахгүй. ${priceText}${extra}`,
+    needsFollowup: true,
+    reply: asked.reply,
+    handoff: asked.handoff,
   };
 }
 
@@ -238,7 +240,26 @@ function answerQuestion(
   }
 
   if (selection.kind === "none") {
-    if (slots.productQuery || slots.category || slots.color) {
+    const fact = factForQuery(slots.productQuery);
+    if (fact) {
+      const answered = carriedFactReply(fact, slots.intent);
+      return {
+        ...shell(slots.intent, draft),
+        needsFollowup: answered.handoff !== null,
+        reply: answered.reply,
+        handoff: answered.handoff,
+      };
+    }
+    if (slots.productQuery) {
+      const asked = unknownProductReply(slots.productQuery);
+      return {
+        ...shell(slots.intent, draft),
+        needsFollowup: true,
+        reply: asked.reply,
+        handoff: asked.handoff,
+      };
+    }
+    if (slots.category || slots.color) {
       return {
         ...shell(slots.intent, draft),
         needsFollowup: true,
@@ -263,11 +284,8 @@ function answerQuestion(
 
   const product = selection.product;
   const nextDraft = draft.awaiting ? draft : { ...draft, productId: product.id };
-  if (!isPurchasable(product) && product.listingStatus === "sold_out") {
-    return soldOutReply(product, catalog, nextDraft, slots.intent);
-  }
-  if (!isPurchasable(product) && slots.intent !== "price") {
-    return soldOutReply(product, catalog, nextDraft, slots.intent);
+  if (!isPurchasable(product)) {
+    return soldOutReply(product, nextDraft, slots.intent);
   }
 
   if (slots.intent === "pictures") {
@@ -383,7 +401,7 @@ function advanceCheckout(
   }
 
   const product = selection.product;
-  if (!isPurchasable(product)) return soldOutReply(product, catalog, draft, slots.intent);
+  if (!isPurchasable(product)) return soldOutReply(product, draft, slots.intent);
 
   const price = linePrice(product, slots.color ?? draft.color);
   if (!price) {
@@ -535,7 +553,12 @@ export function planTurn(input: {
   const slots = input.slots ?? parseCustomerMessage(input.text, input.draft);
   const draft = { ...input.draft };
 
-  if (input.catalog.length === 0 && slots.intent !== "greet" && slots.intent !== "handoff") {
+  if (
+    input.catalog.length === 0 &&
+    !slots.productQuery &&
+    slots.intent !== "greet" &&
+    slots.intent !== "handoff"
+  ) {
     return {
       ...shell(slots.intent, draft),
       needsFollowup: true,
@@ -584,6 +607,27 @@ export function planTurn(input: {
   }
 
   const selection = selectProduct(input.catalog, slots, draft);
+  if (selection.kind === "none") {
+    const fact = factForQuery(slots.productQuery);
+    if (fact) {
+      const answered = carriedFactReply(fact, slots.intent);
+      return {
+        ...shell(slots.intent, draft),
+        needsFollowup: answered.handoff !== null,
+        reply: answered.reply,
+        handoff: answered.handoff,
+      };
+    }
+    if (slots.productQuery) {
+      const asked = unknownProductReply(slots.productQuery);
+      return {
+        ...shell(slots.intent, draft),
+        needsFollowup: true,
+        reply: asked.reply,
+        handoff: asked.handoff,
+      };
+    }
+  }
   const checkout = slots.intent === "buy" || (Boolean(draft.awaiting) && !QUESTION_INTENTS.has(slots.intent));
   if (checkout) return advanceCheckout(input.catalog, slots, draft, selection);
   return answerQuestion(input.catalog, slots, draft, selection);

@@ -10,6 +10,7 @@ type Client = SupabaseClient;
 type ConversationRow = {
   id: number;
   mode: "bot" | "human";
+  handedOff: boolean;
   draft: Draft;
   last_order_id: number | null;
   last_customer_message_at: string | null;
@@ -29,6 +30,7 @@ function asConversation(value: unknown): ConversationRow | null {
   return {
     id,
     mode: row.mode === "human" ? "human" : "bot",
+    handedOff: row.handed_off === true,
     draft: asDraft(row.draft),
     last_order_id: Number.isSafeInteger(lastOrderId) && lastOrderId > 0 ? lastOrderId : null,
     last_customer_message_at: typeof row.last_customer_message_at === "string"
@@ -40,7 +42,7 @@ function asConversation(value: unknown): ConversationRow | null {
 async function findConversation(supabase: Client, igUserId: string) {
   const { data, error } = await supabase
     .from("ig_conversations")
-    .select("id, mode, draft, last_order_id, last_customer_message_at")
+    .select("id, mode, handed_off, draft, last_order_id, last_customer_message_at")
     .eq("ig_user_id", igUserId)
     .maybeSingle();
   if (error) throw error;
@@ -63,6 +65,7 @@ export type ClaimedConversation = {
   duplicate: boolean;
   conversationId: number;
   mode: "bot" | "human";
+  handedOff: boolean;
   paused: boolean;
   draft: Draft;
   recentOrderId: number | null;
@@ -86,7 +89,7 @@ export async function claimCustomerMessage(
         last_customer_message_at: receivedAt,
         last_message_preview: (message.text || "Зураг").slice(0, 180),
       })
-      .select("id, mode, draft, last_order_id, last_customer_message_at")
+      .select("id, mode, handed_off, draft, last_order_id, last_customer_message_at")
       .single();
 
     if (inserted.error?.code === "23505") {
@@ -114,6 +117,7 @@ export async function claimCustomerMessage(
       duplicate: true,
       conversationId: conversation.id,
       mode: conversation.mode,
+      handedOff: conversation.handedOff,
       paused,
       draft: conversation.draft,
       recentOrderId: conversation.last_order_id,
@@ -136,6 +140,7 @@ export async function claimCustomerMessage(
     duplicate: false,
     conversationId: conversation.id,
     mode: conversation.mode,
+    handedOff: conversation.handedOff,
     paused,
     draft: conversation.draft,
     recentOrderId: conversation.last_order_id,
@@ -228,6 +233,12 @@ export async function saveBotTurn(
     needsFollowup: boolean;
     orderId: number | null;
     sendStatus: "sent" | "failed" | "skipped";
+    handoff?: {
+      reason: string;
+      question: string;
+      notifyStatus: "sent" | "failed" | "skipped";
+      notifyError: string | null;
+    } | null;
   }
 ) {
   const now = new Date().toISOString();
@@ -239,6 +250,15 @@ export async function saveBotTurn(
   };
   if (input.orderId) updates.last_order_id = input.orderId;
   if (input.customerName) updates.customer_name = input.customerName;
+  if (input.handoff) {
+    updates.handed_off = true;
+    updates.handoff_reason = input.handoff.reason;
+    updates.handoff_question = input.handoff.question.slice(0, 500);
+    updates.handoff_notify_status = input.handoff.notifyStatus;
+    updates.handoff_notify_error = input.handoff.notifyError;
+    updates.handoff_notified_at = input.handoff.notifyStatus === "sent" ? now : null;
+    updates.needs_followup = true;
+  }
 
   const { error } = await supabase.from("ig_conversations").update(updates).eq("id", input.conversationId);
   if (error) throw error;

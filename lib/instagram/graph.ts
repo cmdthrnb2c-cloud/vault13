@@ -59,6 +59,19 @@ async function postMessage(body: unknown) {
   return { ok: false as const, error: detail };
 }
 
+export async function sendOwnerHandoff(text: string) {
+  const ownerId = process.env.OWNER_INSTAGRAM_USER_ID?.trim() ?? "";
+  if (!ownerId) {
+    return { ok: false as const, error: "OWNER_INSTAGRAM_USER_ID тохируулаагүй." };
+  }
+  return sendInstagramReply({
+    recipientId: ownerId,
+    text,
+    imageUrls: [],
+    humanAgent: process.env.INSTAGRAM_HUMAN_AGENT === "true",
+  });
+}
+
 export async function sendInstagramReply(input: {
   recipientId: string;
   text: string;

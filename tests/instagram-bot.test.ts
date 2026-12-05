@@ -56,8 +56,9 @@ describe("the bot answers in Mongolian from the catalog", () => {
 
     const unknown = planTurn({ text: "How much is the ferrari?", draft: {}, catalog: [jacket] });
     assertMongolian(unknown.reply);
-    expect(unknown.reply).toContain("олдсонгүй");
-    expect(unknown.reply).not.toContain("₮");
+    expect(unknown.reply).toContain("бэлэн байхгүй, захиалгаар ирнэ");
+    expect(unknown.reply).not.toMatch(/\d/);
+    expect(unknown.handoff?.reason).toBe("unknown_product");
 
     const sizes = planTurn({ text: "What sizes are available?", draft: {}, catalog: [jacket] });
     expect(sizes.reply).toContain("M");

@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { hasAdminSession } from "@/lib/admin-auth";
 import { instagramSendingConfigured, sendInstagramReply } from "@/lib/instagram/graph";
+import { humanAgentEnabled } from "@/lib/instagram/handoff";
 import { outboundWindow } from "@/lib/instagram/window";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
 
 export const runtime = "nodejs";
 
-const CONVERSATION_COLUMNS = "id, ig_user_id, ig_username, customer_name, mode, needs_followup, last_order_id, last_customer_message_at, last_message_preview, updated_at";
+const CONVERSATION_COLUMNS = "id, ig_user_id, ig_username, customer_name, mode, handed_off, handoff_reason, handoff_question, handoff_notify_status, handoff_notify_error, needs_followup, last_order_id, last_customer_message_at, last_message_preview, updated_at";
 
 export async function GET(request: Request) {
   if (!hasAdminSession(request)) {
@@ -56,7 +57,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Нэвтрэх шаардлагатай." }, { status: 401 });
   }
 
-  let body: { paused?: unknown; conversationId?: unknown; mode?: unknown; needsFollowup?: unknown };
+  let body: { paused?: unknown; conversationId?: unknown; mode?: unknown; needsFollowup?: unknown; handedOff?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -74,6 +75,15 @@ export async function PATCH(request: Request) {
     if (Number.isSafeInteger(conversationId) && conversationId > 0) {
       const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
       if (body.mode === "bot" || body.mode === "human") updates.mode = body.mode;
+      if (body.handedOff === false) {
+        updates.handed_off = false;
+        updates.handoff_reason = null;
+        updates.handoff_question = null;
+        updates.handoff_notify_status = null;
+        updates.handoff_notify_error = null;
+        updates.needs_followup = false;
+        updates.mode = "bot";
+      }
       if (typeof body.needsFollowup === "boolean") updates.needs_followup = body.needsFollowup;
       if (Object.keys(updates).length > 1) {
         const { error } = await supabase.from("ig_conversations").update(updates).eq("id", conversationId);
@@ -119,12 +129,17 @@ export async function POST(request: Request) {
     if (window === "closed") {
       return NextResponse.json({ error: "Сүүлийн захидал 7 хоногоос өнгөрсөн тул Instagram руу илгээх боломжгүй." }, { status: 409 });
     }
+    if (window === "human_agent" && !humanAgentEnabled()) {
+      return NextResponse.json({
+        error: "24 цаг өнгөрсөн. Human Agent зөвшөөрөлгүй тул илгээхгүй. INSTAGRAM_HUMAN_AGENT=true гэж зөвхөн Meta зөвшөөрсний дараа тавина.",
+      }, { status: 409 });
+    }
 
     const sent = await sendInstagramReply({
       recipientId: conversation.ig_user_id,
       text,
       imageUrls: [],
-      humanAgent: window === "human_agent",
+      humanAgent: window === "human_agent" && humanAgentEnabled(),
     });
     const now = new Date().toISOString();
     await supabase.from("ig_messages").insert({

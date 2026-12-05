@@ -8,6 +8,11 @@ type Conversation = {
   ig_username?: string | null;
   customer_name?: string | null;
   mode: "bot" | "human";
+  handed_off?: boolean;
+  handoff_reason?: string | null;
+  handoff_question?: string | null;
+  handoff_notify_status?: string | null;
+  handoff_notify_error?: string | null;
   needs_followup?: boolean;
   last_order_id?: number | null;
   last_message_preview?: string | null;
@@ -173,6 +178,37 @@ export default function InstagramAdminPage() {
           </button>
         </div>
         {paused && <p className="mt-4 text-sm text-amber-200">Бот зогссон. Шинэ захидал хадгалагдана, автоматаар хариулахгүй.</p>}
+        {conversations.some((item) => item.handed_off) && (
+          <div className="mt-4 border border-amber-300/50 p-4 text-sm">
+            <p className="font-semibold text-amber-200">Танд шилжүүлсэн харилцаа</p>
+            <ul className="mt-2 space-y-2">
+              {conversations.filter((item) => item.handed_off).map((item) => (
+                <li key={item.id}>
+                  <button type="button" onClick={() => setSelectedId(item.id)} className="text-left">
+                    {titleOf(item)} — {item.handoff_question || item.last_message_preview || "асуулт"}
+                  </button>
+                  {item.handoff_notify_status !== "sent" && (
+                    <p className="text-amber-100">
+                      Мэдэгдэл очоогүй: {item.handoff_notify_error || "24 цагийн цонх хаагдсан байж магадгүй."}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="mt-4 border border-white/15 p-4 text-sm text-gray-300">
+          <p className="font-semibold text-white">Хувийн дугаараа олох</p>
+          <p className="mt-2">
+            Хувийн Instagram-аасаа VAULT13 бизнес хаяг руу нэг мессеж бичээрэй. Дараа нь доорх илгээгчийн дугаараа хуулж Vercel дээр `OWNER_INSTAGRAM_USER_ID` гэж тавина. 24 цаг тутамд нэг мессеж бичвэл мэдэгдэл хүрнэ.
+          </p>
+          <ul className="mt-3 space-y-1 font-mono text-xs">
+            {conversations.slice(0, 8).map((item) => (
+              <li key={`id-${item.id}`}>{item.ig_user_id} — {titleOf(item)}</li>
+            ))}
+            {conversations.length === 0 && <li>Одоогоор илгээгч алга.</li>}
+          </ul>
+        </div>
 
         <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">
           <div className={selectedId ? "hidden space-y-2 lg:block" : "space-y-2"}>
@@ -188,7 +224,7 @@ export default function InstagramAdminPage() {
               >
                 <span className="flex items-center justify-between gap-2">
                   <span className="truncate font-semibold">{titleOf(conversation)}</span>
-                  <span className="text-[10px] text-gray-500">{conversation.mode === "human" ? "ХҮН" : "БОТ"}</span>
+                  <span className="text-[10px] text-gray-500">{conversation.handed_off ? "ШИЛЖҮҮЛСЭН" : conversation.mode === "human" ? "ХҮН" : "БОТ"}</span>
                 </span>
                 <span className="mt-1 block truncate text-sm text-gray-400">{conversation.last_message_preview || "Захидал алга"}</span>
                 {conversation.needs_followup && <span className="mt-2 block text-xs text-amber-200">Эзэн хариулах</span>}
@@ -211,16 +247,27 @@ export default function InstagramAdminPage() {
                       {selected.last_order_id ? ` · Захиалга #${selected.last_order_id}` : ""}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void patch({
-                      conversationId: selected.id,
-                      mode: selected.mode === "human" ? "bot" : "human",
-                    })}
-                    className="min-h-11 border border-white/30 px-3 text-sm"
-                  >
-                    {selected.mode === "human" ? "Бот үргэлжлүүлнэ" : "Би хариулна"}
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    {selected.handed_off && (
+                      <button
+                        type="button"
+                        onClick={() => void patch({ conversationId: selected.id, handedOff: false })}
+                        className="min-h-11 border border-white px-3 text-sm"
+                      >
+                        Бот үргэлжлүүлнэ
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void patch({
+                        conversationId: selected.id,
+                        mode: selected.mode === "human" ? "bot" : "human",
+                      })}
+                      className="min-h-11 border border-white/30 px-3 text-sm"
+                    >
+                      {selected.mode === "human" ? "Ботод буцаах" : "Би хариулна"}
+                    </button>
+                  </div>
                 </div>
                 <div className="mt-4 max-h-[60vh] space-y-3 overflow-y-auto">
                   {messages.map((entry) => (
