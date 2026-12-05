@@ -1,0 +1,93 @@
+export function instagramTextBody(recipientId: string, text: string, humanAgent: boolean) {
+  return {
+    recipient: { id: recipientId },
+    message: { text },
+    ...(humanAgent ? { messaging_type: "MESSAGE_TAG" as const, tag: "HUMAN_AGENT" as const } : {}),
+  };
+}
+
+export function instagramImageBody(recipientId: string, imageUrl: string, humanAgent: boolean) {
+  return {
+    recipient: { id: recipientId },
+    message: {
+      attachment: {
+        type: "image",
+        payload: { url: imageUrl, is_reusable: true },
+      },
+    },
+    ...(humanAgent ? { messaging_type: "MESSAGE_TAG" as const, tag: "HUMAN_AGENT" as const } : {}),
+  };
+}
+
+function graphTarget() {
+  const token = process.env.INSTAGRAM_ACCESS_TOKEN?.trim() ?? "";
+  const accountId = process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID?.trim() ?? "";
+  const version = process.env.META_GRAPH_VERSION?.trim() || "v21.0";
+  if (!token || !accountId || !/^\d+$/.test(accountId)) return null;
+  return {
+    token,
+    url: `https://graph.facebook.com/${version}/${accountId}/messages`,
+  };
+}
+
+export function instagramSendingConfigured() {
+  return graphTarget() !== null;
+}
+
+async function postMessage(body: unknown) {
+  const target = graphTarget();
+  if (!target) return { ok: false as const, error: "Instagram илгээх токен тохируулаагүй байна." };
+
+  const response = await fetch(target.url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${target.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (response.ok) return { ok: true as const };
+  let detail = `Instagram ${response.status}`;
+  try {
+    const payload = await response.json() as { error?: { message?: string } };
+    if (payload.error?.message) detail = payload.error.message.slice(0, 300);
+  } catch {
+    // The status is enough.
+  }
+  return { ok: false as const, error: detail };
+}
+
+export async function sendInstagramReply(input: {
+  recipientId: string;
+  text: string;
+  imageUrls: string[];
+  humanAgent: boolean;
+}) {
+  if (!/^\d+$/.test(input.recipientId)) {
+    return { ok: false as const, error: "Instagram хэрэглэгчийн дугаар буруу байна." };
+  }
+
+  const textResult = await postMessage(
+    instagramTextBody(input.recipientId, input.text.slice(0, 1000), input.humanAgent)
+  );
+  if (!textResult.ok) return textResult;
+
+  for (const imageUrl of input.imageUrls.slice(0, 3)) {
+    if (!/^https:\/\/\S+$/i.test(imageUrl)) continue;
+    const imageResult = await postMessage(
+      instagramImageBody(input.recipientId, imageUrl, input.humanAgent)
+    );
+    if (!imageResult.ok) {
+      await postMessage(instagramTextBody(
+        input.recipientId,
+        "Зургийг явуулж чадсангүй. Эзэн тантай холбогдоод явуулна.",
+        input.humanAgent
+      ));
+      return { ok: true as const, imageError: imageResult.error };
+    }
+  }
+
+  return { ok: true as const };
+}

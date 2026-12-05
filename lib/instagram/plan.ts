@@ -1,0 +1,590 @@
+import { PREORDER_ARRIVAL_DAYS } from "@/lib/commerce";
+import { formatMnt } from "@/lib/instagram/money";
+import {
+  availableColors,
+  findProducts,
+  isPurchasable,
+  linePrice,
+  matchSize,
+  matchVariant,
+  productImages,
+  similarAvailable,
+  variantPurchasable,
+  type BotProduct,
+  type BotVariant,
+} from "@/lib/instagram/catalog";
+import { parseCustomerMessage, type IntentName, type Slots } from "@/lib/instagram/intent";
+import type { Draft } from "@/lib/instagram/types";
+
+export type IgOrderItem = {
+  id: number;
+  quantity: number;
+  variantColor?: string;
+  variantSize?: string;
+};
+
+export type IgOrderRequest = {
+  idempotencyKey: string;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string;
+  notes: string;
+  items: IgOrderItem[];
+};
+
+export type TurnPlan = {
+  reply: string;
+  images: string[];
+  draft: Draft;
+  clearDraft: boolean;
+  order: IgOrderRequest | null;
+  intent: IntentName;
+  needsFollowup: boolean;
+};
+
+type Selection =
+  | { kind: "none" }
+  | { kind: "many"; products: BotProduct[] }
+  | { kind: "one"; product: BotProduct };
+
+const QUESTION_INTENTS = new Set<IntentName>(["greet", "price", "availability", "colors", "sizes", "pictures"]);
+
+export function instagramIdempotencyKey(draftId: string) {
+  return `ig-draft:${draftId}`;
+}
+
+export function orderSavedReply(order: { id: number; total: number }, duplicate: boolean) {
+  const total = formatMnt(order.total);
+  if (duplicate) {
+    return `Энэ захиалга аль хэдийн бүртгэгдсэн. Дугаар #${order.id}, нийт ${total}. Дахиж үлдэгдэл хасаагүй.`;
+  }
+  return `Захиалга бүртгэгдлээ. Дугаар #${order.id}, нийт ${total}. Үлдэгдлийг нэг удаа хаслаа. Төлбөрийг эзэн тантай тохирно.`;
+}
+
+export function replyKeepsFacts(source: string, polished: string) {
+  const next = polished.trim();
+  if (!next || next.length > 1500) return false;
+  const sourceHasCyrillic = /[А-Яа-яЁёӨөҮү]/.test(source);
+  if (sourceHasCyrillic && !/[А-Яа-яЁёӨөҮү]/.test(next)) return false;
+
+  const sourceNumbers = new Set(source.match(/\d+/g) ?? []);
+  const polishedNumbers = next.match(/\d+/g) ?? [];
+  if (polishedNumbers.some((value) => !sourceNumbers.has(value))) return false;
+
+  const urls = next.match(/https?:\/\/\S+/gi) ?? [];
+  return urls.every((url) => source.includes(url));
+}
+
+function shell(intent: IntentName, draft: Draft): TurnPlan {
+  return {
+    reply: "",
+    images: [],
+    draft,
+    clearDraft: false,
+    order: null,
+    intent,
+    needsFollowup: false,
+  };
+}
+
+function listProducts(products: BotProduct[]) {
+  return products.map((product) => {
+    const price = linePrice(product);
+    const priceText = price ? formatMnt(price) : "үнэ системд алга";
+    const state = isPurchasable(product) ? "бэлэн" : "дууссан";
+    return `- ${product.name} — ${priceText} (${state})`;
+  }).join("\n");
+}
+
+function formatColorChoices(product: BotProduct) {
+  return availableColors(product).map((entry) => {
+    if (entry.preorder) return `- ${entry.color}: урьдчилсан захиалга`;
+    if (entry.stock > 0) return `- ${entry.color}: ${entry.stock} ш`;
+    return `- ${entry.color}: дууссан`;
+  }).join("\n");
+}
+
+function formatSizeChoices(variant: BotVariant) {
+  if (variant.availability === "PREORDER") {
+    const labels = variant.sizes.map((size) => size.size).join(", ");
+    return `${labels || "размер"} — урьдчилсан захиалга, ${PREORDER_ARRIVAL_DAYS}т ирнэ.`;
+  }
+  return variant.sizes.map((size) => (
+    size.stock > 0 ? `- ${size.size}: ${size.stock} ш` : `- ${size.size}: дууссан`
+  )).join("\n");
+}
+
+function ensureDraftId(draft: Draft): Draft {
+  if (draft.id) return draft;
+  return { ...draft, id: crypto.randomUUID() };
+}
+
+function selectProduct(catalog: BotProduct[], slots: Slots, draft: Draft): Selection {
+  if ((slots.intent === "confirm" || slots.intent === "decline") && draft.productId) {
+    const current = catalog.find((product) => product.id === draft.productId);
+    if (current) return { kind: "one", product: current };
+  }
+
+  const fillingContact = draft.awaiting === "name" ||
+    draft.awaiting === "phone" ||
+    draft.awaiting === "address" ||
+    draft.awaiting === "quantity" ||
+    draft.awaiting === "confirm";
+
+  if (fillingContact && draft.productId && slots.intent === "buy") {
+    const current = catalog.find((product) => product.id === draft.productId);
+    if (current) return { kind: "one", product: current };
+  }
+
+  if (slots.productQuery || slots.category || slots.color) {
+    const found = findProducts(catalog, slots);
+    if (found.length === 1) return { kind: "one", product: found[0] };
+    if (found.length > 1) return { kind: "many", products: found };
+    if (slots.productQuery || slots.category || (slots.color && !draft.productId)) return { kind: "none" };
+  }
+
+  if (draft.productId) {
+    const current = catalog.find((product) => product.id === draft.productId);
+    if (current) return { kind: "one", product: current };
+  }
+
+  const informative = slots.intent === "buy" || QUESTION_INTENTS.has(slots.intent);
+  if (informative && catalog.length === 1) return { kind: "one", product: catalog[0] };
+  return { kind: "none" };
+}
+
+function soldOutReply(product: BotProduct, catalog: BotProduct[], draft: Draft, intent: IntentName): TurnPlan {
+  const price = linePrice(product);
+  const priceText = price
+    ? `Каталог дээрх үнэ нь ${formatMnt(price)}.`
+    : "Үнэ нь системд ороогүй байна.";
+  const similar = similarAvailable(catalog, product);
+  const extra = similar.length > 0
+    ? `\nОйролцоо бэлэн бараа:\n${listProducts(similar)}`
+    : "\nОдоогоор ойролцоо бэлэн бараа алга. Эзэн тантай холбогдож болно.";
+  return {
+    ...shell(intent, { ...draft, productId: product.id }),
+    needsFollowup: similar.length === 0,
+    reply: `«${product.name}» одоогоор дууссан, зарахгүй. ${priceText}${extra}`,
+  };
+}
+
+function unknownReply(slots: Slots) {
+  if (slots.color && !slots.productQuery) {
+    return `Уучлаарай, «${slots.color}» өнгөтэй бараа каталогоос олдсонгүй. Өөр өнгө эсвэл барааны нэр хэлээрэй. Мэдэхгүй бол эзэн тодруулна.`;
+  }
+  if (slots.category) {
+    return "Уучлаарай, энэ ангиллын бараа одоогоор каталогт алга. Би байхгүй барааны үнэ, үлдэгдэл хэлэхгүй. Эзэн нэмээд холбогдож болно.";
+  }
+  return "Уучлаарай, тийм бараа одоогийн каталогоос олдсонгүй. Нэрээ өөрөөр бичээд үзээрэй, эсвэл цаг, хувцас, гутал, хүрэм, аксессуар гэж хэлээрэй. Би таамаглахгүй.";
+}
+
+function describeProduct(product: BotProduct, slots: Slots) {
+  const price = linePrice(product, slots.color);
+  if (!price) {
+    return {
+      followup: true,
+      text: `«${product.name}»-ийн үнэ системд ороогүй байна. Би үнэ зохиохгүй. Эзэн тодруулаад хэлнэ.`,
+    };
+  }
+
+  const lines = [`«${product.name}»-ийн үнэ ${formatMnt(price)}.`];
+  if (product.variants.length > 0) {
+    const matched = slots.color ? matchVariant(product, slots.color) : null;
+    if (slots.color && !matched) {
+      const colors = availableColors(product).map((entry) => entry.color).join(", ");
+      lines.push(`«${slots.color}» өнгө алга. Байгаа өнгө: ${colors || "алга"}.`);
+    } else if (matched && slots.size) {
+      const size = matchSize(matched, slots.size);
+      if (!size) {
+        lines.push(`«${slots.size}» размер алга.\n${formatSizeChoices(matched)}`);
+      } else if (matched.availability === "PREORDER") {
+        lines.push(`«${matched.color} / ${size.size}» урьдчилсан захиалга, ${PREORDER_ARRIVAL_DAYS}т ирнэ.`);
+      } else if (size.stock > 0) {
+        lines.push(`«${matched.color} / ${size.size}» одоо ${size.stock} ширхэг бэлэн.`);
+      } else {
+        lines.push(`«${matched.color} / ${size.size}» дууссан.\n${formatSizeChoices(matched)}`);
+      }
+    } else if (matched) {
+      lines.push(`«${matched.color}» өнгө:\n${formatSizeChoices(matched)}`);
+    } else {
+      lines.push(`Өнгө:\n${formatColorChoices(product)}`);
+    }
+  } else if (product.availability === "PREORDER") {
+    lines.push(`Урьдчилсан захиалга, ${PREORDER_ARRIVAL_DAYS}т ирнэ.`);
+  } else {
+    lines.push(product.stock > 0
+      ? `Одоо ${product.stock} ширхэг бэлэн байна.`
+      : "Одоо үлдэгдэл алга.");
+  }
+
+  if (product.description && (slots.intent === "unknown" || slots.intent === "availability")) {
+    lines.push(product.description.slice(0, 280));
+  }
+  return { followup: false, text: lines.join("\n") };
+}
+
+function answerQuestion(
+  catalog: BotProduct[],
+  slots: Slots,
+  draft: Draft,
+  selection: Selection
+): TurnPlan {
+  if (selection.kind === "many") {
+    return {
+      ...shell(slots.intent, draft),
+      reply: `Хэд хэдэн бараа таарлаа. Алийг нь хэлэх вэ?\n${listProducts(selection.products)}`,
+    };
+  }
+
+  if (selection.kind === "none") {
+    if (slots.productQuery || slots.category || slots.color) {
+      return {
+        ...shell(slots.intent, draft),
+        needsFollowup: true,
+        reply: unknownReply(slots),
+      };
+    }
+    if (slots.intent === "pictures" || slots.intent === "sizes" || slots.intent === "price" || slots.intent === "availability" || slots.intent === "colors") {
+      const preview = catalog.slice(0, 8);
+      const list = preview.length ? `\n${listProducts(preview)}` : "";
+      return {
+        ...shell(slots.intent, draft),
+        needsFollowup: preview.length === 0,
+        reply: `Аль барааг хэлэх вэ? Нэрийг нь бичээрэй.${list}`,
+      };
+    }
+    return {
+      ...shell(slots.intent, draft),
+      needsFollowup: true,
+      reply: unknownReply(slots),
+    };
+  }
+
+  const product = selection.product;
+  const nextDraft = draft.awaiting ? draft : { ...draft, productId: product.id };
+  if (!isPurchasable(product) && product.listingStatus === "sold_out") {
+    return soldOutReply(product, catalog, nextDraft, slots.intent);
+  }
+  if (!isPurchasable(product) && slots.intent !== "price") {
+    return soldOutReply(product, catalog, nextDraft, slots.intent);
+  }
+
+  if (slots.intent === "pictures") {
+    const images = productImages(product, slots.color ?? draft.color);
+    if (images.length === 0) {
+      return {
+        ...shell(slots.intent, nextDraft),
+        needsFollowup: true,
+        reply: `«${product.name}»-ийн нийтийн зураг одоогоор системд алга. Би зураг зохиохгүй. Эзэн явуулж өгнө.`,
+      };
+    }
+    return {
+      ...shell(slots.intent, nextDraft),
+      images,
+      reply: `«${product.name}»-ийн зурагийг явуулж байна.`,
+    };
+  }
+
+  if (slots.intent === "sizes" && product.variants.length === 0) {
+    const price = linePrice(product);
+    return {
+      ...shell(slots.intent, nextDraft),
+      reply: price
+        ? `«${product.name}» размергүй. Үнэ ${formatMnt(price)}. Одоо ${product.stock} ширхэг бэлэн.`
+        : `«${product.name}» размергүй. Үнэ системд алга.`,
+    };
+  }
+
+  if (slots.intent === "sizes" && product.variants.length > 0) {
+    const variant = slots.color ? matchVariant(product, slots.color) : null;
+    if (slots.color && !variant) {
+      return {
+        ...shell(slots.intent, nextDraft),
+        reply: `«${slots.color}» өнгө алга. Байгаа өнгө:\n${formatColorChoices(product)}`,
+      };
+    }
+    const body = variant
+      ? `«${product.name}», ${variant.color} өнгөний размер:\n${formatSizeChoices(variant)}`
+      : `«${product.name}»-ийн размер:\n${product.variants.map((entry) => `${entry.color}\n${formatSizeChoices(entry)}`).join("\n")}`;
+    return { ...shell(slots.intent, nextDraft), reply: body };
+  }
+
+  if (slots.intent === "colors" && product.variants.length > 0) {
+    return {
+      ...shell(slots.intent, nextDraft),
+      reply: `«${product.name}»-ийн өнгө:\n${formatColorChoices(product)}`,
+    };
+  }
+
+  const described = describeProduct(product, slots);
+  return {
+    ...shell(slots.intent, nextDraft),
+    needsFollowup: described.followup,
+    reply: described.text,
+  };
+}
+
+function orderSummary(product: BotProduct, draft: Draft, price: number) {
+  const lines = [
+    "За, захиалгыг ингэж бүртгэе:",
+    `Бараа: ${product.name}`,
+  ];
+  if (draft.color) lines.push(`Өнгө: ${draft.color}`);
+  if (draft.size) lines.push(`Размер: ${draft.size}`);
+  lines.push(`Тоо: ${draft.quantity}`);
+  lines.push(`Нэгж үнэ: ${formatMnt(price)}`);
+  lines.push(`Нийт: ${formatMnt(price * (draft.quantity ?? 0))}`);
+  lines.push(`Нэр: ${draft.customerName}`);
+  lines.push(`Утас: ${draft.phone}`);
+  lines.push(`Хаяг: ${draft.address}`);
+  lines.push("");
+  lines.push("Зөв бол «тийм» гэж бичээрэй. Болих бол «үгүй».");
+  return lines.join("\n");
+}
+
+function reprompt(draft: Draft, intent: IntentName): TurnPlan {
+  const prompts: Record<string, string> = {
+    product: "Аль барааг авах вэ? Нэрийг нь бичээрэй.",
+    color: "Ямар өнгө авах вэ?",
+    size: "Ямар размер авах вэ?",
+    quantity: "Хэдэн ширхэг авах вэ?",
+    name: "Таны нэрийг бичээрэй.",
+    phone: "Утасны дугаараа 8 оронгоор бичээрэй.",
+    address: "Хүргэлтийн хаягаа бичээрэй.",
+    confirm: "Захиалга зөв бол «тийм», болих бол «үгүй» гэж бичээрэй.",
+  };
+  return {
+    ...shell(intent, draft),
+    reply: prompts[draft.awaiting ?? "product"] ?? "Уучлаарай, сайн ойлгосонгүй. Үнэ, өнгө, размер, зураг, эсвэл захиалга гээд асуугаарай.",
+  };
+}
+
+function advanceCheckout(
+  catalog: BotProduct[],
+  slots: Slots,
+  draft: Draft,
+  selection: Selection
+): TurnPlan {
+  if (selection.kind === "many") {
+    return {
+      ...shell(slots.intent, { ...draft, awaiting: "product" }),
+      reply: `Аль барааг авах вэ?\n${listProducts(selection.products)}`,
+    };
+  }
+  if (selection.kind === "none") {
+    const preview = catalog.filter(isPurchasable).slice(0, 5);
+    const list = preview.length ? `\n${listProducts(preview)}` : "";
+    return {
+      ...shell(slots.intent, { ...draft, awaiting: "product" }),
+      needsFollowup: preview.length === 0,
+      reply: `Аль барааг авах вэ? Нэрийг нь бичээрэй.${list}`,
+    };
+  }
+
+  const product = selection.product;
+  if (!isPurchasable(product)) return soldOutReply(product, catalog, draft, slots.intent);
+
+  const price = linePrice(product, slots.color ?? draft.color);
+  if (!price) {
+    return {
+      ...shell(slots.intent, { ...draft, productId: product.id }),
+      needsFollowup: true,
+      reply: `«${product.name}»-ийн үнэ системд ороогүй тул захиалга нээхгүй. Эзэн үнийг нь оруулаад холбогдоно.`,
+    };
+  }
+
+  let next = ensureDraftId({ ...draft, productId: product.id });
+
+  if (product.variants.length > 0) {
+    const askedColor = slots.color ?? next.color ?? null;
+    if (!askedColor) {
+      return {
+        ...shell(slots.intent, { ...next, awaiting: "color" }),
+        reply: `«${product.name}»-ийн ямар өнгийг авах вэ?\n${formatColorChoices(product)}`,
+      };
+    }
+    const variant = matchVariant(product, askedColor);
+    if (!variant) {
+      return {
+        ...shell(slots.intent, { ...next, color: undefined, awaiting: "color" }),
+        reply: `«${product.name}» дээр тэр өнгө алга. Байгаа нь:\n${formatColorChoices(product)}`,
+      };
+    }
+    if (!variantPurchasable(variant)) {
+      return {
+        ...shell(slots.intent, { ...next, color: undefined, awaiting: "color" }),
+        reply: `«${variant.color}» өнгө дууссан. Өөр өнгө:\n${formatColorChoices(product)}`,
+      };
+    }
+    next = { ...next, color: variant.color };
+
+    const askedSize = slots.size ?? next.size ?? null;
+    if (!askedSize) {
+      return {
+        ...shell(slots.intent, { ...next, awaiting: "size" }),
+        reply: `«${variant.color}» өнгөний ямар размер авах вэ?\n${formatSizeChoices(variant)}`,
+      };
+    }
+    const size = matchSize(variant, askedSize);
+    if (!size) {
+      return {
+        ...shell(slots.intent, { ...next, size: undefined, awaiting: "size" }),
+        reply: `Тэр размер алга. Байгаа нь:\n${formatSizeChoices(variant)}`,
+      };
+    }
+    if (variant.availability !== "PREORDER" && size.stock <= 0) {
+      return {
+        ...shell(slots.intent, { ...next, size: undefined, awaiting: "size" }),
+        reply: `«${size.size}» размер дууссан. Үлдсэн нь:\n${formatSizeChoices(variant)}`,
+      };
+    }
+    const quantity = slots.quantity ?? next.quantity ?? null;
+    if (!quantity) {
+      return {
+        ...shell(slots.intent, { ...next, size: size.size, awaiting: "quantity" }),
+        reply: "Хэдэн ширхэг авах вэ?",
+      };
+    }
+    if (variant.availability !== "PREORDER" && quantity > size.stock) {
+      return {
+        ...shell(slots.intent, { ...next, size: size.size, quantity: undefined, awaiting: "quantity" }),
+        reply: `Уучлаарай, «${variant.color} / ${size.size}»-ээс ${size.stock} ширхэг л үлдсэн.`,
+      };
+    }
+    next = { ...next, size: size.size, quantity };
+  } else {
+    const quantity = slots.quantity ?? next.quantity ?? null;
+    if (!quantity) {
+      return {
+        ...shell(slots.intent, { ...next, awaiting: "quantity" }),
+        reply: "Хэдэн ширхэг авах вэ?",
+      };
+    }
+    if (product.availability !== "PREORDER" && quantity > product.stock) {
+      return {
+        ...shell(slots.intent, { ...next, quantity: undefined, awaiting: "quantity" }),
+        reply: `Уучлаарай, «${product.name}»-ээс ${product.stock} ширхэг л үлдсэн.`,
+      };
+    }
+    next = { ...next, quantity, color: undefined, size: undefined };
+  }
+
+  const name = slots.customerName ?? next.customerName ?? null;
+  if (!name) {
+    return {
+      ...shell(slots.intent, { ...next, awaiting: "name" }),
+      reply: "Таны нэрийг бичээрэй.",
+    };
+  }
+  next = { ...next, customerName: name };
+
+  const phone = slots.phone ?? next.phone ?? null;
+  if (!phone) {
+    return {
+      ...shell(slots.intent, { ...next, awaiting: "phone" }),
+      reply: "Утасны дугаараа бичээрэй.",
+    };
+  }
+  next = { ...next, phone };
+
+  const address = slots.address ?? next.address ?? null;
+  if (!address) {
+    return {
+      ...shell(slots.intent, { ...next, awaiting: "address" }),
+      reply: "Хүргэлтийн хаягаа бичээрэй. Дүүрэг, хороо, байраа тодорхой бичвэл хүргэлт хурдан болно.",
+    };
+  }
+  next = { ...next, address, awaiting: "confirm" };
+
+  if (slots.intent !== "confirm") {
+    return {
+      ...shell(slots.intent, next),
+      reply: orderSummary(product, next, price),
+    };
+  }
+
+  const item: IgOrderItem = {
+    id: product.id,
+    quantity: next.quantity ?? 1,
+  };
+  if (next.color) item.variantColor = next.color;
+  if (next.size) item.variantSize = next.size;
+
+  return {
+    ...shell("confirm", next),
+    order: {
+      idempotencyKey: instagramIdempotencyKey(next.id!),
+      customerName: next.customerName!,
+      customerPhone: next.phone!,
+      customerAddress: next.address!,
+      notes: "Instagram chatbot",
+      items: [item],
+    },
+    reply: "Захиалгыг бүртгэж байна.",
+  };
+}
+
+export function planTurn(input: {
+  text: string;
+  draft: Draft;
+  catalog: BotProduct[];
+  recentOrderId?: number | null;
+  slots?: Slots;
+}): TurnPlan {
+  const slots = input.slots ?? parseCustomerMessage(input.text, input.draft);
+  const draft = { ...input.draft };
+
+  if (input.catalog.length === 0 && slots.intent !== "greet" && slots.intent !== "handoff") {
+    return {
+      ...shell(slots.intent, draft),
+      needsFollowup: true,
+      reply: "Каталог одоогоор хоосон байна. Эзэн бараагаа нэмсний дараа үнэ, үлдэгдлийг хэлнэ. Би таамаглахгүй.",
+    };
+  }
+
+  if (slots.intent === "greet" && !slots.productQuery && !slots.category && !slots.color) {
+    return {
+      ...shell("greet", draft),
+      reply: "Сайн байна уу! VAULT13 дэлгүүрээс бичиж байна. Үнэ, өнгө, размер, зураг эсвэл захиалга гээд юу хэрэгтэйгээ бичээрэй.",
+    };
+  }
+
+  if (slots.intent === "handoff") {
+    return {
+      ...shell("handoff", draft),
+      needsFollowup: true,
+      reply: "За, би эзэнд дамжууллаа. Тантай удахгүй холбогдоно. Барааны нэр, өнгө, размераа бичвэл илүү хурдан болно.",
+    };
+  }
+
+  if (slots.intent === "confirm" && draft.awaiting !== "confirm") {
+    if (input.recentOrderId) {
+      return {
+        ...shell("confirm", draft),
+        reply: `Энэ захиалга аль хэдийн бүртгэгдсэн. Дугаар #${input.recentOrderId}. Дахиж үлдэгдэл хасаагүй.`,
+      };
+    }
+    return {
+      ...shell("confirm", draft),
+      reply: "За. Юу сонирхож байна? Үнэ, өнгө, размер, зураг, эсвэл захиалга гээд бичээрэй.",
+    };
+  }
+
+  if (slots.intent === "decline" && draft.awaiting === "confirm") {
+    return {
+      ...shell("decline", {}),
+      clearDraft: true,
+      reply: "За, захиалгыг болиуллаа. Үлдэгдэл хасаагүй. Өөр бараа сонирхвол нэрээ бичээрэй.",
+    };
+  }
+
+  if (draft.awaiting && slots.intent === "unknown") {
+    return reprompt(draft, slots.intent);
+  }
+
+  const selection = selectProduct(input.catalog, slots, draft);
+  const checkout = slots.intent === "buy" || (Boolean(draft.awaiting) && !QUESTION_INTENTS.has(slots.intent));
+  if (checkout) return advanceCheckout(input.catalog, slots, draft, selection);
+  return answerQuestion(input.catalog, slots, draft, selection);
+}

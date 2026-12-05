@@ -1,0 +1,306 @@
+import { colorKey, hasToken, normalizeText, textTokens } from "@/lib/instagram/catalog";
+import type { Draft } from "@/lib/instagram/types";
+
+export type IntentName =
+  | "greet"
+  | "price"
+  | "availability"
+  | "colors"
+  | "sizes"
+  | "pictures"
+  | "buy"
+  | "confirm"
+  | "decline"
+  | "handoff"
+  | "unknown";
+
+export type Slots = {
+  intent: IntentName;
+  productQuery: string | null;
+  category: string | null;
+  color: string | null;
+  size: string | null;
+  quantity: number | null;
+  customerName: string | null;
+  phone: string | null;
+  address: string | null;
+};
+
+const CATEGORIES: { category: string; words: string[] }[] = [
+  { category: "WATCHES", words: ["watch", "watches", "цаг", "цагууд"] },
+  { category: "CLOTHING", words: ["clothing", "clothes", "хувцас", "цамц", "өмд"] },
+  { category: "FOOTWEAR", words: ["shoe", "shoes", "footwear", "гутал", "пүүз"] },
+  { category: "JACKETS", words: ["jacket", "jackets", "хүрэм", "куртка"] },
+  { category: "ACCESSORIES", words: ["accessory", "accessories", "аксессуар"] },
+];
+
+const NUMBER_WORDS: Record<string, number> = {
+  нэг: 1,
+  нэгийг: 1,
+  хоёр: 2,
+  хоёрыг: 2,
+  гурав: 3,
+  гурвыг: 3,
+  дөрөв: 4,
+  тав: 5,
+  one: 1,
+  two: 2,
+  three: 3,
+};
+
+const STOPWORDS = new Set([
+  "hi", "hello", "hey", "please", "send", "me", "the", "a", "an", "is", "are", "of", "for",
+  "do", "you", "have", "what", "how", "much", "price", "available", "this", "that", "it",
+  "i", "want", "to", "buy", "in", "stock", "picture", "pictures", "photo", "photos", "image",
+  "images", "size", "sizes", "color", "colors", "and",
+  "сайн", "байна", "уу", "мэнд", "зураг", "явуул", "явуулаарай", "үнэ", "хэд", "хэдэн",
+  "вэ", "байгаа", "юу", "размер", "размера", "өнгө", "авъя", "авья", "захиалга", "захиалах",
+  "би", "энэ", "бараа", "байна", "бэ", "шийд", "ширхэг", "ш", "please",
+]);
+
+const SIZE_WORDS: Record<string, string> = {
+  xs: "XS",
+  s: "S",
+  small: "S",
+  жижиг: "S",
+  m: "M",
+  medium: "M",
+  дунд: "M",
+  l: "L",
+  large: "L",
+  том: "L",
+  xl: "XL",
+  xxl: "XXL",
+  os: "OS",
+};
+
+function emptySlots(): Slots {
+  return {
+    intent: "unknown",
+    productQuery: null,
+    category: null,
+    color: null,
+    size: null,
+    quantity: null,
+    customerName: null,
+    phone: null,
+    address: null,
+  };
+}
+
+export function extractPhone(text: string) {
+  const compact = text.replace(/[^\d+]/g, "");
+  const match = compact.match(/(?:\+?976)?(\d{8})(?!\d)/);
+  return match?.[1] ?? null;
+}
+
+export function extractColor(text: string) {
+  const normalized = normalizeText(text);
+  for (const word of ["black", "white", "blue", "red", "green", "grey", "gray", "brown", "beige", "cream", "gold", "silver", "pink", "navy", "хар", "цагаан", "цэнхэр", "хөх", "улаан", "ногоон", "саарал", "бор", "шаргал", "алт", "мөнгө", "ягаан"]) {
+    if (hasToken(normalized, word)) return word;
+  }
+  return colorKey(normalized);
+}
+
+function extractCategory(text: string) {
+  for (const entry of CATEGORIES) {
+    if (entry.words.some((word) => hasToken(text, word))) return entry.category;
+  }
+  return null;
+}
+
+function extractSize(text: string, awaitingSize: boolean) {
+  const tokens = textTokens(text);
+  for (const token of tokens) {
+    if (SIZE_WORDS[token]) return SIZE_WORDS[token];
+  }
+  const asksForSize = awaitingSize || hasToken(text, "size") || hasToken(text, "размер") || hasToken(text, "хэмжээ");
+  if (!asksForSize) return null;
+  const euro = tokens.find((token) => /^\d{2}$/.test(token));
+  return euro ?? null;
+}
+
+function extractQuantity(text: string, awaitingQuantity: boolean) {
+  const withoutPhone = text.replace(/(?:\+?\s*976[\s-]?)?\b\d{8}\b/g, " ");
+  const normalized = normalizeText(withoutPhone);
+  for (const [word, value] of Object.entries(NUMBER_WORDS)) {
+    if (hasToken(normalized, word)) return value;
+  }
+
+  const explicit = withoutPhone.match(/(\d{1,2})\s*(?:ширхэг|ш\b|pcs\b|pc\b)/i);
+  if (explicit) {
+    const value = Number(explicit[1]);
+    if (value >= 1 && value <= 99) return value;
+  }
+
+  if (!awaitingQuantity) return null;
+  const bare = textTokens(normalized).find((token) => /^\d{1,2}$/.test(token));
+  if (!bare) return null;
+  const value = Number(bare);
+  return value >= 1 && value <= 99 ? value : null;
+}
+
+function extractQuery(text: string, slots: Pick<Slots, "category" | "size">) {
+  const categoryWords = new Set(CATEGORIES.flatMap((entry) => entry.words));
+  const kept = normalizeText(text).split(" ").filter(Boolean).filter((token) => {
+    if (STOPWORDS.has(token)) return false;
+    if (categoryWords.has(token)) return false;
+    if (SIZE_WORDS[token]) return false;
+    if (slots.size && token === slots.size.toLowerCase()) return false;
+    if (/^\d+$/.test(token)) return false;
+    return true;
+  });
+  const query = kept.join(" ").trim();
+  return query.length > 1 ? query : null;
+}
+
+function isAffirmation(text: string) {
+  return /^(тийм|тиймээ|за|za|yes|ok|ок|okay|зөв|confirm|аваая)$/.test(text);
+}
+
+function isNegation(text: string) {
+  return /^(үгүй|үгүи|ugui|no|nope|боли|болий|цуцал|цуцлах|cancel)$/.test(text);
+}
+
+function isHandoff(text: string) {
+  return /(хүнтэй|оператор|operator|менежер|real person|эзэнтэй|хүнээр)/.test(text);
+}
+
+function isGreet(text: string) {
+  return /^(hi|hello|hey|yo|сайн|сайн уу|сайн байна уу|sain|sain uu|мэнд|менд)$/.test(text);
+}
+
+function hasBuy(text: string) {
+  return /(buy|авъя|авья|захиал|авах|авмаар)/.test(text);
+}
+
+function hasPictures(text: string) {
+  return /(зураг|picture|photo|image)/.test(text);
+}
+
+function hasSizes(text: string) {
+  return /(sizes|ямар размер|размер байгаа|what size|хэмжээ)/.test(text) ||
+    (hasToken(text, "размер") && !extractSize(text, false));
+}
+
+function hasPrice(text: string) {
+  if (/(үнэ|price|how much|төгрөг)/.test(text)) return true;
+  return (hasToken(text, "хэд") || hasToken(text, "хэдэн")) && !/ширхэг/.test(text);
+}
+
+function hasAvailability(text: string) {
+  return /(байгаа|available|in stock|байна уу|do you have|have you got)/.test(text);
+}
+
+function hasColorQuestion(text: string) {
+  return hasToken(text, "өнгө") || hasToken(text, "color") || hasToken(text, "colors");
+}
+
+function looksLikeName(text: string) {
+  const trimmed = text.trim();
+  return trimmed.length >= 2 &&
+    trimmed.length <= 80 &&
+    !/[?？]/.test(trimmed) &&
+    /[A-Za-zА-Яа-яӨөҮү]/.test(trimmed) &&
+    !extractPhone(trimmed);
+}
+
+export function parseCustomerMessage(text: string, draft: Draft | null = null): Slots {
+  const raw = text.trim();
+  const normalized = normalizeText(raw);
+  const slots = emptySlots();
+  slots.phone = extractPhone(raw);
+  slots.color = extractColor(normalized);
+  slots.size = extractSize(normalized, draft?.awaiting === "size");
+  slots.quantity = extractQuantity(raw, draft?.awaiting === "quantity");
+  slots.category = extractCategory(normalized);
+  slots.productQuery = extractQuery(normalized, slots);
+
+  if (draft?.awaiting === "confirm" && isAffirmation(normalized)) {
+    slots.intent = "confirm";
+    return slots;
+  }
+  if (!draft?.awaiting && isAffirmation(normalized)) {
+    slots.intent = "confirm";
+    return slots;
+  }
+  if (draft?.awaiting === "confirm" && isNegation(normalized)) {
+    slots.intent = "decline";
+    return slots;
+  }
+  if (isHandoff(normalized)) {
+    slots.intent = "handoff";
+    return slots;
+  }
+
+  if (hasBuy(normalized)) slots.intent = "buy";
+  else if (hasPictures(normalized)) slots.intent = "pictures";
+  else if (hasSizes(normalized) && !(draft?.awaiting === "size" && slots.size)) slots.intent = "sizes";
+  else if (hasPrice(normalized)) slots.intent = "price";
+  else if (hasColorQuestion(normalized) && !slots.color) slots.intent = "colors";
+  else if (slots.color && hasAvailability(normalized)) slots.intent = "availability";
+  else if (hasAvailability(normalized)) slots.intent = "availability";
+  else if (isGreet(normalized)) slots.intent = "greet";
+
+  if (draft?.awaiting === "name" && slots.intent === "unknown") {
+    if (looksLikeName(raw)) {
+      slots.customerName = raw;
+      slots.intent = "buy";
+    }
+  }
+  if (draft?.awaiting === "phone" && slots.phone) slots.intent = "buy";
+  if (draft?.awaiting === "address" && slots.intent === "unknown" && raw.length >= 4) {
+    slots.address = raw;
+    slots.intent = "buy";
+  }
+  if (draft?.awaiting === "quantity" && slots.quantity) slots.intent = "buy";
+  if (draft?.awaiting === "size" && slots.size) slots.intent = "buy";
+  if (draft?.awaiting === "color" && slots.color) slots.intent = "buy";
+  if (draft?.awaiting === "product" && slots.intent === "unknown" && (slots.productQuery || slots.category)) {
+    slots.intent = "buy";
+  }
+
+  return slots;
+}
+
+export function allowedIntents(value: unknown): IntentName | null {
+  const intents: IntentName[] = [
+    "greet", "price", "availability", "colors", "sizes", "pictures", "buy", "confirm", "decline", "handoff", "unknown",
+  ];
+  return typeof value === "string" && intents.includes(value as IntentName)
+    ? value as IntentName
+    : null;
+}
+
+export function parseModelSlots(value: unknown): Partial<Slots> | null {
+  const record = value && typeof value === "object" ? value as Record<string, unknown> : null;
+  if (!record) return null;
+  const intent = allowedIntents(record.intent);
+  const quantity = Number(record.quantity);
+  const category = typeof record.category === "string" ? record.category.toUpperCase() : null;
+  return {
+    ...(intent ? { intent } : {}),
+    productQuery: typeof record.productQuery === "string" && record.productQuery.trim()
+      ? record.productQuery.trim()
+      : null,
+    category: category && ["WATCHES", "CLOTHING", "FOOTWEAR", "JACKETS", "ACCESSORIES"].includes(category)
+      ? category
+      : null,
+    color: typeof record.color === "string" && record.color.trim() ? record.color.trim() : null,
+    size: typeof record.size === "string" && record.size.trim() ? record.size.trim() : null,
+    quantity: Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= 99 ? quantity : null,
+  };
+}
+
+export function mergeSlots(deterministic: Slots, model: Partial<Slots> | null): Slots {
+  if (!model || deterministic.intent !== "unknown") return deterministic;
+  return {
+    ...deterministic,
+    intent: model.intent ?? deterministic.intent,
+    productQuery: deterministic.productQuery ?? model.productQuery ?? null,
+    category: deterministic.category ?? model.category ?? null,
+    color: deterministic.color ?? model.color ?? null,
+    size: deterministic.size ?? model.size ?? null,
+    quantity: deterministic.quantity ?? model.quantity ?? null,
+  };
+}

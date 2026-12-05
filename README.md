@@ -29,6 +29,23 @@ Configure these server environment variables:
 
 Existing orders receive the migration's conservative `PENDING` payment status. The previous schema did not save QPay invoice IDs, so verify historical payments in QPay and reconcile those records manually before treating them as confirmed. Preorder arrivals past the nine-day estimate are highlighted in admin. This project currently has no customer notification mechanism, so overdue alerts are admin-only.
 
+## Instagram bot
+
+The shop pages stay as they are. The bot is a separate webhook and a conversation page at `/admin/instagram`.
+
+Apply `supabase/migrations/20261205140000_instagram_bot.sql` in the Supabase SQL editor after the checkout and color/size scripts that are already on the site. It adds conversation storage and one order function. It does not replace the website order or payment function.
+
+Set these on Vercel, and do not commit them:
+
+- `META_APP_SECRET` — proves a webhook came from Meta.
+- `INSTAGRAM_VERIFY_TOKEN` — a long random string you also type into the Meta webhook form.
+- `INSTAGRAM_ACCESS_TOKEN` — a Page token that can send Instagram messages.
+- `INSTAGRAM_BUSINESS_ACCOUNT_ID` — the numeric Instagram professional account id.
+- `AI_API_KEY` — optional. Without it, the bot still answers the usual price, stock, photo, and order questions in Mongolian from the product table. With it, the model only helps read unclear messages. It does not write the price or the stock.
+- `AI_BASE_URL` and `AI_MODEL` — optional. Defaults are `https://api.openai.com/v1` and `gpt-4o-mini`.
+
+In Meta, point the webhook to `https://<the-site>/api/instagram/webhook`, subscribe to `messages`, and use the same verify token. Product photos are sent only when the product row already stores a public `https` link.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
