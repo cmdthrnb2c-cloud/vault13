@@ -51,7 +51,6 @@ function turnWithModel(text: string, draft: Draft, model: Partial<Slots> | null)
     text,
     draft,
     catalog: [jacket],
-    interpretEveryTurn: true,
     interpret: async () => model,
     placeOrder: async () => {
       throw new Error("Model interpretation must not place an order.");
@@ -96,7 +95,7 @@ describe("the bot answers in Mongolian from the catalog", () => {
 
   it("collects an order and keeps one idempotency key for a repeated yes", async () => {
     let draft: Draft = {};
-    for (const text of ["I want to buy this", "black", "M", "1", "Болд", "99112233", "БЗД 5-р хороо"]) {
+    for (const text of ["I want to buy this", "black", "M", "1", "Болд", "99112233", "БЗД 5-р хороо", "энгийн"]) {
       const step = planTurn({ text, draft, catalog: [jacket] });
       expect(step.order).toBeNull();
       draft = step.draft;
@@ -122,7 +121,6 @@ describe("the bot answers in Mongolian from the catalog", () => {
       catalog: [jacket],
       placeOrder,
       interpret,
-      interpretEveryTurn: true,
     });
     const retry = await runCustomerTurn({
       text: "yes",
@@ -130,19 +128,20 @@ describe("the bot answers in Mongolian from the catalog", () => {
       catalog: [jacket],
       placeOrder,
       interpret,
-      interpretEveryTurn: true,
     });
     expect(first.reply).toContain(formatMnt(180000));
     expect(first.reply).toContain("#41");
+    expect(first.reply).toContain("урьдчилгаа");
+    expect(first.reply).not.toContain("хүргэсний дараа");
     expect(retry.reply).toContain("Дахиж үлдэгдэл хасаагүй");
-    expect(interpretations).toBe(2);
+    expect(interpretations).toBe(0);
     expect(calls[0]).toBe(instagramIdempotencyKey(draft.id!));
     expect(calls[1]).toBe(calls[0]);
     expect(placedOrderKeys.size).toBe(1);
     assertMongolian(first.reply);
   });
 
-  it("interprets every DM with chronological history and the current checkout draft", async () => {
+  it("passes recent turns to the classifier when deterministic intent parsing is unclear", async () => {
     vi.stubEnv("AI_PROVIDER", "grok");
     vi.stubEnv("AI_API_KEY", "test-key");
     vi.stubEnv("AI_BASE_URL", "https://api.x.ai/v1");
@@ -157,47 +156,45 @@ describe("the bot answers in Mongolian from the catalog", () => {
     });
 
     const history = [
-      { sender: "customer" as const, body: "Hi" },
-      { sender: "bot" as const, body: "Сайн байна уу?" },
-      { sender: "customer" as const, body: "How much?" },
+      { role: "customer" as const, text: "Hi" },
+      { role: "bot" as const, text: "Сайн байна уу?" },
+      { role: "customer" as const, text: "?" },
     ];
-    const draft: Draft = { productId: jacket.id, color: "black", awaiting: "size" };
     const ai = createShopAi();
     expect(ai).not.toBeNull();
-    await ai!.extractSlots("How much?", draft, [jacket], history);
+    await ai!.extractSlots("?", {}, [jacket], history);
 
     const request = JSON.parse(requestBody) as {
       messages: { role: string; content: string }[];
     };
     const context = JSON.parse(request.messages[1].content) as {
-      conversationHistory: typeof history;
-      currentMessage: string;
-      currentCheckoutDraft: Draft;
+      message: string;
+      awaiting: string | null;
+      recentTurns: typeof history;
     };
     expect(context).toEqual({
-      conversationHistory: history,
-      currentMessage: "How much?",
-      currentCheckoutDraft: draft,
+      message: "?",
+      awaiting: null,
+      recentTurns: history,
     });
 
     let interpretations = 0;
     const turn = await runCustomerTurn({
-      text: "How much?",
-      draft,
+      text: "?",
+      draft: {},
       catalog: [jacket],
-      history,
-      interpretEveryTurn: true,
+      recentTurns: history,
       placeOrder: async () => {
-        throw new Error("A regular price question must not place an order.");
+        throw new Error("An unclear support message must not place an order.");
       },
-      interpret: async (_text, _draft, _catalog, receivedHistory) => {
+      interpret: async (_text, _draft, _catalog, recentTurns) => {
         interpretations += 1;
-        expect(receivedHistory).toEqual(history);
+        expect(recentTurns).toEqual(history);
         return { intent: "buy", quantity: 1 };
       },
     });
     expect(interpretations).toBe(1);
-    expect(turn.intent).toBe("price");
+    expect(turn.intent).toBe("unknown");
     expect(turn.order).toBeNull();
   });
 
@@ -212,12 +209,10 @@ describe("the bot answers in Mongolian from the catalog", () => {
       throw Object.assign(new Error("test-secret-key"), { name: "TimeoutError" });
     });
     const timeout = await runCustomerTurn({
-      text: "How much?",
-      draft: {},
+      text: "?",
+      draft: { productId: jacket.id },
       catalog: [jacket],
       interpret: (text, draft, catalog) => ai!.extractSlots(text, draft, catalog),
-      interpretEveryTurn: true,
-      polish: (text, reply, intent) => ai!.polishReply(text, reply, intent),
       placeOrder: async () => {
         throw new Error("A support fallback must not place an order.");
       },
@@ -229,12 +224,10 @@ describe("the bot answers in Mongolian from the catalog", () => {
       { status: 404 }
     ));
     const modelError = await runCustomerTurn({
-      text: "How much?",
-      draft: {},
+      text: "?",
+      draft: { productId: jacket.id },
       catalog: [jacket],
       interpret: (text, draft, catalog) => ai!.extractSlots(text, draft, catalog),
-      interpretEveryTurn: true,
-      polish: (text, reply, intent) => ai!.polishReply(text, reply, intent),
       placeOrder: async () => {
         throw new Error("A support fallback must not place an order.");
       },
@@ -351,15 +344,15 @@ describe("the bot answers in Mongolian from the catalog", () => {
     expect(model).not.toHaveProperty("phone");
     expect(model).not.toHaveProperty("address");
 
-    const draft: Draft = { id: "product-draft", awaiting: "product" };
-    const valid = await turnWithModel("?", draft, model);
-    expect(valid.draft).toMatchObject({ productId: jacket.id, awaiting: "color" });
+    const valid = await turnWithModel("?", {}, model);
+    expect(valid.draft).toMatchObject({ productId: jacket.id });
+    expect(valid.reply).toContain(jacket.name);
 
-    const invalid = await turnWithModel("?", draft, {
+    const invalid = await turnWithModel("?", {}, {
       intent: "buy",
       productQuery: "Imaginary Dragon Coat",
     });
-    expect(invalid.draft).toEqual(draft);
+    expect(invalid.draft).toEqual({});
     expect(invalid.order).toBeNull();
     expect(invalid.handoff).toBeNull();
   });
@@ -448,13 +441,14 @@ describe("webhook safety", () => {
       object: "instagram",
       entry: [{
         messaging: [
-          { sender: { id: "1" }, recipient: { id: "2" }, timestamp: 10, message: { mid: "m1", text: "Hi" } },
+          { sender: { id: "1" }, recipient: { id: "2" }, timestamp: 10, message: { mid: "m1", text: "Hi", reply_to: { mid: "bot-omega" } } },
           { sender: { id: "2" }, recipient: { id: "1" }, message: { mid: "m2", text: "echo", is_echo: true } },
           { sender: { id: "1" }, recipient: { id: "2" }, message: { mid: "m1", text: "Hi again" } },
         ],
       }],
     });
     expect(messages).toHaveLength(1);
+    expect(messages[0]?.replyToMid).toBe("bot-omega");
 
     const now = Date.parse("2026-12-05T00:00:00Z");
     expect(botMayReply(new Date(now - 60 * 60 * 1000).toISOString(), now)).toBe(true);

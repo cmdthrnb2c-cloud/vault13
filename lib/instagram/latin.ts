@@ -1,0 +1,176 @@
+import { STORE_FACTS } from "@/lib/instagram/store-facts";
+
+// Whole-word exceptions. A character map turns "bgaa" into "бгаа" and "huntei" into "хунтэй".
+const WORD_MAP: Record<string, string> = {
+  belen: "бэлэн",
+  beleng: "бэлэн",
+  ymr: "ямар",
+  ymar: "ямар",
+  yamar: "ямар",
+  bn: "байна",
+  bna: "байна",
+  baina: "байна",
+  bainaa: "байна",
+  bnu: "байна уу",
+  hed: "хэд",
+  hede: "хэд",
+  heden: "хэдэн",
+  une: "үнэ",
+  vne: "үнэ",
+  bga: "байгаа",
+  bgaa: "байгаа",
+  baigaa: "байгаа",
+  baih: "байгаа",
+  yu: "юу",
+  yuu: "юу",
+  ve: "вэ",
+  we: "вэ",
+  be: "бэ",
+  hun: "хүн",
+  huntei: "хүнтэй",
+  huntey: "хүнтэй",
+  khuntei: "хүнтэй",
+  hunheer: "хүнээр",
+  ezen: "эзэн",
+  ezentei: "эзэнтэй",
+  ezentey: "эзэнтэй",
+  hurgelt: "хүргэлт",
+  hurgeltei: "хүргэлттэй",
+  khurgelt: "хүргэлт",
+  ungu: "өнгө",
+  unguu: "өнгө",
+  avya: "авья",
+  aviya: "авья",
+  chanar: "чанар",
+  chanartai: "чанартай",
+  material: "материал",
+  materialtai: "материалатай",
+  water: "усны",
+  resistance: "хамгаалалт",
+  automatic: "автомат",
+  quartz: "кварц",
+  gesen: "гэсэн",
+  shvvdee: "шүү дээ",
+  shuudee: "шүү дээ",
+  shuu: "шүү",
+  dee: "дээ",
+  yag: "яг",
+  ali: "аль",
+  yaj: "яаж",
+  tuluh: "төлөх",
+  tulbur: "төлбөр",
+  dans: "данс",
+  qpay: "qpay",
+  shuurhai: "шуурхай",
+  shuurgai: "шуурхай",
+  express: "шуурхай",
+  engiin: "энгийн",
+  regular: "энгийн",
+  delguur: "дэлгүүр",
+  delguurt: "дэлгүүрт",
+  hana: "хаана",
+  haana: "хаана",
+  bdg: "байдаг",
+  baidag: "байдаг",
+  uzej: "үзэж",
+  uzezh: "үзэж",
+  bolhu: "болхуу",
+  awj: "авч",
+  avj: "авч",
+  ni: "нь",
+  namaig: "намайг",
+  namais: "намайг",
+  ogooch: "өгөөч",
+  ogoochh: "өгөөч",
+  ogch: "өгөөч",
+  ugch: "өгөөч",
+  holboochee: "холбооч",
+  holbooch: "холбооч",
+  holboochoo: "холбооч",
+  holboj: "холбож",
+  holbogdmoor: "холбогдмоор",
+  holbogdoh: "холбогдох",
+  holboh: "холбох",
+  tsag: "цаг",
+  tsaguud: "цагууд",
+  tsagnuud: "цагнууд",
+  zahialga: "захиалга",
+  zahialgaar: "захиалгаар",
+  zahialah: "захиалах",
+};
+
+const PRESERVE = new Set([
+  "hi", "hello", "hey", "yo", "please", "send", "me", "the", "a", "an", "is", "are", "of", "for",
+  "do", "you", "have", "what", "how", "much", "price", "available", "this", "that", "it",
+  "i", "want", "to", "buy", "in", "stock", "picture", "pictures", "photo", "photos", "image",
+  "images", "size", "sizes", "color", "colors", "and", "yes", "ok", "okay", "no", "nope",
+  "confirm", "cancel", "operator", "person", "real", "watch", "watches", "clothing", "clothes",
+  "shoe", "shoes", "footwear", "jacket", "jackets", "accessory", "accessories", "delivery",
+  "shipping", "pickup", "location", "pcs", "pc", "one", "two", "three", "small", "medium", "large",
+  "black", "white", "blue", "red", "green", "grey", "gray", "brown", "beige", "cream", "gold",
+  "silver", "pink", "navy", "xs", "s", "m", "l", "xl", "xxl", "os",
+  ...STORE_FACTS.flatMap((fact) => fact.aliases.filter((alias) => /^[a-z0-9]+$/i.test(alias))),
+]);
+
+const DIGRAPHS: [string, string][] = [
+  ["kh", "х"],
+  ["ts", "ц"],
+  ["sh", "ш"],
+  ["ch", "ч"],
+  ["ye", "е"],
+  ["yo", "ё"],
+  ["yu", "ю"],
+  ["ya", "я"],
+  ["ai", "ай"],
+  ["ei", "эй"],
+  ["oi", "ой"],
+  ["ui", "уй"],
+  ["uu", "уу"],
+  ["oo", "оо"],
+  ["ee", "ээ"],
+  ["aa", "аа"],
+  ["ii", "ий"],
+];
+
+const LETTERS: Record<string, string> = {
+  a: "а", b: "б", c: "к", d: "д", e: "э", f: "ф", g: "г", h: "х",
+  i: "и", j: "ж", k: "к", l: "л", m: "м", n: "н", o: "о", p: "п",
+  q: "к", r: "р", s: "с", t: "т", u: "у", v: "в", w: "в", x: "кс",
+  y: "й", z: "з",
+};
+
+function transliterate(token: string) {
+  let index = 0;
+  let out = "";
+  while (index < token.length) {
+    const pair = token.slice(index, index + 2);
+    const digraph = DIGRAPHS.find(([latin]) => latin === pair);
+    if (digraph) {
+      out += digraph[1];
+      index += 2;
+      continue;
+    }
+    out += LETTERS[token[index]] ?? token[index];
+    index += 1;
+  }
+  return out;
+}
+
+function mapToken(token: string) {
+  const key = token.toLowerCase();
+  if (WORD_MAP[key]) return WORD_MAP[key];
+  if (PRESERVE.has(key)) return key;
+  if (/^[a-z]+$/.test(key)) return transliterate(key);
+  return token;
+}
+
+export function normalizeCustomerText(value: string) {
+  const pieces = value
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean)
+    .map(mapToken);
+  return pieces.join(" ").replace(/\s+/g, " ").trim();
+}

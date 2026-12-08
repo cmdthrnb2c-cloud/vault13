@@ -1,0 +1,127 @@
+import { createHmac } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  saveError: null as Error | null,
+  sendOk: true,
+  catalogError: null as Error | null,
+  releaseCalls: 0,
+}));
+
+vi.mock("@/lib/supabase-server", () => ({
+  createSupabaseAdminClient: () => ({ from: () => ({}) }),
+}));
+
+vi.mock("@/lib/instagram/ai", () => ({
+  createShopAi: () => null,
+}));
+
+vi.mock("@/lib/instagram/graph", () => ({
+  sendInstagramReply: vi.fn(async () => (
+    state.sendOk
+      ? { ok: true as const, messageId: "out-mid" }
+      : { ok: false as const, error: "Instagram илгээх токен тохируулаагүй байна." }
+  )),
+  sendOwnerHandoff: vi.fn(async () => ({ ok: false as const, error: "no owner" })),
+  sendPrivateCommentReply: vi.fn(),
+  sendPublicCommentReply: vi.fn(),
+}));
+
+vi.mock("@/lib/instagram/store", () => ({
+  claimCustomerMessage: vi.fn(async () => ({
+    duplicate: false,
+    conversationId: 7,
+    mode: "bot" as const,
+    handedOff: false,
+    paused: false,
+    draft: {},
+    recentOrderId: null,
+    lastCustomerMessageAt: new Date().toISOString(),
+    lastBotReply: null,
+    recentTurns: [],
+  })),
+  loadCatalog: vi.fn(async () => {
+    if (state.catalogError) throw state.catalogError;
+    return [];
+  }),
+  findOutgoingProductId: vi.fn(async () => null),
+  releaseClaim: vi.fn(async () => {
+    state.releaseCalls += 1;
+  }),
+  saveBotTurn: vi.fn(async () => {
+    if (state.saveError) throw state.saveError;
+  }),
+  claimComment: vi.fn(),
+  finishComment: vi.fn(),
+  handoffCommentAuthor: vi.fn(),
+  loadBotPaused: vi.fn(),
+  placeInstagramOrder: vi.fn(),
+}));
+
+import { POST } from "@/app/api/instagram/webhook/route";
+
+function webhookRequest() {
+  const body = JSON.stringify({
+    object: "instagram",
+    entry: [{
+      messaging: [{
+        sender: { id: "17840000000000001" },
+        recipient: { id: "17841111111111111" },
+        timestamp: Date.now(),
+        message: { mid: "in-mid", text: "omega" },
+      }],
+    }],
+  });
+  process.env.META_APP_SECRET = "app-secret";
+  const signature = `sha256=${createHmac("sha256", "app-secret").update(body).digest("hex")}`;
+  return new Request("https://shop.example/api/instagram/webhook", {
+    method: "POST",
+    headers: { "x-hub-signature-256": signature },
+    body,
+  });
+}
+
+afterEach(() => {
+  state.saveError = null;
+  state.sendOk = true;
+  state.catalogError = null;
+  state.releaseCalls = 0;
+  vi.spyOn(console, "error").mockRestore();
+});
+
+describe("webhook after the Instagram reply is sent", () => {
+  it("keeps the claim and returns 200 when saving the turn fails", async () => {
+    state.saveError = new Error("column product_id does not exist");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const response = await POST(webhookRequest());
+
+    expect(response.status).toBe(200);
+    expect(state.releaseCalls).toBe(0);
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[instagram] reply was sent but the turn was not saved:",
+      "column product_id does not exist"
+    );
+  });
+
+  it("releases the claim and returns 500 when the reply was not sent", async () => {
+    state.sendOk = false;
+    state.saveError = new Error("database unavailable");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const response = await POST(webhookRequest());
+
+    expect(response.status).toBe(500);
+    expect(state.releaseCalls).toBe(1);
+  });
+
+  it("still releases the claim when planning fails before any send", async () => {
+    state.catalogError = new Error("catalog down");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const response = await POST(webhookRequest());
+
+    expect(response.status).toBe(500);
+    expect(state.releaseCalls).toBe(1);
+  });
+});

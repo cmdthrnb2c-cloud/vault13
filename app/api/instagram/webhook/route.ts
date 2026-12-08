@@ -5,7 +5,7 @@ import {
   sendPrivateCommentReply,
   sendPublicCommentReply,
 } from "@/lib/instagram/graph";
-import { adminConversationUrl, adminInstagramUrl, handoffNotifyStatus, ownerHandoffText } from "@/lib/instagram/handoff";
+import { adminConversationUrl, adminInstagramUrl, handoffNotifyStatus, ownerHandoffText, type Handoff } from "@/lib/instagram/handoff";
 import {
   buildPublicCommentReply,
   isNoiseComment,
@@ -18,11 +18,11 @@ import { verifyMetaSignature, verifyToken } from "@/lib/instagram/signature";
 import {
   claimComment,
   claimCustomerMessage,
+  findOutgoingProductId,
   finishComment,
   handoffCommentAuthor,
   loadBotPaused,
   loadCatalog,
-  loadRecentMessages,
   placeInstagramOrder,
   releaseClaim,
   saveBotTurn,
@@ -87,7 +87,7 @@ async function processIncoming(
   message: ReturnType<typeof readInboundMessages>[number]
 ) {
   const claim = await claimCustomerMessage(supabase, message);
-  if (claim.duplicate || claim.paused || claim.mode === "human" || claim.handedOff) return;
+  if (claim.duplicate || claim.paused || claim.mode === "human") return;
   if (!botMayReply(message.timestamp ?? claim.lastCustomerMessageAt)) return;
 
   try {
@@ -100,30 +100,31 @@ async function processIncoming(
     let needsFollowup = !text && message.attachments.length === 0;
     let orderId: number | null = null;
     let customerName: string | null = claim.draft.customerName ?? null;
-    let resultHandoff: { reason: "out_of_stock" | "unknown_product" | "manual_order"; summary: string } | null = null;
+    let resultHandoff: Handoff | null = null;
 
     if (text) {
       const catalog = await loadCatalog(supabase);
-      const history = await loadRecentMessages(supabase, claim.conversationId);
+      const repliedProductId = message.replyToMid
+        ? await findOutgoingProductId(supabase, message.replyToMid)
+        : null;
       const ai = createShopAi();
       const result = await runCustomerTurn({
         text,
         draft: claim.draft,
         catalog,
-        history,
-        interpretEveryTurn: true,
         recentOrderId: claim.recentOrderId,
+        lastReply: claim.lastBotReply,
+        alreadyHandedOff: claim.handedOff,
+        recentTurns: claim.recentTurns,
+        contextProductId: repliedProductId,
         placeOrder: (order) => placeInstagramOrder(supabase, {
           conversationId: claim.conversationId,
           order,
         }),
         interpret: ai
-          ? (value, currentDraft, products, conversation) =>
-              ai.extractSlots(value, currentDraft, products, conversation)
+          ? (value, currentDraft, products, turns) => ai.extractSlots(value, currentDraft, products, turns)
           : undefined,
-        polish: ai
-          ? (value, reply, intent) => ai.polishReply(value, reply, intent)
-          : undefined,
+        polish: ai ? (reply, turns) => ai.polishReply(reply, turns) : undefined,
       });
       reply = result.reply;
       images = result.images;
@@ -134,6 +135,7 @@ async function processIncoming(
       orderId = result.orderId;
       customerName = result.order?.customerName ?? result.draft.customerName ?? customerName;
       resultHandoff = result.handoff;
+      if (result.skipSend) return;
     }
 
     const sent = await sendInstagramReply({
@@ -170,19 +172,31 @@ async function processIncoming(
       };
     }
 
-    await saveBotTurn(supabase, {
-      conversationId: claim.conversationId,
-      draft,
-      clearDraft,
-      customerName,
-      reply,
-      images,
-      intent,
-      needsFollowup: needsFollowup || !sent.ok || Boolean(handoff),
-      orderId,
-      sendStatus: sent.ok ? "sent" : "failed",
-      handoff,
-    });
+    try {
+      await saveBotTurn(supabase, {
+        conversationId: claim.conversationId,
+        draft,
+        clearDraft,
+        customerName,
+        reply,
+        images,
+        intent,
+        needsFollowup: needsFollowup || !sent.ok || Boolean(handoff),
+        orderId,
+        sendStatus: sent.ok ? "sent" : "failed",
+        handoff,
+        metaMessageId: sent.ok ? sent.messageId : null,
+      });
+    } catch (error) {
+      if (sent.ok) {
+        console.error(
+          "[instagram] reply was sent but the turn was not saved:",
+          error instanceof Error ? error.message : "unknown error"
+        );
+        return;
+      }
+      throw error;
+    }
   } catch (error) {
     await releaseClaim(supabase, message.mid);
     throw error;
@@ -216,11 +230,10 @@ async function processComment(
         error: "Сэтгэгдлээс захиалга нээхгүй. Дэлгэрэнгүйг хувийн захидлаар үргэлжлүүлнэ.",
       }),
       interpret: ai
-        ? (value, currentDraft, products) => ai.extractSlots(value, currentDraft, products)
+        ? (value, currentDraft, products, turns) =>
+            ai.extractSlots(value, currentDraft, products, turns)
         : undefined,
-      polish: ai
-        ? (value, reply, intent) => ai.polishReply(value, reply, intent)
-        : undefined,
+      polish: ai ? (reply, turns) => ai.polishReply(reply, turns) : undefined,
     });
     const publicReply = buildPublicCommentReply(result.reply, publicPricesEnabled());
     const publicSent = await sendPublicCommentReply(comment.commentId, publicReply);

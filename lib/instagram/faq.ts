@@ -1,31 +1,175 @@
-import { PREORDER_ARRIVAL_DAYS } from "@/lib/commerce";
-import type { IntentName } from "@/lib/instagram/intent";
+import type { BotProduct } from "@/lib/instagram/catalog";
+import { normalizeText } from "@/lib/instagram/catalog";
+import { normalizeCustomerText } from "@/lib/instagram/latin";
 
-const FAQ_REPLIES: Partial<Record<IntentName, string>> = {
-  warranty:
-    "Баталгааны нөхцөл, хугацааны баталгаатай мэдээлэл одоогоор алга. Ямар загвар сонирхож байгаагаа хэлбэл тухайн цагийн мэдээллийг шалгаж өгье.",
-  quality:
-    "Чанарын үзүүлэлтийг загвар бүрээр нь шалгах хэрэгтэй. Каталогт баталгаатай мэдээлэл алга байна. Ямар загвар сонирхож байна вэ?",
-  delivery:
-    "Тийм, захиалгад хүргэлтийн хаяг авдаг. Хүргэлтийн үнэ, яг хүрэх хугацааны мэдээлэл одоогоор баталгаатай эх сурвалжид алга.",
+export type FaqTopic =
+  | "delivery"
+  | "quality"
+  | "movement"
+  | "water"
+  | "authenticity"
+  | "warranty"
+  | "payment"
+  | "location";
+
+export const DELIVERY_ANSWER = "Энгийн хүргэлт: Улаанбаатар дотор үнэгүй, захиалсан өдөртөө, компаниар, урьдчилгаатай. Шуурхай хүргэлт: эзэн өөрөө, 15,000₮, 30 минутаас 2 цаг, хүргэсний дараа төлнө. Орон нутгийн унаанд тавьж явуулна.";
+
+export const LOCATION_ANSWER = "Манайх одоогоор биет дэлгүүргүй. Та 5-р сургуулийн замын урд ирээд үзэж болно. Ирэхээсээ өмнө 97078707 дугаарт холбогдоорой.";
+
+export const OWNER_WILL_ANSWER = "Энийг эзэн тодорхой хэлж өгнө, удахгүй холбогдоно.";
+
+export const GENTLE_ASK = "Аль загварыг сонирхож байна?";
+
+// Owner-approved product facts. Do not add stronger claims than these sentences.
+export const PRODUCT_FACTS = {
+  steel: "Металл цаг 904L ган. Хөлс, чийгэнд тэсвэртэй, өнгөлгөө сайтай. Зөв арчилгаа хэрэгтэй.",
+  sapphire: "Бүх цагны шил Sapphire Crystal. Mohs 9, өдөр тутмын зураасанд тэсвэртэй, эрдэс шилнээс хатуу. Хүчтэй цохилтод хагарч болно.",
+  automatic: "Автомат механизм бугуйн хөдөлгөөнөөр цэнэглэгддэг, батарейгүй. Зүүхгүй удаан байвал зогсож болно. Үе үе механик үзлэг хэрэгтэй.",
+  quartz: "Кварц механизм батарейгаар ажилладаг, ихэвчлэн нарийвчлалтай. Батарейг солино.",
+  water: "Усны хамгаалалт загвар бүрт өөр. Зөвхөн тухайн цагийн каталогийн тоог хэлнэ.",
 };
 
-export function storeFaqReply(intent: IntentName, isPreorder = false) {
-  if (intent === "delivery" && isPreorder) {
-    return `Захиалгын барааны төлбөрийг 100% урьдчилж төлнө. Захиалга баталгаажсанаас хойш ${PREORDER_ARRIVAL_DAYS}т ирнэ.`;
-  }
-  return FAQ_REPLIES[intent] ?? null;
+export const GROUNDED_FACTS = [
+  PRODUCT_FACTS.steel,
+  PRODUCT_FACTS.sapphire,
+  PRODUCT_FACTS.automatic,
+  PRODUCT_FACTS.quartz,
+  PRODUCT_FACTS.water,
+  "Never say fully waterproof, never rusts, the glass never breaks, color never fades, lifetime or never breaks, official original, authentic, or any warranty or repair terms.",
+  "Regular delivery by the company requires prepayment to the bank account. Express delivery is paid after delivery, with no prepayment. There is no physical shop. Customers may look in front of School 5's road and must call 97078707 before coming. Warranty and authenticity have no approved answer.",
+].join(" ");
+
+const TOPICS: { id: FaqTopic; words: string[] }[] = [
+  { id: "water", words: ["усны", "ус хамгаалалт", "усанд", "water", "resistance", "усан дотор"] },
+  { id: "movement", words: ["автомат", "кварц", "механизм", "automatic", "quartz", "батарей"] },
+  { id: "quality", words: ["чанар", "чанартай", "чанарын", "quality", "материал", "материалатай", "904l"] },
+  { id: "delivery", words: ["хүргэлт", "хүргэлттэй", "хүргэлтийн", "delivery", "shipping"] },
+  { id: "location", words: ["хаана", "дэлгүүр", "дэлгүүрт", "очиж", "ирж ав", "pickup", "location", "байршил"] },
+  { id: "warranty", words: ["баталгаа", "гарант", "warranty", "guarantee"] },
+  { id: "authenticity", words: ["жинхэнэ", "оригинал", "authentic", "fake"] },
+  { id: "payment", words: ["төлбөр", "төлөх", "данс", "qpay", "payment"] },
+];
+
+export const DEFAULT_PAYMENT_ACCOUNT_NUMBER = "340005005048408917";
+export const DEFAULT_PAYMENT_ACCOUNT_NAME = "Мөнх-Очир Санж";
+export const DEFAULT_PAYMENT_BANK_NAME = "Хаан банк";
+export const WEBSITE_QPAY_URL = "https://vault13-six.vercel.app/watches";
+
+export function paymentDetails() {
+  return {
+    number: process.env.PAYMENT_ACCOUNT_NUMBER?.trim() || DEFAULT_PAYMENT_ACCOUNT_NUMBER,
+    name: process.env.PAYMENT_ACCOUNT_NAME?.trim() || DEFAULT_PAYMENT_ACCOUNT_NAME,
+    bank: process.env.PAYMENT_BANK_NAME?.trim() || DEFAULT_PAYMENT_BANK_NAME,
+  };
 }
 
-export function waterResistanceReply(input: {
-  productName?: string;
-  verifiedDetail?: string | null;
-}) {
-  if (!input.productName) {
-    return "Ямар загварын цаг вэ? Усны хамгаалалтыг тухайн загварын баталгаатай мэдээллээс шалгаж өгье.";
-  }
-  if (input.verifiedDetail) {
-    return `«${input.productName}»-ийн мэдээлэлд: ${input.verifiedDetail}. Усанд сэлэхэд тохирно гэж үүнээс дүгнэхгүй.`;
-  }
-  return `«${input.productName}»-ийн усны хамгаалалтын мэдээлэл каталогоос олдсонгүй. Усанд зүүж болох эсэхийг баттай хэлж чадахгүй байна.`;
+export function chatPaymentLine() {
+  const { number, name, bank } = paymentDetails();
+  return `Энгийн хүргэлтэд урьдчилгаа: ${bank}, данс ${number}, ${name}.`;
 }
+
+export function expressPaymentLine() {
+  return "Шуурхай хүргэлтийг хүргэсний дараа төлнө.";
+}
+
+export function deliveryChoice(text: string): "regular" | "express" | null {
+  const normalized = normalizeText(normalizeCustomerText(text));
+  if (!normalized) return null;
+  if (/шуурхай/.test(normalized) || normalized === "2") return "express";
+  if (/энгийн|компани/.test(normalized) || normalized === "1") return "regular";
+  return null;
+}
+
+export function paymentReply() {
+  return `Сайтаас захиалбал QPay-ээр төлнө: ${WEBSITE_QPAY_URL}. Чатаас ${chatPaymentLine()} ${expressPaymentLine()}`;
+}
+
+const FORBIDDEN = [
+  /бүрэн\s*ус/i,
+  /ус\s*нэвтрэхгүй/i,
+  /waterproof/i,
+  /хэзээ\s*ч\s*зэвэр/i,
+  /зэвэрдэггүй/i,
+  /хэзээ\s*ч\s*хагар/i,
+  /хагардаггүй/i,
+  /бүдгэрдэггүй/i,
+  /өнгө\s*гардаггүй/i,
+  /насан\s*турш/i,
+  /хэзээ\s*ч\s*эвдэр/i,
+  /эвдэрдэггүй/i,
+  /албан\s*ёсны/i,
+  /оригинал/i,
+  /authentic/i,
+  /баталгаа/i,
+  /warranty/i,
+  /guarantee/i,
+  /засварын\s*нөхцөл/i,
+];
+
+export function hasForbiddenClaim(text: string) {
+  return FORBIDDEN.some((pattern) => pattern.test(text));
+}
+
+export function matchTopic(text: string): FaqTopic | null {
+  const normalized = normalizeText(text);
+  if (!normalized) return null;
+  return TOPICS.find((topic) => topic.words.some((word) => normalized.includes(normalizeText(word))))?.id ?? null;
+}
+
+function isMetalWatch(product: BotProduct | null) {
+  return !product || product.category.toUpperCase() === "WATCHES";
+}
+
+export function movementOf(product: BotProduct | null) {
+  const description = product?.description.toLowerCase() ?? "";
+  if (/автомат|automatic/.test(description)) return "automatic" as const;
+  if (/кварц|quartz/.test(description)) return "quartz" as const;
+  return null;
+}
+
+export function qualityReply(product: BotProduct | null) {
+  const name = product ? `«${product.name}» ` : "";
+  const steel = isMetalWatch(product) ? "904L ган: хөлс, чийгэнд тэсвэртэй, өнгөлгөө сайтай, арчилгаа хэрэгтэй. " : "";
+  const glass = "Сапфир шил өдрийн зураасанд тэсвэртэй, эрдэс шилнээс хатуу. Хүчтэй цохилтод хагарч болно.";
+  const ask = product ? "" : `\n${GENTLE_ASK}`;
+  return `${name}${steel}${glass}${ask}`.trim();
+}
+
+export function movementReply(product: BotProduct | null) {
+  const kind = movementOf(product);
+  if (product && kind === "automatic") {
+    return `«${product.name}» автомат. Бугуйн хөдөлгөөнөөр цэнэглэгддэг, батарейгүй. Зүүхгүй удаан байвал зогсож болно.`;
+  }
+  if (product && kind === "quartz") {
+    return `«${product.name}» кварц. Батарейгаар ажилладаг, ихэвчлэн нарийвчлалтай. Батарейг солино.`;
+  }
+  const both = "Автомат цаг бугуйн хөдөлгөөнөөр цэнэглэгддэг, батарейгүй. Кварц цаг батарейгаар ажилладаг, ихэвчлэн нарийвчлалтай.";
+  if (product) return `${both} «${product.name}»-ийн механизм каталогт алга тул алийг нь гэж хэлэхгүй.`;
+  return `${both}\n${GENTLE_ASK}`;
+}
+
+export function waterReply(product: BotProduct | null) {
+  const meters = product?.description.match(
+    /(?:усны хамгаалалт(?:тай)?[^.\n]{0,24}?(\d+)\s*м|(\d+)\s*м[^.\n]{0,24}?усны хамгаалалт)/i,
+  );
+  if (product && meters) {
+    return { handoff: false, needsFollowup: false, reply: `«${product.name}» ${meters[1] ?? meters[2]}м усны хамгаалалттай.` };
+  }
+  return {
+    handoff: false,
+    needsFollowup: !product,
+    reply: product
+      ? `«${product.name}»-ийн усны хамгаалалтын үзүүлэлт каталогт алга. Усанд зүүж болох эсэхийг баттай хэлэхгүй.`
+      : `Ямар загварын цаг вэ? Усны хамгаалалт загвар бүрт өөр тул загварын нэрийг хэлбэл шалгаж өгье.`,
+  };
+}
+
+// Kept so older imports still see which topics have a fixed approved sentence.
+export const FAQ = [
+  { id: "delivery" as const, answer: DELIVERY_ANSWER },
+  { id: "location" as const, answer: LOCATION_ANSWER },
+  { id: "quality" as const, answer: PRODUCT_FACTS.steel },
+  { id: "warranty" as const, answer: null },
+  { id: "authenticity" as const, answer: null },
+  { id: "payment" as const, answer: "QPay on the website, bank transfer for chat orders." },
+];

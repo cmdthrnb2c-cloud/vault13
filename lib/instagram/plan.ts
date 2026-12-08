@@ -7,7 +7,9 @@ import {
   linePrice,
   matchSize,
   matchVariant,
+  normalizeText,
   productImages,
+  textTokens,
   variantPurchasable,
   type BotProduct,
   type BotVariant,
@@ -18,9 +20,23 @@ import {
   unknownProductPurchaseReply,
   type Handoff,
 } from "@/lib/instagram/handoff";
-import { storeFaqReply, waterResistanceReply } from "@/lib/instagram/faq";
 import { matchStoreFact } from "@/lib/instagram/store-facts";
+import {
+  chatPaymentLine,
+  deliveryChoice,
+  expressPaymentLine,
+  DELIVERY_ANSWER,
+  LOCATION_ANSWER,
+  hasForbiddenClaim,
+  matchTopic,
+  movementReply,
+  OWNER_WILL_ANSWER,
+  paymentReply,
+  qualityReply,
+  waterReply,
+} from "@/lib/instagram/faq";
 import { parseCustomerMessage, type IntentName, type Slots } from "@/lib/instagram/intent";
+import { normalizeCustomerText } from "@/lib/instagram/latin";
 import type { Draft } from "@/lib/instagram/types";
 
 export type IgOrderItem = {
@@ -48,6 +64,7 @@ export type TurnPlan = {
   intent: IntentName;
   needsFollowup: boolean;
   handoff: Handoff | null;
+  skipSend: boolean;
 };
 
 type Selection =
@@ -59,18 +76,28 @@ const QUESTION_INTENTS = new Set<IntentName>([
   "greet", "price", "availability", "colors", "sizes", "pictures",
   "warranty", "quality", "delivery", "water_resistance",
 ]);
-const FAQ_INTENTS = new Set<IntentName>(["warranty", "quality", "delivery", "water_resistance"]);
 
 export function instagramIdempotencyKey(draftId: string) {
   return `ig-draft:${draftId}`;
 }
 
-export function orderSavedReply(order: { id: number; total: number }, duplicate: boolean) {
+export function orderSavedReply(
+  order: { id: number; total: number },
+  duplicate: boolean,
+  delivery: "regular" | "express" = "regular",
+) {
   const total = formatMnt(order.total);
   if (duplicate) {
     return `Энэ захиалга аль хэдийн бүртгэгдсэн. Дугаар #${order.id}, нийт ${total}. Дахиж үлдэгдэл хасаагүй.`;
   }
-  return `Захиалга бүртгэгдлээ. Дугаар #${order.id}, нийт ${total}. Үлдэгдлийг нэг удаа хаслаа. Төлбөрийг эзэн тантай тохирно.`;
+  const payment = delivery === "express" ? expressPaymentLine() : chatPaymentLine();
+  return `Захиалга бүртгэгдлээ. Дугаар #${order.id}, нийт ${total}. Үлдэгдлийг нэг удаа хаслаа. ${payment}`;
+}
+
+export function groundedReply(source: string, polished: string | null) {
+  const next = polished?.trim() ?? "";
+  if (!next || next.length > REPLY_MAX || hasForbiddenClaim(next) || !replyKeepsFacts(source, next)) return source;
+  return next;
 }
 
 export function replyKeepsFacts(source: string, polished: string) {
@@ -100,16 +127,58 @@ function shell(intent: IntentName, draft: Draft): TurnPlan {
     intent,
     needsFollowup: false,
     handoff: null,
+    skipSend: false,
   };
 }
 
-function listProducts(products: BotProduct[]) {
-  return products.map((product) => {
-    const price = linePrice(product);
-    const priceText = price ? formatMnt(price) : "үнэ системд алга";
-    const state = isPurchasable(product) ? "бэлэн" : "дууссан";
-    return `- ${product.name} — ${priceText} (${state})`;
-  }).join("\n");
+const LIST_CAP = 5;
+const DETAIL_MAX = 150;
+const REPLY_MAX = 400;
+const MODEL_INVITE = "Нэрийг нь хэлбэл дэлгэрүүлнэ.";
+
+function productLine(product: BotProduct) {
+  const price = linePrice(product);
+  const priceText = price ? formatMnt(price) : "үнэ системд алга";
+  const state = isPurchasable(product) ? "бэлэн" : "дууссан";
+  return `- ${product.name} — ${priceText} (${state})`;
+}
+
+function shortProductList(products: BotProduct[], heading: string, invite = MODEL_INVITE) {
+  const ordered = [...products].sort((left, right) => (
+    Number(isPurchasable(right)) - Number(isPurchasable(left)) || left.id - right.id
+  ));
+  const shown = ordered.slice(0, LIST_CAP);
+  const rest = ordered.length - shown.length;
+  const lines = [heading, ...shown.map(productLine)];
+  if (rest > 0) lines.push(`Бас ${rest} загвар байна.`);
+  if (invite) lines.push(invite);
+  return lines.join("\n");
+}
+
+function briefDetails(description: string, max = DETAIL_MAX) {
+  const parts = description
+    .split(/\n+|•+/)
+    .flatMap((chunk) => chunk.split(/(?<=[.!?。])\s+/))
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+
+  const chosen: string[] = [];
+  for (const part of parts) {
+    const next = [...chosen, part].join(" ");
+    if (chosen.length >= 2 || next.length > max) break;
+    chosen.push(part);
+  }
+  if (chosen.length > 0) return chosen.join(" ");
+
+  const words = (parts[0] ?? "").split(" ").filter(Boolean);
+  let out = "";
+  for (const word of words) {
+    if (word.length > max) break;
+    const next = out ? `${out} ${word}` : word;
+    if (next.length > max) break;
+    out = next;
+  }
+  return out;
 }
 
 function formatColorChoices(product: BotProduct) {
@@ -136,7 +205,7 @@ function ensureDraftId(draft: Draft): Draft {
 }
 
 function selectProduct(catalog: BotProduct[], slots: Slots, draft: Draft): Selection {
-  if ((slots.intent === "confirm" || slots.intent === "decline") && draft.productId) {
+  if ((slots.intent === "confirm" || slots.intent === "decline" || draft.awaiting === "delivery") && draft.productId) {
     const current = catalog.find((product) => product.id === draft.productId);
     if (current) return { kind: "one", product: current };
   }
@@ -144,6 +213,7 @@ function selectProduct(catalog: BotProduct[], slots: Slots, draft: Draft): Selec
   const fillingContact = draft.awaiting === "name" ||
     draft.awaiting === "phone" ||
     draft.awaiting === "address" ||
+    draft.awaiting === "delivery" ||
     draft.awaiting === "quantity" ||
     draft.awaiting === "confirm";
 
@@ -153,10 +223,14 @@ function selectProduct(catalog: BotProduct[], slots: Slots, draft: Draft): Selec
   }
 
   if (slots.productQuery || slots.category || slots.color) {
-    const found = findProducts(catalog, slots);
+    const found = findProducts(catalog, {
+      ...slots,
+      productQuery: isNamedProductQuery(slots.productQuery, catalog) ? slots.productQuery : null,
+    });
     if (found.length === 1) return { kind: "one", product: found[0] };
     if (found.length > 1) return { kind: "many", products: found };
-    if (slots.productQuery || slots.category || (slots.color && !draft.productId)) return { kind: "none" };
+    if (isNamedProductQuery(slots.productQuery, catalog)) return { kind: "none" };
+    if ((slots.category || slots.color) && !draft.productId) return { kind: "none" };
   }
 
   if (draft.productId) {
@@ -228,43 +302,9 @@ function describeProduct(product: BotProduct, slots: Slots) {
       : "Одоо үлдэгдэл алга.");
   }
 
-  if (product.description && (slots.intent === "unknown" || slots.intent === "availability")) {
-    lines.push(product.description.slice(0, 280));
-  }
+  const detail = briefDetails(product.description);
+  if (detail) lines.push(detail);
   return { followup: false, text: lines.join("\n") };
-}
-
-function answerStoreQuestion(slots: Slots, selection: Selection, draft: Draft): TurnPlan {
-  const product = selection.kind === "one" ? selection.product : null;
-  const isPreorder = product?.availability === "PREORDER";
-
-  if (slots.intent === "water_resistance") {
-    const description = product?.description ?? "";
-    const verifiedDetail = description.match(/[^.!?]*(?:усны хамгаалалт|water[- ]?resistan(?:t|ce)|waterproof)[^.!?]*/i)?.[0]?.trim()
-      ?? (product ? matchStoreFact(product.name)?.note ?? null : null);
-    return {
-      ...shell(slots.intent, draft),
-      needsFollowup: !product || !verifiedDetail,
-      reply: waterResistanceReply({
-        productName: product?.name,
-        verifiedDetail,
-      }),
-    };
-  }
-
-  const specificReply = product?.description && slots.intent === "warranty" &&
-      /(баталгаат|баталгаатай|баталгаа|warranty|guarantee)/i.test(product.description)
-    ? `«${product.name}»-ийн мэдээлэлд: ${product.description}`
-    : product?.description && slots.intent === "quality"
-      ? `«${product.name}»-ийн каталогийн мэдээлэл: ${product.description}. Чанарын талаар үүнээс илүү баталгаагүй амлалт өгөхгүй.`
-      : null;
-  const reply = specificReply ?? storeFaqReply(slots.intent, isPreorder) ??
-    "Уучлаарай, энэ мэдээлэл одоогоор баталгаатай эх сурвалжид алга.";
-  return {
-    ...shell(slots.intent, draft),
-    needsFollowup: !specificReply && slots.intent !== "delivery",
-    reply,
-  };
 }
 
 function answerQuestion(
@@ -274,15 +314,18 @@ function answerQuestion(
   selection: Selection
 ): TurnPlan {
   if (selection.kind === "many") {
+    const fact = matchStoreFact(slots.productQuery);
+    const heading = fact ? `${fact.name}:` : "Хэд хэдэн бараа таарлаа.";
     return {
       ...shell(slots.intent, draft),
-      reply: `Хэд хэдэн бараа таарлаа. Алийг нь хэлэх вэ?\n${listProducts(selection.products)}`,
+      reply: shortProductList(selection.products, heading),
     };
   }
 
   if (selection.kind === "none") {
-    if (slots.productQuery) {
-      const asked = unknownProductReply(slots.productQuery);
+    if (isNamedProductQuery(slots.productQuery, catalog)) {
+      const fact = matchStoreFact(slots.productQuery);
+      const asked = unknownProductReply(fact?.name ?? slots.productQuery ?? "");
       return {
         ...shell(slots.intent, draft),
         needsFollowup: false,
@@ -297,12 +340,13 @@ function answerQuestion(
       };
     }
     if (slots.intent === "pictures" || slots.intent === "sizes" || slots.intent === "price" || slots.intent === "availability" || slots.intent === "colors") {
-      const preview = catalog.slice(0, 8);
-      const list = preview.length ? `\n${listProducts(preview)}` : "";
+      const preview = catalog.filter((product) => linePrice(product));
       return {
         ...shell(slots.intent, draft),
         needsFollowup: preview.length === 0,
-        reply: `Аль барааг хэлэх вэ? Нэрийг нь бичээрэй.${list}`,
+        reply: preview.length
+          ? shortProductList(preview, "Аль барааг хэлэх вэ?", "Нэрийг нь бичээрэй.")
+          : "Аль барааг хэлэх вэ? Нэрийг нь бичээрэй.",
       };
     }
     return {
@@ -370,6 +414,7 @@ function answerQuestion(
     ...shell(slots.intent, nextDraft),
     needsFollowup: described.followup,
     reply: described.text,
+    images: slots.productQuery ? productImages(product, slots.color) : [],
   };
 }
 
@@ -386,6 +431,9 @@ function orderSummary(product: BotProduct, draft: Draft, price: number) {
   lines.push(`Нэр: ${draft.customerName}`);
   lines.push(`Утас: ${draft.phone}`);
   lines.push(`Хаяг: ${draft.address}`);
+  lines.push(draft.delivery === "express"
+    ? "Хүргэлт: шуурхай, хүргэсний дараа төлнө."
+    : "Хүргэлт: энгийн, урьдчилгаатай.");
   lines.push("");
   lines.push("Зөв бол «тийм» гэж бичээрэй. Болих бол «үгүй».");
   return lines.join("\n");
@@ -400,6 +448,7 @@ function reprompt(draft: Draft, intent: IntentName): TurnPlan {
     name: "Таны нэрийг бичээрэй.",
     phone: "Утасны дугаараа 8 оронгоор бичээрэй.",
     address: "Хүргэлтийн хаягаа бичээрэй.",
+    delivery: "Хүргэлт: 1 энгийн (урьдчилгаатай), 2 шуурхай (хүргэсний дараа төлнө). Аль нь вэ?",
     confirm: "Захиалга зөв бол «тийм», болих бол «үгүй» гэж бичээрэй.",
   };
   return {
@@ -412,21 +461,23 @@ function advanceCheckout(
   catalog: BotProduct[],
   slots: Slots,
   draft: Draft,
-  selection: Selection
+  selection: Selection,
+  text: string,
 ): TurnPlan {
   if (selection.kind === "many") {
     return {
       ...shell(slots.intent, { ...draft, awaiting: "product" }),
-      reply: `Аль барааг авах вэ?\n${listProducts(selection.products)}`,
+      reply: shortProductList(selection.products, "Аль барааг авах вэ?", "Нэрийг нь бичээрэй."),
     };
   }
   if (selection.kind === "none") {
-    const preview = catalog.filter(isPurchasable).slice(0, 5);
-    const list = preview.length ? `\n${listProducts(preview)}` : "";
+    const preview = catalog.filter((product) => isPurchasable(product) && linePrice(product));
     return {
       ...shell(slots.intent, { ...draft, awaiting: "product" }),
       needsFollowup: preview.length === 0,
-      reply: `Аль барааг авах вэ? Нэрийг нь бичээрэй.${list}`,
+      reply: preview.length
+        ? shortProductList(preview, "Аль барааг авах вэ?", "Нэрийг нь бичээрэй.")
+        : "Аль барааг авах вэ? Нэрийг нь бичээрэй.",
     };
   }
 
@@ -543,7 +594,16 @@ function advanceCheckout(
       reply: "Хүргэлтийн хаягаа бичээрэй. Дүүрэг, хороо, байраа тодорхой бичвэл хүргэлт хурдан болно.",
     };
   }
-  next = { ...next, address, awaiting: "confirm" };
+  next = { ...next, address };
+
+  const chosen = (draft.awaiting === "delivery" ? deliveryChoice(text) : null) ?? next.delivery ?? null;
+  if (!chosen) {
+    return {
+      ...shell(slots.intent, { ...next, awaiting: "delivery" }),
+      reply: "Хүргэлт: 1 энгийн (урьдчилгаатай), 2 шуурхай (хүргэсний дараа төлнө). Аль нь вэ?",
+    };
+  }
+  next = { ...next, delivery: chosen, awaiting: "confirm" };
 
   if (slots.intent !== "confirm") {
     return {
@@ -566,29 +626,102 @@ function advanceCheckout(
       customerName: next.customerName!,
       customerPhone: next.phone!,
       customerAddress: next.address!,
-      notes: "Instagram chatbot",
+      notes: next.delivery === "express"
+        ? "Instagram chatbot. Шуурхай хүргэлт, хүргэсний дараа төлнө."
+        : "Instagram chatbot. Энгийн хүргэлт, урьдчилгаатай.",
       items: [item],
     },
     reply: "Захиалгыг бүртгэж байна.",
   };
 }
 
-export function planTurn(input: {
+const HUMAN_REPLY = "За, би эзэнд дамжууллаа. Тантай удахгүй холбогдоно.";
+const OWNER_NOTE = "Эзэн тантай холбогдоно.";
+
+function readyWatchMenu(catalog: BotProduct[]) {
+  const watches = catalog.filter((product) =>
+    product.category.toUpperCase() === "WATCHES" && isPurchasable(product)
+  );
+  return watches.length
+    ? shortProductList(watches, "Бэлэн цагнууд:")
+    : "Одоогоор бэлэн цаг каталогоос олдсонгүй.";
+}
+
+function isWatchBrowse(slots: Slots) {
+  return slots.category === "WATCHES"
+    && !slots.productQuery
+    && !slots.color
+    && !slots.size
+    && (slots.intent === "availability" || slots.intent === "price" || slots.intent === "unknown");
+}
+
+const NOT_A_PRODUCT_NAME = new Set([
+  "хэр", "чанар", "чанартай", "чанарын", "ямар", "вэ", "юу", "нь", "энэ", "тэр",
+  "байна", "байгаа", "зураг", "өнгө", "үнэ", "авъя", "авья", "хүргэлт", "баталгаа",
+  "гарант", "жинхэнэ", "төлбөр", "яаж", "хэн", "уу", "бэ", "материал", "материалатай",
+  "усны", "гэсэн", "шүү", "дээ", "яг",
+  "шуурхай", "энгийн", "компани", "хаана", "байдаг", "дэлгүүр", "очиж", "үзэж", "ирж", "авч",
+]);
+
+function isNamedProductQuery(query: string | null, catalog: BotProduct[]) {
+  if (!query?.trim()) return false;
+  if (matchStoreFact(query)) return true;
+  const tokens = textTokens(query).filter((token) => !NOT_A_PRODUCT_NAME.has(token) && token.length > 1);
+  if (tokens.length === 0) return false;
+  if (findProducts(catalog, { productQuery: tokens.join(" "), category: null, color: null }).length > 0) return true;
+  return tokens.some((token) => token.length >= 3);
+}
+
+function asksFaq(text: string) {
+  return matchTopic(normalizeCustomerText(text));
+}
+
+function isCorrection(text: string) {
+  const normalized = normalizeText(normalizeCustomerText(text));
+  return /гэсэн|шүү дээ|бэлэн гэсэн|яг аль/.test(normalized);
+}
+
+function correctionReply(product: BotProduct | null) {
+  if (!product) return "Уучлаарай, аль цагийг хэлснийг сайн ойлгосонгүй. Нэрийг нь хэлээрэй.";
+  const price = linePrice(product);
+  const priceText = price ? `, ${formatMnt(price)}` : "";
+  if (isPurchasable(product)) return `Уучлаарай, «${product.name}» бэлэн байгаа${priceText}.`;
+  return `Уучлаарай, «${product.name}» одоо дууссан${priceText}.`;
+}
+
+function dedupeLines(reply: string) {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const line of reply.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    lines.push(trimmed);
+  }
+  return lines.join("\n");
+}
+
+function buildTurn(input: {
   text: string;
   draft: Draft;
   catalog: BotProduct[];
   recentOrderId?: number | null;
   slots?: Slots;
+  contextProductId?: number | null;
 }): TurnPlan {
   const slots = input.slots ?? parseCustomerMessage(input.text, input.draft);
-  const draft = { ...input.draft };
+  const draft = {
+    ...input.draft,
+    ...(input.contextProductId ? { productId: input.contextProductId } : {}),
+  };
 
   if (
     input.catalog.length === 0 &&
     !slots.productQuery &&
     slots.intent !== "greet" &&
     slots.intent !== "handoff" &&
-    !FAQ_INTENTS.has(slots.intent)
+    !isWatchBrowse(slots) &&
+    !asksFaq(input.text)
   ) {
     return {
       ...shell(slots.intent, draft),
@@ -608,7 +741,86 @@ export function planTurn(input: {
     return {
       ...shell("handoff", draft),
       needsFollowup: true,
-      reply: "За, би эзэнд дамжууллаа. Тантай удахгүй холбогдоно. Барааны нэр, өнгө, размераа бичвэл илүү хурдан болно.",
+      reply: HUMAN_REPLY,
+      handoff: { reason: "human", summary: input.text.slice(0, 300) },
+    };
+  }
+
+  const current = draft.productId
+    ? input.catalog.find((product) => product.id === draft.productId) ?? null
+    : null;
+  if (!draft.awaiting && isCorrection(input.text)) {
+    return {
+      ...shell("availability", draft),
+      reply: correctionReply(current),
+    };
+  }
+
+  const choosingDelivery = draft.awaiting === "delivery" && deliveryChoice(input.text) !== null;
+  const matchedTopic = choosingDelivery ? null : asksFaq(input.text);
+  const topic = matchedTopic === "movement" &&
+      slots.intent === "availability" &&
+      Boolean(slots.productQuery)
+    ? null
+    : matchedTopic;
+  if (topic === "location") {
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: LOCATION_ANSWER,
+    };
+  }
+  if (topic === "delivery") {
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: DELIVERY_ANSWER,
+    };
+  }
+  if (topic === "quality") {
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: qualityReply(current),
+    };
+  }
+  if (topic === "movement") {
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: movementReply(current),
+    };
+  }
+  if (topic === "water") {
+    const water = waterReply(current);
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      needsFollowup: water.needsFollowup,
+      reply: water.reply,
+      handoff: water.handoff ? { reason: "unanswered", summary: input.text.slice(0, 300) } : null,
+    };
+  }
+  if (topic === "payment") {
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: paymentReply(),
+    };
+  }
+  if (topic === "warranty") {
+    return {
+      ...shell(slots.intent, draft),
+      reply: "Баталгааны нөхцөл, хугацааны баталгаатай мэдээлэл одоогоор алга.",
+    };
+  }
+  if (topic === "authenticity") {
+    return {
+      ...shell("handoff", draft),
+      needsFollowup: true,
+      reply: OWNER_WILL_ANSWER,
+      handoff: { reason: "unanswered", summary: input.text.slice(0, 300) },
+    };
+  }
+
+  if (isWatchBrowse(slots)) {
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: readyWatchMenu(input.catalog),
     };
   }
 
@@ -638,14 +850,12 @@ export function planTurn(input: {
   }
 
   const selection = selectProduct(input.catalog, slots, draft);
-  if (FAQ_INTENTS.has(slots.intent)) {
-    return answerStoreQuestion(slots, selection, draft);
-  }
   if (selection.kind === "none") {
-    if (slots.productQuery) {
+    if (isNamedProductQuery(slots.productQuery, input.catalog)) {
+      const fact = matchStoreFact(slots.productQuery);
       const asked = slots.intent === "buy"
-        ? unknownProductPurchaseReply(slots.productQuery)
-        : unknownProductReply(slots.productQuery);
+        ? unknownProductPurchaseReply(fact?.name ?? slots.productQuery ?? "")
+        : unknownProductReply(fact?.name ?? slots.productQuery ?? "");
       return {
         ...shell(slots.intent, draft),
         needsFollowup: slots.intent === "buy",
@@ -655,6 +865,47 @@ export function planTurn(input: {
     }
   }
   const checkout = slots.intent === "buy" || (Boolean(draft.awaiting) && !QUESTION_INTENTS.has(slots.intent));
-  if (checkout) return advanceCheckout(input.catalog, slots, draft, selection);
+  if (checkout) return advanceCheckout(input.catalog, slots, draft, selection, input.text);
   return answerQuestion(input.catalog, slots, draft, selection);
+}
+
+// A handed-off customer can still ask what is in stock. The owner follow-up
+// note is added once. An identical reply is not sent again.
+export function planTurn(input: {
+  text: string;
+  draft: Draft;
+  catalog: BotProduct[];
+  recentOrderId?: number | null;
+  slots?: Slots;
+  lastReply?: string | null;
+  alreadyHandedOff?: boolean;
+  contextProductId?: number | null;
+}): TurnPlan {
+  const plan = buildTurn(input);
+  let reply = dedupeLines(plan.reply.trim());
+  if (
+    input.alreadyHandedOff &&
+    reply &&
+    ["availability", "price", "colors", "sizes", "pictures"].includes(plan.intent) &&
+    !reply.toLowerCase().includes(OWNER_NOTE.toLowerCase())
+  ) {
+    reply = dedupeLines(`${reply}\n${OWNER_NOTE}`);
+  }
+  if (reply && input.lastReply && reply === input.lastReply.trim()) {
+    return { ...plan, reply: "", images: [], order: null, handoff: null, skipSend: true };
+  }
+  return { ...plan, reply: fitReply(reply) };
+}
+
+function fitReply(reply: string) {
+  const text = reply.trim();
+  if (text.length <= REPLY_MAX) return text;
+  const lines = text.split("\n");
+  const kept: string[] = [];
+  for (const line of lines) {
+    const next = [...kept, line].join("\n");
+    if (next.length > REPLY_MAX) break;
+    kept.push(line);
+  }
+  return kept.join("\n").trim();
 }

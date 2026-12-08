@@ -74,12 +74,20 @@ export function publicPricesEnabled(value = process.env.INSTAGRAM_PUBLIC_PRICE) 
   return normalized !== "false" && normalized !== "0" && normalized !== "off";
 }
 
+function clipAtWord(value: string, max: number) {
+  const text = value.trim();
+  if (text.length <= max) return text;
+  const slice = text.slice(0, max);
+  const space = slice.lastIndexOf(" ");
+  return (space > 12 ? slice.slice(0, space) : slice).trim().replace(/[.,:;]+$/, "");
+}
+
 export function buildPublicCommentReply(fullAnswer: string, showPrice: boolean) {
   let short = fullAnswer.split("\n").map((line) => line.trim()).find(Boolean) ?? "";
   if (!showPrice) {
     short = short.replace(/\d[\d\s\u00A0.,]*₮/g, "").replace(/\s{2,}/g, " ").trim();
   }
-  if (short.length > 180) short = `${short.slice(0, 177)}…`;
+  short = clipAtWord(short, 80);
   const tail = "Дэлгэрэнгүйг DM-ээр илгээлээ 🙌";
   return short ? `${short} ${tail}` : tail;
 }

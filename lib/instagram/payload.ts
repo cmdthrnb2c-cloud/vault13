@@ -4,6 +4,7 @@ export type InboundInstagramMessage = {
   recipientId: string;
   text: string;
   timestamp: number | null;
+  replyToMid: string | null;
   attachments: { type: string; url: string }[];
 };
 
@@ -44,12 +45,16 @@ export function readInboundMessages(payload: unknown): InboundInstagramMessage[]
         })
         : [];
 
+      const replyTo = asRecord(message.reply_to);
+      const replyToMid = replyTo && typeof replyTo.mid === "string" ? replyTo.mid.trim() : "";
+
       messages.push({
         mid,
         senderId,
         recipientId,
         text: typeof message.text === "string" ? message.text.slice(0, 4000) : "",
         timestamp: typeof item.timestamp === "number" ? item.timestamp : null,
+        replyToMid: replyToMid || null,
         attachments,
       });
     }

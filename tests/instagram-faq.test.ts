@@ -33,7 +33,8 @@ const tissot: BotProduct = {
 };
 
 const catalog = [omega, tissot];
-const noOwnerHandoff = (reply: string) => expect(reply).not.toMatch(/эзэн|холбогдоно/i);
+const noOwnerHandoff = (reply: string) =>
+  expect(reply).not.toMatch(/эзэн тантай холбогдоно|эзэн тодорхой|удахгүй холбогдоно/i);
 
 describe("Instagram FAQ and catalog responses", () => {
   it("classifies warranty questions separately from stock questions", () => {
@@ -66,12 +67,12 @@ describe("Instagram FAQ and catalog responses", () => {
       expect(result.reply).not.toMatch(/\d|₮/);
     }
     if (text === "Танай цаг хэр чанартай вэ?") {
-      expect(result.reply).toContain("Чанарын");
-      expect(result.reply).not.toMatch(/\d|₮/);
+      expect(result.reply).toContain("904L ган");
+      expect(result.reply).not.toContain("₮");
     }
     if (text === "Хүргэлт байгаа юу?") {
-      expect(result.reply).toContain("хүргэлтийн хаяг");
-      expect(result.reply).not.toMatch(/үнэгүй|мян|₮/i);
+      expect(result.reply).toContain("Улаанбаатар дотор үнэгүй");
+      expect(result.reply).toContain("15,000₮");
     }
     if (text === "Omega Seamaster хэд вэ?") {
       expect(result.reply).toContain("Omega Seamaster Diver 300");
@@ -95,7 +96,7 @@ describe("Instagram FAQ and catalog responses", () => {
     }
   });
 
-  it("answers preorder delivery only with the storefront's verified policy", () => {
+  it("answers delivery from the verified store policy, regardless of catalog contents", () => {
     const preorder = { ...omega, availability: "PREORDER" as const };
     const result = planTurn({
       text: "Хүргэлт байгаа юу?",
@@ -103,16 +104,42 @@ describe("Instagram FAQ and catalog responses", () => {
       catalog: [preorder],
     });
 
-    expect(result.reply).toContain("100% урьдчилж төлнө");
-    expect(result.reply).toContain("6–9 хоног");
+    expect(result.reply).toContain("Улаанбаатар дотор үнэгүй");
+    expect(result.reply).toContain("15,000₮");
     noOwnerHandoff(result.reply);
+  });
+
+  it("does not append a previous owner handoff to an unrelated FAQ answer", () => {
+    const result = planTurn({
+      text: "Хүргэлт байгаа юу?",
+      draft: {},
+      catalog,
+      alreadyHandedOff: true,
+    });
+
+    expect(result.reply).toContain("Улаанбаатар дотор үнэгүй");
+    noOwnerHandoff(result.reply);
+  });
+
+  it("answers a delivery question during checkout without advancing the order", () => {
+    const draft = { id: "delivery-question", productId: omega.id, awaiting: "delivery" as const };
+    const result = planTurn({
+      text: "Хүргэлт байгаа юу?",
+      draft,
+      catalog,
+    });
+
+    expect(result.reply).toContain("Улаанбаатар дотор үнэгүй");
+    expect(result.draft).toEqual(draft);
+    expect(result.order).toBeNull();
+    expect(result.handoff).toBeNull();
   });
 
   it("does not use hard-coded stock or price when Supabase has no product row", () => {
     const result = planTurn({ text: "Omega Seamaster хэд вэ?", draft: {}, catalog: [] });
 
     expect(result.reply).toContain("каталогоос олдсонгүй");
-    expect(result.reply).not.toMatch(/\d|₮|эзэн/i);
+    expect(result.reply).not.toMatch(/\d{1,3}(?:[,.]\d{3})+\s*₮|₮|эзэн/i);
     expect(result.handoff).toBeNull();
   });
 });

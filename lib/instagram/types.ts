@@ -6,7 +6,13 @@ export type DraftStep =
   | "name"
   | "phone"
   | "address"
+  | "delivery"
   | "confirm";
+
+export type ConversationTurn = {
+  role: "customer" | "bot";
+  text: string;
+};
 
 export type Draft = {
   id?: string;
@@ -17,6 +23,7 @@ export type Draft = {
   customerName?: string;
   phone?: string;
   address?: string;
+  delivery?: "regular" | "express";
   awaiting?: DraftStep;
 };
 

@@ -4,10 +4,11 @@ import {
   matchVariant,
   type BotProduct,
 } from "@/lib/instagram/catalog";
-import { mergeSlots, parseCustomerMessage, type IntentName, type Slots } from "@/lib/instagram/intent";
+import { mergeSlots, parseCustomerMessage, type IntentName, type ModelSlots, type Slots } from "@/lib/instagram/intent";
 import { aiFailureLogContext } from "@/lib/instagram/ai";
-import { orderSavedReply, planTurn, replyKeepsFacts, type IgOrderRequest, type TurnPlan } from "@/lib/instagram/plan";
-import type { Draft } from "@/lib/instagram/types";
+import { normalizeCustomerText } from "@/lib/instagram/latin";
+import { groundedReply, orderSavedReply, planTurn, type IgOrderRequest, type TurnPlan } from "@/lib/instagram/plan";
+import type { ConversationTurn, Draft } from "@/lib/instagram/types";
 
 export type PlaceResult =
   | { ok: true; id: number; total: number; duplicate: boolean }
@@ -57,7 +58,7 @@ function findCatalogProducts(
 }
 
 function validateModelSlots(
-  model: Partial<Slots> | null,
+  model: ModelSlots | null,
   deterministic: Slots,
   draft: Draft,
   catalog: BotProduct[]
@@ -178,39 +179,40 @@ export async function runCustomerTurn(input: {
   text: string;
   draft: Draft;
   catalog: BotProduct[];
-  history?: ConversationMessage[];
-  interpretEveryTurn?: boolean;
   recentOrderId?: number | null;
+  lastReply?: string | null;
+  alreadyHandedOff?: boolean;
+  recentTurns?: ConversationTurn[];
+  contextProductId?: number | null;
   placeOrder: (order: IgOrderRequest) => Promise<PlaceResult>;
   interpret?: (
     text: string,
     draft: Draft,
     catalog: BotProduct[],
-    history: ConversationMessage[]
-  ) => Promise<Partial<Slots> | null>;
-  polish?: (text: string, reply: string, intent: TurnPlan["intent"]) => Promise<string | null>;
+    turns: ConversationTurn[],
+  ) => Promise<ModelSlots | null>;
+  polish?: (reply: string, turns: ConversationTurn[]) => Promise<string | null>;
 }): Promise<TurnPlan & { orderId: number | null }> {
-  const parsed = parseCustomerMessage(input.text, input.draft);
-  let interpreted: Partial<Slots> | null = null;
-  if (
-    input.interpret &&
-    (input.interpretEveryTurn || (parsed.intent === "unknown" && !input.draft.awaiting))
-  ) {
+  const turns = input.recentTurns ?? [];
+  const spoken = normalizeCustomerText(input.text);
+  let parsed = parseCustomerMessage(spoken, input.draft);
+  let model: ModelSlots | null = null;
+  if (input.interpret && parsed.intent === "unknown" && !input.draft.awaiting) {
     try {
-      interpreted = await input.interpret(
-        input.text,
-        input.draft,
-        input.catalog,
-        input.history ?? []
-      );
-      if (!interpreted) logAiFallback("intent");
+      model = await input.interpret(spoken, input.draft, input.catalog, turns);
+      if (!model) logAiFallback("intent", undefined, "no_usable_result");
     } catch (error) {
       logAiFallback("intent", error);
-      interpreted = null;
+      model = null;
     }
   }
 
-  const model = validateModelSlots(interpreted, parsed, input.draft, input.catalog);
+  if (parsed.intent === "unknown" && model?.normalizedText) {
+    const again = parseCustomerMessage(model.normalizedText, input.draft);
+    if (again.intent !== "unknown") parsed = again;
+  }
+
+  const interpreted = validateModelSlots(model, parsed, input.draft, input.catalog);
   const deterministic = { ...parsed };
   const currentProduct = input.draft.productId
     ? input.catalog.find((product) => product.id === input.draft.productId) ?? null
@@ -224,7 +226,7 @@ export async function runCustomerTurn(input: {
     deterministic.category = null;
   } else if (
     deterministic.productQuery &&
-    (model?.productQuery || model?.category || model?.color)
+    (interpreted?.productQuery || interpreted?.category || interpreted?.color)
   ) {
     const deterministicMatches = findCatalogProducts(
       input.catalog,
@@ -235,17 +237,20 @@ export async function runCustomerTurn(input: {
     if (deterministicMatches.length === 0) deterministic.productQuery = null;
   }
 
-  const merged = mergeSlots(deterministic, model);
+  const merged = mergeSlots(deterministic, interpreted);
   const slots = {
     ...merged,
-    intent: turnIntent(parsed, model, input.draft, merged, input.catalog),
+    intent: turnIntent(parsed, interpreted, input.draft, merged, input.catalog),
   };
 
   let plan = planTurn({
-    text: input.text,
+    text: spoken,
     draft: input.draft,
     catalog: input.catalog,
     recentOrderId: input.recentOrderId,
+    lastReply: input.lastReply,
+    alreadyHandedOff: input.alreadyHandedOff,
+    contextProductId: input.contextProductId,
     slots,
   });
   let orderId: number | null = null;
@@ -280,27 +285,30 @@ export async function runCustomerTurn(input: {
         ...plan,
         clearDraft: true,
         draft: {},
-        reply: orderSavedReply({ id: placed.id, total: placed.total }, placed.duplicate),
+        reply: orderSavedReply(
+          { id: placed.id, total: placed.total },
+          placed.duplicate,
+          plan.draft.delivery === "express" ? "express" : "regular",
+        ),
       };
     }
   }
 
-  // Keep checkout, confirmation, and handoff replies deterministic. Grok may
-  // only improve the wording of ordinary support replies, never business facts.
   if (
     input.polish &&
     plan.reply &&
+    !plan.skipSend &&
     !plan.handoff &&
     !FAQ_INTENTS.has(plan.intent) &&
     !["buy", "confirm", "decline"].includes(plan.intent)
   ) {
     try {
-      const polished = await input.polish(input.text, plan.reply, plan.intent);
-      if (polished && replyKeepsFacts(plan.reply, polished)) {
-        plan = { ...plan, reply: polished };
-      } else {
+      const polished = await input.polish(plan.reply, turns);
+      const grounded = groundedReply(plan.reply, polished);
+      if (grounded === plan.reply && polished?.trim() !== plan.reply.trim()) {
         logAiFallback("reply", undefined, polished ? "rewrite_failed_fact_check" : "no_usable_result");
       }
+      plan = { ...plan, reply: grounded };
     } catch (error) {
       logAiFallback("reply", error);
     }

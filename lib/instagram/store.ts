@@ -97,7 +97,37 @@ export type ClaimedConversation = {
   draft: Draft;
   recentOrderId: number | null;
   lastCustomerMessageAt: string | null;
+  lastBotReply: string | null;
+  recentTurns: { role: "customer" | "bot"; text: string }[];
 };
+
+async function recentConversationTurns(supabase: Client, conversationId: number) {
+  const { data, error } = await supabase
+    .from("ig_messages")
+    .select("direction, body")
+    .eq("conversation_id", conversationId)
+    .order("id", { ascending: false })
+    .limit(6);
+  if (error) throw error;
+  return (data ?? []).reverse().flatMap((row) => {
+    const text = typeof row.body === "string" ? row.body.trim() : "";
+    if (!text) return [];
+    return [{ role: row.direction === "out" ? "bot" as const : "customer" as const, text }];
+  });
+}
+
+async function latestBotReply(supabase: Client, conversationId: number) {
+  const { data, error } = await supabase
+    .from("ig_messages")
+    .select("body")
+    .eq("conversation_id", conversationId)
+    .eq("direction", "out")
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return typeof data?.body === "string" && data.body.trim() ? data.body : null;
+}
 
 export async function claimCustomerMessage(
   supabase: Client,
@@ -149,6 +179,8 @@ export async function claimCustomerMessage(
       draft: conversation.draft,
       recentOrderId: conversation.last_order_id,
       lastCustomerMessageAt: conversation.last_customer_message_at,
+      lastBotReply: null,
+      recentTurns: [],
     };
   }
   if (messageInsert.error) throw messageInsert.error;
@@ -172,7 +204,33 @@ export async function claimCustomerMessage(
     draft: conversation.draft,
     recentOrderId: conversation.last_order_id,
     lastCustomerMessageAt: lastAt,
+    lastBotReply: await latestBotReply(supabase, conversation.id),
+    recentTurns: await recentConversationTurns(supabase, conversation.id),
   };
+}
+
+function isMissingProductColumn(error: { code?: string | null; message?: string | null } | null | undefined) {
+  if (!error) return false;
+  if (error.code === "42703" || error.code === "PGRST204") return true;
+  const message = (error.message ?? "").toLowerCase();
+  return message.includes("product_id") && (
+    message.includes("does not exist")
+    || message.includes("could not find")
+    || message.includes("schema cache")
+  );
+}
+
+export async function findOutgoingProductId(supabase: Client, metaMessageId: string) {
+  const { data, error } = await supabase
+    .from("ig_messages")
+    .select("product_id")
+    .eq("meta_message_id", metaMessageId)
+    .eq("direction", "out")
+    .maybeSingle();
+  if (error && isMissingProductColumn(error)) return null;
+  if (error) throw error;
+  const id = Number(data?.product_id);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
 export async function releaseClaim(supabase: Client, metaMessageId: string) {
@@ -266,6 +324,7 @@ export async function saveBotTurn(
       notifyStatus: "sent" | "failed" | "skipped";
       notifyError: string | null;
     } | null;
+    metaMessageId?: string | null;
   }
 ) {
   const now = new Date().toISOString();
@@ -290,15 +349,24 @@ export async function saveBotTurn(
   const { error } = await supabase.from("ig_conversations").update(updates).eq("id", input.conversationId);
   if (error) throw error;
 
-  const { error: messageError } = await supabase.from("ig_messages").insert({
+  const productId = input.draft.productId;
+  const row = {
     conversation_id: input.conversationId,
-    direction: "out",
-    sender: "bot",
+    meta_message_id: input.metaMessageId ?? null,
+    direction: "out" as const,
+    sender: "bot" as const,
     body: input.reply,
     attachments: input.images.map((url) => ({ type: "image", url })),
     intent: input.intent,
     send_status: input.sendStatus,
+  };
+  let { error: messageError } = await supabase.from("ig_messages").insert({
+    ...row,
+    product_id: Number.isSafeInteger(productId) && (productId ?? 0) > 0 ? productId : null,
   });
+  if (messageError && isMissingProductColumn(messageError)) {
+    ({ error: messageError } = await supabase.from("ig_messages").insert(row));
+  }
   if (messageError) throw messageError;
 }
 
