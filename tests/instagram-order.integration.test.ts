@@ -6,9 +6,39 @@ const root = path.resolve(__dirname, "..");
 const database = "vault13_ig_bot_test";
 
 function psql(databaseName: string, args: string[]) {
-  return execFileSync("sudo", ["-u", "postgres", "psql", "-d", databaseName, "-v", "ON_ERROR_STOP=1", ...args], {
+  const configuredUrl = process.env.POSTGRES_TEST_DATABASE_URL?.trim();
+  if (!configuredUrl) {
+    throw new Error(
+      "Missing POSTGRES_TEST_DATABASE_URL for the PostgreSQL integration test. Set it to a disposable database connection whose user can create and drop databases.",
+    );
+  }
+
+  let connection: URL;
+  try {
+    connection = new URL(configuredUrl);
+  } catch {
+    throw new Error("POSTGRES_TEST_DATABASE_URL must be a valid PostgreSQL connection URL.");
+  }
+  if (!["postgres:", "postgresql:"].includes(connection.protocol) || !connection.hostname || !connection.username) {
+    throw new Error("POSTGRES_TEST_DATABASE_URL must include a PostgreSQL scheme, host, and username.");
+  }
+
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PGHOST: connection.hostname,
+    PGPORT: connection.port || "5432",
+    PGUSER: decodeURIComponent(connection.username),
+    PGSSLMODE: connection.searchParams.get("sslmode") || "prefer",
+  };
+  delete env.POSTGRES_TEST_DATABASE_URL;
+  delete env.PGHOSTADDR;
+  delete env.PGPASSWORD;
+  if (connection.password) env.PGPASSWORD = decodeURIComponent(connection.password);
+
+  return execFileSync("psql", ["-d", databaseName, "-v", "ON_ERROR_STOP=1", ...args], {
     encoding: "utf8",
     cwd: root,
+    env,
   });
 }
 

@@ -136,8 +136,9 @@ describe("questions without an approved answer", () => {
       draft: { productId: 11 },
       catalog: [{ ...omega, id: 11, description: "Дайвер цаг." }],
     });
-    expect(unknownWater.reply).toContain("Эзэн шалгаад хэлнэ");
-    expect(unknownWater.handoff?.reason).toBe("unanswered");
+    expect(unknownWater.reply).toContain("усны хамгаалалтын үзүүлэлт каталогт алга");
+    expect(unknownWater.reply).not.toMatch(/эзэн|холбогдоно/i);
+    expect(unknownWater.handoff).toBeNull();
 
     expect(normalizeCustomerText("batalgaa")).toBe("баталгаа");
     expect(normalizeCustomerText("butsaaj bolhu")).toBe("буцааж болхуу");
@@ -155,10 +156,11 @@ describe("questions without an approved answer", () => {
     expect(original.handoff?.reason).toBe("unanswered");
   });
 
-  it("still hands off a brand the shop does not carry", () => {
+  it("does not invent availability or hand off for a brand absent from the catalog", () => {
     const asked = planTurn({ text: "patek bgaa yu", draft: {}, catalog: [omega] });
-    expect(asked.reply).toContain("захиалгаар ирнэ");
-    expect(asked.handoff?.reason).toBe("unknown_product");
+    expect(asked.reply).toContain("каталогоос олдсонгүй");
+    expect(asked.reply).not.toMatch(/захиалгаар ирнэ|эзэн тантай холбогдоно/i);
+    expect(asked.handoff).toBeNull();
   });
 });
 
@@ -333,7 +335,7 @@ describe("optional model polish stays grounded", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("no", { status: 503 }));
     try {
       const ai = createShopAi();
-      await expect(ai?.polishReply("Сайн байна уу.")).rejects.toThrow(/503/);
+      await expect(ai?.polishReply("Сайн байна уу.")).rejects.toThrow(/AI provider/);
       expect(warn).toHaveBeenCalledWith("[instagram] AI request failed: 503");
     } finally {
       fetchMock.mockRestore();

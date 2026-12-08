@@ -124,7 +124,7 @@ async function processIncoming(
         interpret: ai
           ? (value, currentDraft, products, turns) => ai.extractSlots(value, currentDraft, products, turns)
           : undefined,
-        polish: ai ? (reply, turns) => ai.polishReply(reply, turns) : undefined,
+        polish: ai ? (reply) => ai.polishReply(reply) : undefined,
       });
       reply = result.reply;
       images = result.images;
@@ -220,6 +220,7 @@ async function processComment(
 
   try {
     const catalog = await loadCatalog(supabase);
+    const ai = createShopAi();
     const result = await runCustomerTurn({
       text: comment.text,
       draft: {},
@@ -228,6 +229,11 @@ async function processComment(
         ok: false,
         error: "Сэтгэгдлээс захиалга нээхгүй. Дэлгэрэнгүйг хувийн захидлаар үргэлжлүүлнэ.",
       }),
+      interpret: ai
+        ? (value, currentDraft, products, turns) =>
+            ai.extractSlots(value, currentDraft, products, turns)
+        : undefined,
+      polish: ai ? (reply) => ai.polishReply(reply) : undefined,
     });
     const publicReply = buildPublicCommentReply(result.reply, publicPricesEnabled());
     const publicSent = await sendPublicCommentReply(comment.commentId, publicReply);

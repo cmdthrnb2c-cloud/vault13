@@ -39,9 +39,9 @@ Set these on Vercel, and do not commit them:
 - `INSTAGRAM_VERIFY_TOKEN` — a long random string you also type into the Meta webhook form.
 - `INSTAGRAM_ACCESS_TOKEN` — a Page token that can send Instagram messages.
 - `INSTAGRAM_BUSINESS_ACCOUNT_ID` — the numeric Instagram professional account id.
-- `AI_API_KEY` — optional. Without it, the bot still answers from the catalog, the confirmed watch list, and `lib/instagram/faq.ts`. With it, the model classifies unclear messages using the last few turns and may rephrase a reply the server already wrote. A rephrase that adds a number, a price, or a new claim is thrown away.
+- `AI_API_KEY` — optional. Without it, the bot still answers from the Supabase catalog and `lib/instagram/faq.ts`. With it, the model classifies unclear messages using the last few turns and may rephrase a reply the server already wrote. A rephrase that adds a number, a price, or a new claim is thrown away.
 - `AI_PROVIDER` — optional. `openai` by default. Set `none` to ignore `AI_API_KEY`.
-- `AI_BASE_URL` and `AI_MODEL` — optional. Defaults are `https://api.openai.com/v1` and `gpt-4o-mini`.
+- `AI_BASE_URL` and `AI_MODEL` — optional. OpenAI defaults to `https://api.openai.com/v1` and `gpt-4o-mini`. Set `AI_PROVIDER=grok` to use xAI; its defaults are `https://api.x.ai/v1` and `grok-3-mini`.
 
 The live bot runs on Railway from `main`. Set the same variables there, not only on Vercel. An OpenAI-compatible example:
 
@@ -75,7 +75,7 @@ The second file only adds handoff columns. The third only adds a table of commen
 
 To find the personal account id: message the business Instagram from the personal account, open `/admin/instagram`, and copy the sender id shown there into `OWNER_INSTAGRAM_USER_ID`. Send that personal message at least once every 24 hours so the handoff DM can be delivered. If the window is closed, the chat still appears at the top of `/admin/instagram` until you press “Бот үргэлжлүүлнэ”.
 
-Watch prices the owner confirmed live in `lib/instagram/store-facts.ts`. A product row in Supabase is used instead when the same watch is already in the database. Tissot is out of stock; Rolex, Omega Seamaster Diver 300, TOMI, and Casio are in stock.
+The bot reads product prices and inventory only from Supabase `products`. It does not substitute hard-coded prices or stock when a product is missing. Store FAQ replies are defined in `lib/instagram/faq.ts`; unsupported warranty, authenticity, and water-resistance details are not guessed. `lib/instagram/store-facts.ts` contains product aliases only.
 
 In the Meta app, request `instagram_business_manage_messages` (or `instagram_manage_messages`) and `instagram_business_manage_comments` (or `instagram_manage_comments`). Point the webhook to `https://<the-site>/api/instagram/webhook`, subscribe to both `messages` and `comments`, and use the same verify token. Product photos are sent only when the product row already stores a public `https` link. A comment gets a short public reply and the full answer in a private DM. Comments that are only emojis or @mentions are ignored. Comments from the business account itself are ignored.
 
