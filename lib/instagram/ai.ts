@@ -1,5 +1,5 @@
 import { searchCatalog, type BotProduct } from "@/lib/instagram/catalog";
-import { parseModelSlots, type Slots } from "@/lib/instagram/intent";
+import { parseModelSlots, type ModelSlots } from "@/lib/instagram/intent";
 import type { Draft } from "@/lib/instagram/types";
 
 type ChatMessage = {
@@ -35,12 +35,16 @@ const EXTRACT_TOOL = {
 const EXTRACT_SYSTEM = [
   "You extract shopping intent for VAULT13, a shop in Mongolia.",
   "Call search_catalog before choosing a product.",
-  "Then return JSON only with keys intent, productQuery, category, color, size, quantity.",
+  "Then return JSON only with keys intent, productQuery, category, color, size, quantity, normalizedText.",
   "intent is one of greet, price, availability, colors, sizes, pictures, buy, confirm, decline, handoff, unknown.",
   "category is WATCHES, CLOTHING, FOOTWEAR, JACKETS, ACCESSORIES, or null.",
+  "normalizedText rewrites the customer message in Mongolian Cyrillic. Keep brand names such as Rolex in Latin.",
+  "Customers often write Mongolian with Latin letters: belen means бэлэн, tsag means цаг, hed means хэд, huntei means хүнтэй.",
   "Do not include a price or a stock number. The server reads those from the database.",
-  "Customers may write in English or Mongolian.",
+  "Customers may write in English, Mongolian Cyrillic, or Mongolian Latin.",
   "If the customer names a brand or a product, productQuery is that name. Do not replace it with a different product or category.",
+  "A question about which watches are in stock has category WATCHES and an empty productQuery. It is not an unknown product.",
+  "A request to reach a person is intent handoff.",
 ].join(" ");
 
 function aiConfig() {
@@ -97,7 +101,7 @@ export function createShopAi(catalogForTools?: BotProduct[]) {
   if (!aiConfig()) return null;
 
   return {
-    async extractSlots(text: string, draft: Draft, catalog: BotProduct[]): Promise<Partial<Slots> | null> {
+    async extractSlots(text: string, draft: Draft, catalog: BotProduct[]): Promise<ModelSlots | null> {
       const products = catalogForTools ?? catalog;
       const messages: ChatMessage[] = [
         { role: "system", content: EXTRACT_SYSTEM },

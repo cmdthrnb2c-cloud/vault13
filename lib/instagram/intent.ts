@@ -1,4 +1,5 @@
 import { colorKey, hasToken, normalizeText, textTokens } from "@/lib/instagram/catalog";
+import { normalizeCustomerText } from "@/lib/instagram/latin";
 import type { Draft } from "@/lib/instagram/types";
 
 export type IntentName =
@@ -27,7 +28,7 @@ export type Slots = {
 };
 
 const CATEGORIES: { category: string; words: string[] }[] = [
-  { category: "WATCHES", words: ["watch", "watches", "цаг", "цагууд"] },
+  { category: "WATCHES", words: ["watch", "watches", "цаг", "цагууд", "цагнууд"] },
   { category: "CLOTHING", words: ["clothing", "clothes", "хувцас", "цамц", "өмд"] },
   { category: "FOOTWEAR", words: ["shoe", "shoes", "footwear", "гутал", "пүүз"] },
   { category: "JACKETS", words: ["jacket", "jackets", "хүрэм", "куртка"] },
@@ -56,6 +57,7 @@ const STOPWORDS = new Set([
   "сайн", "байна", "уу", "мэнд", "зураг", "явуул", "явуулаарай", "үнэ", "хэд", "хэдэн",
   "вэ", "байгаа", "юу", "размер", "размера", "өнгө", "авъя", "авья", "захиалга", "захиалах",
   "би", "энэ", "бараа", "байна", "бэ", "шийд", "ширхэг", "ш", "please",
+  "бэлэн", "ямар", "аль", "одоо", "танайд", "танайх", "хүргэлт", "хүргэлттэй",
 ]);
 
 const SIZE_WORDS: Record<string, string> = {
@@ -163,7 +165,7 @@ function isNegation(text: string) {
 }
 
 function isHandoff(text: string) {
-  return /(хүнтэй|оператор|operator|менежер|real person|эзэнтэй|хүнээр)/.test(text);
+  return /(хүнтэй|хүнээр|эзэнтэй|оператор|operator|менежер|real person|холбогд|холбооч)/.test(text);
 }
 
 function isGreet(text: string) {
@@ -189,7 +191,7 @@ function hasPrice(text: string) {
 }
 
 function hasAvailability(text: string) {
-  return /(байгаа|available|in stock|байна уу|do you have|have you got)/.test(text);
+  return /(байгаа|бэлэн|available|in stock|байна уу|do you have|have you got)/.test(text);
 }
 
 function hasColorQuestion(text: string) {
@@ -207,7 +209,8 @@ function looksLikeName(text: string) {
 
 export function parseCustomerMessage(text: string, draft: Draft | null = null): Slots {
   const raw = text.trim();
-  const normalized = normalizeText(raw);
+  const spoken = normalizeCustomerText(raw);
+  const normalized = normalizeText(spoken);
   const slots = emptySlots();
   slots.phone = extractPhone(raw);
   slots.color = extractColor(normalized);
@@ -272,7 +275,9 @@ export function allowedIntents(value: unknown): IntentName | null {
     : null;
 }
 
-export function parseModelSlots(value: unknown): Partial<Slots> | null {
+export type ModelSlots = Partial<Slots> & { normalizedText?: string | null };
+
+export function parseModelSlots(value: unknown): ModelSlots | null {
   const record = value && typeof value === "object" ? value as Record<string, unknown> : null;
   if (!record) return null;
   const intent = allowedIntents(record.intent);
@@ -289,6 +294,9 @@ export function parseModelSlots(value: unknown): Partial<Slots> | null {
     color: typeof record.color === "string" && record.color.trim() ? record.color.trim() : null,
     size: typeof record.size === "string" && record.size.trim() ? record.size.trim() : null,
     quantity: Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= 99 ? quantity : null,
+    normalizedText: typeof record.normalizedText === "string" && record.normalizedText.trim()
+      ? record.normalizedText.trim()
+      : null,
   };
 }
 

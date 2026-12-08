@@ -5,7 +5,7 @@ import {
   sendPrivateCommentReply,
   sendPublicCommentReply,
 } from "@/lib/instagram/graph";
-import { adminConversationUrl, adminInstagramUrl, handoffNotifyStatus, ownerHandoffText } from "@/lib/instagram/handoff";
+import { adminConversationUrl, adminInstagramUrl, handoffNotifyStatus, ownerHandoffText, type Handoff } from "@/lib/instagram/handoff";
 import {
   buildPublicCommentReply,
   isNoiseComment,
@@ -86,7 +86,7 @@ async function processIncoming(
   message: ReturnType<typeof readInboundMessages>[number]
 ) {
   const claim = await claimCustomerMessage(supabase, message);
-  if (claim.duplicate || claim.paused || claim.mode === "human" || claim.handedOff) return;
+  if (claim.duplicate || claim.paused || claim.mode === "human") return;
   if (!botMayReply(message.timestamp ?? claim.lastCustomerMessageAt)) return;
 
   try {
@@ -99,7 +99,7 @@ async function processIncoming(
     let needsFollowup = !text && message.attachments.length === 0;
     let orderId: number | null = null;
     let customerName: string | null = claim.draft.customerName ?? null;
-    let resultHandoff: { reason: "out_of_stock" | "unknown_product" | "manual_order"; summary: string } | null = null;
+    let resultHandoff: Handoff | null = null;
 
     if (text) {
       const catalog = await loadCatalog(supabase);
@@ -109,6 +109,8 @@ async function processIncoming(
         draft: claim.draft,
         catalog,
         recentOrderId: claim.recentOrderId,
+        lastReply: claim.lastBotReply,
+        alreadyHandedOff: claim.handedOff,
         placeOrder: (order) => placeInstagramOrder(supabase, {
           conversationId: claim.conversationId,
           order,
@@ -126,6 +128,7 @@ async function processIncoming(
       orderId = result.orderId;
       customerName = result.order?.customerName ?? result.draft.customerName ?? customerName;
       resultHandoff = result.handoff;
+      if (result.skipSend) return;
     }
 
     const sent = await sendInstagramReply({

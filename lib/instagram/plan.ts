@@ -8,6 +8,7 @@ import {
   matchSize,
   matchVariant,
   productImages,
+  productMatchesFact,
   variantPurchasable,
   type BotProduct,
   type BotVariant,
@@ -20,6 +21,8 @@ import {
   type Handoff,
 } from "@/lib/instagram/handoff";
 import { parseCustomerMessage, type IntentName, type Slots } from "@/lib/instagram/intent";
+import { normalizeCustomerText } from "@/lib/instagram/latin";
+import { STORE_FACTS } from "@/lib/instagram/store-facts";
 import type { Draft } from "@/lib/instagram/types";
 
 export type IgOrderItem = {
@@ -47,6 +50,7 @@ export type TurnPlan = {
   intent: IntentName;
   needsFollowup: boolean;
   handoff: Handoff | null;
+  skipSend: boolean;
 };
 
 type Selection =
@@ -92,6 +96,7 @@ function shell(intent: IntentName, draft: Draft): TurnPlan {
     intent,
     needsFollowup: false,
     handoff: null,
+    skipSend: false,
   };
 }
 
@@ -552,7 +557,57 @@ function advanceCheckout(
   };
 }
 
-export function planTurn(input: {
+const HUMAN_REPLY = "За, би эзэнд дамжууллаа. Тантай удахгүй холбогдоно.";
+const OWNER_NOTE = "Эзэн тантай холбогдоно.";
+
+function watchLine(name: string, price: number, inStock: boolean) {
+  return `- ${name} — ${formatMnt(price)} (${inStock ? "бэлэн" : "дууссан"})`;
+}
+
+function readyWatchMenu(catalog: BotProduct[]) {
+  const lines = ["Бэлэн цагнууд:"];
+  const covered = new Set<number>();
+
+  for (const fact of STORE_FACTS) {
+    const rows = catalog.filter((product) => (
+      product.category.toUpperCase() === "WATCHES" && productMatchesFact(product, fact)
+    ));
+    if (rows.length > 0) {
+      for (const row of rows) {
+        covered.add(row.id);
+        const price = linePrice(row) ?? fact.price;
+        lines.push(watchLine(row.name, price, isPurchasable(row)));
+      }
+      continue;
+    }
+    lines.push(watchLine(fact.name, fact.price, fact.inStock));
+  }
+
+  for (const product of catalog) {
+    if (covered.has(product.id) || product.category.toUpperCase() !== "WATCHES") continue;
+    if (!isPurchasable(product)) continue;
+    const price = linePrice(product);
+    if (!price) continue;
+    lines.push(watchLine(product.name, price, true));
+  }
+
+  lines.push("Аль нэгийг нь нэрээр нь асуувал үнэ, үлдэгдэл, тайлбарыг нь хэлнэ.");
+  return lines.join("\n");
+}
+
+function isWatchBrowse(slots: Slots) {
+  return slots.category === "WATCHES"
+    && !slots.productQuery
+    && !slots.color
+    && !slots.size
+    && (slots.intent === "availability" || slots.intent === "price" || slots.intent === "unknown");
+}
+
+function asksDelivery(text: string) {
+  return /хүргэлт|delivery|shipping/.test(normalizeCustomerText(text));
+}
+
+function buildTurn(input: {
   text: string;
   draft: Draft;
   catalog: BotProduct[];
@@ -566,7 +621,9 @@ export function planTurn(input: {
     input.catalog.length === 0 &&
     !slots.productQuery &&
     slots.intent !== "greet" &&
-    slots.intent !== "handoff"
+    slots.intent !== "handoff" &&
+    !isWatchBrowse(slots) &&
+    !asksDelivery(input.text)
   ) {
     return {
       ...shell(slots.intent, draft),
@@ -586,7 +643,22 @@ export function planTurn(input: {
     return {
       ...shell("handoff", draft),
       needsFollowup: true,
-      reply: "За, би эзэнд дамжууллаа. Тантай удахгүй холбогдоно. Барааны нэр, өнгө, размераа бичвэл илүү хурдан болно.",
+      reply: HUMAN_REPLY,
+      handoff: { reason: "human", summary: input.text.slice(0, 300) },
+    };
+  }
+
+  if (asksDelivery(input.text) && !factForQuery(slots.productQuery)) {
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: "Тийм, хүргэлттэй. Хаягаа дүүрэг, хороогоор нь бичвэл эзэн хүргэлтийг тохирно. Хүргэлтийн үнэ, хугацааг би зохиохгүй.",
+    };
+  }
+
+  if (isWatchBrowse(slots)) {
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: readyWatchMenu(input.catalog),
     };
   }
 
@@ -640,4 +712,31 @@ export function planTurn(input: {
   const checkout = slots.intent === "buy" || (Boolean(draft.awaiting) && !QUESTION_INTENTS.has(slots.intent));
   if (checkout) return advanceCheckout(input.catalog, slots, draft, selection);
   return answerQuestion(input.catalog, slots, draft, selection);
+}
+
+// A handed-off customer can still ask what is in stock. The owner follow-up
+// note is added once. An identical reply is not sent again.
+export function planTurn(input: {
+  text: string;
+  draft: Draft;
+  catalog: BotProduct[];
+  recentOrderId?: number | null;
+  slots?: Slots;
+  lastReply?: string | null;
+  alreadyHandedOff?: boolean;
+}): TurnPlan {
+  const plan = buildTurn(input);
+  let reply = plan.reply.trim();
+  if (
+    input.alreadyHandedOff &&
+    reply &&
+    plan.intent !== "handoff" &&
+    !reply.includes(OWNER_NOTE)
+  ) {
+    reply = `${reply}\n${OWNER_NOTE}`;
+  }
+  if (reply && input.lastReply && reply === input.lastReply.trim()) {
+    return { ...plan, reply: "", images: [], order: null, handoff: null, skipSend: true };
+  }
+  return { ...plan, reply };
 }

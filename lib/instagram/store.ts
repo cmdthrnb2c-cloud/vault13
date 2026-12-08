@@ -70,7 +70,21 @@ export type ClaimedConversation = {
   draft: Draft;
   recentOrderId: number | null;
   lastCustomerMessageAt: string | null;
+  lastBotReply: string | null;
 };
+
+async function latestBotReply(supabase: Client, conversationId: number) {
+  const { data, error } = await supabase
+    .from("ig_messages")
+    .select("body")
+    .eq("conversation_id", conversationId)
+    .eq("direction", "out")
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return typeof data?.body === "string" && data.body.trim() ? data.body : null;
+}
 
 export async function claimCustomerMessage(
   supabase: Client,
@@ -122,6 +136,7 @@ export async function claimCustomerMessage(
       draft: conversation.draft,
       recentOrderId: conversation.last_order_id,
       lastCustomerMessageAt: conversation.last_customer_message_at,
+      lastBotReply: null,
     };
   }
   if (messageInsert.error) throw messageInsert.error;
@@ -145,6 +160,7 @@ export async function claimCustomerMessage(
     draft: conversation.draft,
     recentOrderId: conversation.last_order_id,
     lastCustomerMessageAt: lastAt,
+    lastBotReply: await latestBotReply(supabase, conversation.id),
   };
 }
 
