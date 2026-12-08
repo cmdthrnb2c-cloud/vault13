@@ -45,7 +45,18 @@ async function postGraph(url: string, token: string, body: unknown) {
     signal: AbortSignal.timeout(8000),
   });
 
-  if (response.ok) return { ok: true as const };
+  if (response.ok) {
+    let messageId: string | null = null;
+    try {
+      const payload = await response.json() as { message_id?: string };
+      if (typeof payload.message_id === "string" && payload.message_id.trim()) {
+        messageId = payload.message_id.trim();
+      }
+    } catch {
+      messageId = null;
+    }
+    return { ok: true as const, messageId };
+  }
   let detail = `Instagram ${response.status}`;
   try {
     const payload = await response.json() as { error?: { message?: string } };
@@ -125,9 +136,9 @@ export async function sendInstagramReply(input: {
         "Зургийг явуулж чадсангүй. Эзэн тантай холбогдоод явуулна.",
         input.humanAgent
       ));
-      return { ok: true as const, imageError: imageResult.error };
+      return { ok: true as const, messageId: textResult.messageId ?? null, imageError: imageResult.error };
     }
   }
 
-  return { ok: true as const };
+  return { ok: true as const, messageId: textResult.messageId ?? null };
 }

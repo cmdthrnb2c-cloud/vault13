@@ -16,6 +16,7 @@ export async function runCustomerTurn(input: {
   lastReply?: string | null;
   alreadyHandedOff?: boolean;
   recentTurns?: ConversationTurn[];
+  contextProductId?: number | null;
   placeOrder: (order: IgOrderRequest) => Promise<PlaceResult>;
   interpret?: (
     text: string,
@@ -48,6 +49,7 @@ export async function runCustomerTurn(input: {
     recentOrderId: input.recentOrderId,
     lastReply: input.lastReply,
     alreadyHandedOff: input.alreadyHandedOff,
+    contextProductId: input.contextProductId,
     slots: mergeSlots(parsed, model),
   });
   let orderId: number | null = null;

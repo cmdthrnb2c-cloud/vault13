@@ -182,6 +182,18 @@ export async function claimCustomerMessage(
   };
 }
 
+export async function findOutgoingProductId(supabase: Client, metaMessageId: string) {
+  const { data, error } = await supabase
+    .from("ig_messages")
+    .select("product_id")
+    .eq("meta_message_id", metaMessageId)
+    .eq("direction", "out")
+    .maybeSingle();
+  if (error) throw error;
+  const id = Number(data?.product_id);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 export async function releaseClaim(supabase: Client, metaMessageId: string) {
   await supabase.from("ig_messages").delete().eq("meta_message_id", metaMessageId);
 }
@@ -273,6 +285,7 @@ export async function saveBotTurn(
       notifyStatus: "sent" | "failed" | "skipped";
       notifyError: string | null;
     } | null;
+    metaMessageId?: string | null;
   }
 ) {
   const now = new Date().toISOString();
@@ -297,8 +310,11 @@ export async function saveBotTurn(
   const { error } = await supabase.from("ig_conversations").update(updates).eq("id", input.conversationId);
   if (error) throw error;
 
+  const productId = input.draft.productId;
   const { error: messageError } = await supabase.from("ig_messages").insert({
     conversation_id: input.conversationId,
+    meta_message_id: input.metaMessageId ?? null,
+    product_id: Number.isSafeInteger(productId) && (productId ?? 0) > 0 ? productId : null,
     direction: "out",
     sender: "bot",
     body: input.reply,

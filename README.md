@@ -69,6 +69,7 @@ Run these in the Supabase SQL editor, in order, after the checkout and color/siz
 1. `supabase/migrations/20261205140000_instagram_bot.sql`
 2. `supabase/migrations/20261205160000_instagram_handoff.sql`
 3. `supabase/migrations/20261205170000_instagram_comments.sql`
+4. `supabase/migrations/20261208120000_instagram_message_product.sql`
 
 The second file only adds handoff columns. The third only adds a table of comment ids so a repeated delivery does not reply twice.
 

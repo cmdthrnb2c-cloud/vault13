@@ -7,6 +7,7 @@ import {
   linePrice,
   matchSize,
   matchVariant,
+  normalizeText,
   productImages,
   productMatchesFact,
   textTokens,
@@ -672,7 +673,7 @@ const NOT_A_PRODUCT_NAME = new Set([
   "хэр", "чанар", "чанартай", "чанарын", "ямар", "вэ", "юу", "нь", "энэ", "тэр",
   "байна", "байгаа", "зураг", "өнгө", "үнэ", "авъя", "авья", "хүргэлт", "баталгаа",
   "гарант", "жинхэнэ", "төлбөр", "яаж", "хэн", "уу", "бэ", "материал", "материалатай",
-  "автомат", "кварц", "механизм", "усны",
+  "автомат", "кварц", "механизм", "усны", "гэсэн", "шүү", "дээ", "яг",
 ]);
 
 function isNamedProductQuery(query: string | null, catalog: BotProduct[]) {
@@ -688,15 +689,44 @@ function asksFaq(text: string) {
   return matchTopic(normalizeCustomerText(text));
 }
 
+function isCorrection(text: string) {
+  const normalized = normalizeText(normalizeCustomerText(text));
+  return /гэсэн|шүү дээ|бэлэн гэсэн|яг аль/.test(normalized);
+}
+
+function correctionReply(product: BotProduct | null) {
+  if (!product) return "Уучлаарай, аль цагийг хэлснийг сайн ойлгосонгүй. Нэрийг нь хэлээрэй.";
+  const price = linePrice(product);
+  const priceText = price ? `, ${formatMnt(price)}` : "";
+  if (isPurchasable(product)) return `Уучлаарай, «${product.name}» бэлэн байгаа${priceText}.`;
+  return `Уучлаарай, «${product.name}» одоо дууссан${priceText}.`;
+}
+
+function dedupeLines(reply: string) {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const line of reply.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    lines.push(trimmed);
+  }
+  return lines.join("\n");
+}
+
 function buildTurn(input: {
   text: string;
   draft: Draft;
   catalog: BotProduct[];
   recentOrderId?: number | null;
   slots?: Slots;
+  contextProductId?: number | null;
 }): TurnPlan {
   const slots = input.slots ?? parseCustomerMessage(input.text, input.draft);
-  const draft = { ...input.draft };
+  const draft = {
+    ...input.draft,
+    ...(input.contextProductId ? { productId: input.contextProductId } : {}),
+  };
 
   if (
     input.catalog.length === 0 &&
@@ -729,10 +759,17 @@ function buildTurn(input: {
     };
   }
 
-  const topic = !draft.awaiting ? asksFaq(input.text) : null;
   const current = draft.productId
     ? input.catalog.find((product) => product.id === draft.productId) ?? null
     : null;
+  if (!draft.awaiting && isCorrection(input.text)) {
+    return {
+      ...shell("availability", draft),
+      reply: correctionReply(current),
+    };
+  }
+
+  const topic = !draft.awaiting ? asksFaq(input.text) : null;
   if (topic === "delivery") {
     return {
       ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
@@ -844,16 +881,17 @@ export function planTurn(input: {
   slots?: Slots;
   lastReply?: string | null;
   alreadyHandedOff?: boolean;
+  contextProductId?: number | null;
 }): TurnPlan {
   const plan = buildTurn(input);
-  let reply = plan.reply.trim();
+  let reply = dedupeLines(plan.reply.trim());
   if (
     input.alreadyHandedOff &&
     reply &&
     plan.intent !== "handoff" &&
-    !reply.includes(OWNER_NOTE)
+    !reply.toLowerCase().includes(OWNER_NOTE.toLowerCase())
   ) {
-    reply = `${reply}\n${OWNER_NOTE}`;
+    reply = dedupeLines(`${reply}\n${OWNER_NOTE}`);
   }
   if (reply && input.lastReply && reply === input.lastReply.trim()) {
     return { ...plan, reply: "", images: [], order: null, handoff: null, skipSend: true };

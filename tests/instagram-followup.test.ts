@@ -135,6 +135,41 @@ describe("questions without an approved answer", () => {
   });
 });
 
+describe("replying to the Omega message", () => {
+  it("restates that Omega is in stock instead of calling it missing", () => {
+    expect(normalizeCustomerText("belen baina gesen shvvdee")).toBe("бэлэн байна гэсэн шүү дээ");
+    expect(normalizeCustomerText("belen baina gesen shuu dee")).toBe("бэлэн байна гэсэн шүү дээ");
+
+    const first = planTurn({ text: "omega", draft: {}, catalog: [omega] });
+    const quality = planTurn({ text: "her chanartai we", draft: first.draft, catalog: [omega] });
+    const complaint = planTurn({
+      text: "belen baina gesen shvvdee",
+      draft: quality.draft,
+      catalog: [omega],
+      contextProductId: omega.id,
+      alreadyHandedOff: true,
+    });
+    expect(complaint.reply).toBe(`Уучлаарай, «OMEGA SEAMASTER» бэлэн байгаа, ${formatMnt(350000)}.\nЭзэн тантай холбогдоно.`);
+    expect(complaint.reply).not.toContain("захиалгаар ирнэ");
+    const lines = complaint.reply.split("\n").map((line) => line.trim()).filter(Boolean);
+    expect(new Set(lines).size).toBe(lines.length);
+
+    for (const text of ["та бэлэн гэсэн", "yag ali ni ve", "belen baina gesen shuu dee"]) {
+      const again = planTurn({
+        text,
+        draft: {},
+        catalog: [omega],
+        contextProductId: omega.id,
+      });
+      expect(again.reply).toContain("Уучлаарай");
+      expect(again.reply).toContain("OMEGA SEAMASTER");
+      expect(again.reply).toContain("бэлэн байгаа");
+      expect(again.reply).toContain(formatMnt(350000));
+      expect(again.reply).not.toContain("захиалгаар ирнэ");
+    }
+  });
+});
+
 describe("payment", () => {
   it("offers QPay and the bank account, and puts the account on a chat order", () => {
     expect(normalizeCustomerText("yaj tuluh ve")).toBe("яаж төлөх вэ");

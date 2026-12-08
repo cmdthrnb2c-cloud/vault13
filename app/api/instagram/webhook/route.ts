@@ -18,6 +18,7 @@ import { verifyMetaSignature, verifyToken } from "@/lib/instagram/signature";
 import {
   claimComment,
   claimCustomerMessage,
+  findOutgoingProductId,
   finishComment,
   handoffCommentAuthor,
   loadBotPaused,
@@ -103,6 +104,9 @@ async function processIncoming(
 
     if (text) {
       const catalog = await loadCatalog(supabase);
+      const repliedProductId = message.replyToMid
+        ? await findOutgoingProductId(supabase, message.replyToMid)
+        : null;
       const ai = createShopAi();
       const result = await runCustomerTurn({
         text,
@@ -112,6 +116,7 @@ async function processIncoming(
         lastReply: claim.lastBotReply,
         alreadyHandedOff: claim.handedOff,
         recentTurns: claim.recentTurns,
+        contextProductId: repliedProductId,
         placeOrder: (order) => placeInstagramOrder(supabase, {
           conversationId: claim.conversationId,
           order,
@@ -179,6 +184,7 @@ async function processIncoming(
       orderId,
       sendStatus: sent.ok ? "sent" : "failed",
       handoff,
+      metaMessageId: sent.ok ? sent.messageId : null,
     });
   } catch (error) {
     await releaseClaim(supabase, message.mid);
