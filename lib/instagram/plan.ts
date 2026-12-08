@@ -741,11 +741,15 @@ function dedupeLines(reply: string) {
   const lines: string[] = [];
   for (const line of reply.split("\n")) {
     const trimmed = line.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
+    if (!trimmed) {
+      if (lines.length > 0 && lines[lines.length - 1] !== "") lines.push("");
+      continue;
+    }
+    if (seen.has(trimmed)) continue;
     seen.add(trimmed);
     lines.push(trimmed);
   }
-  return lines.join("\n");
+  return lines.join("\n").trim();
 }
 
 function buildTurn(input: {

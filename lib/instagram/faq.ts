@@ -22,10 +22,14 @@ export const OWNER_WILL_ANSWER = "Энийг эзэн тодорхой хэлж 
 
 export const GENTLE_ASK = "Аль загварыг сонирхож байна?";
 
+export const QUALITY_GENERAL = "Манай цагнууд 904L зэвэрдэггүй ган их биетэй, Sapphire шилтэй. Шил нь өдөр тутмын хэрэглээ, зурааст маш тэсвэртэй, материалын хувьд ч чанартай.\n\nМөн Automatic болон Quartz механизмтай загварууд бий. Өдөр тутамдаа зүүхэд үзэмжтэй, чанартай сонголт болно.\n\nТа механик цаг сонирхож байна уу, эсвэл энгийн зайтай цаг сонирхож байна уу?";
+
+const WATCH_QUALITY = "904L зэвэрдэггүй ган их биетэй, Sapphire шилтэй. Шил нь өдөр тутмын хэрэглээ, зурааст маш тэсвэртэй, материалын хувьд ч чанартай.";
+
 // Owner-approved product facts. Do not add stronger claims than these sentences.
 export const PRODUCT_FACTS = {
-  steel: "Металл цаг 904L ган. Хөлс, чийгэнд тэсвэртэй, өнгөлгөө сайтай. Зөв арчилгаа хэрэгтэй.",
-  sapphire: "Бүх цагны шил Sapphire Crystal. Mohs 9, өдөр тутмын зураасанд тэсвэртэй, эрдэс шилнээс хатуу. Хүчтэй цохилтод хагарч болно.",
+  steel: "Манай цагнууд 904L зэвэрдэггүй ган их биетэй.",
+  sapphire: "Sapphire шил нь өдөр тутмын хэрэглээ, зурааст маш тэсвэртэй, материалын хувьд ч чанартай.",
   automatic: "Автомат механизм бугуйн хөдөлгөөнөөр цэнэглэгддэг, батарейгүй. Зүүхгүй удаан байвал зогсож болно. Үе үе механик үзлэг хэрэгтэй.",
   quartz: "Кварц механизм батарейгаар ажилладаг, ихэвчлэн нарийвчлалтай. Батарейг солино.",
   water: "Усны хамгаалалт загвар бүрт өөр. Зөвхөн тухайн цагийн каталогийн тоог хэлнэ.",
@@ -37,7 +41,7 @@ export const GROUNDED_FACTS = [
   PRODUCT_FACTS.automatic,
   PRODUCT_FACTS.quartz,
   PRODUCT_FACTS.water,
-  "Never say fully waterproof, never rusts, the glass never breaks, color never fades, lifetime or never breaks, official original, or authentic.",
+  "904L зэвэрдэггүй ган is only the steel's name. Never say it never rusts, the glass never breaks, color never fades, it lasts forever, or that a watch is an official original or authentic.",
   "The only warranty is 1 year on the movement and 1 year on the battery. A return or exchange is only within 7 days, and only if the seal and the strap's protective cover are still intact. No return after they are removed. Do not state any other warranty length, repair term, or number.",
   "Regular delivery by the company requires prepayment to the bank account. Express delivery is paid after delivery, with no prepayment. There is no physical shop. Customers may look in front of School 5's road and must call 97078707 before coming. Authenticity has no approved answer.",
 ].join(" ");
@@ -92,7 +96,6 @@ const FORBIDDEN = [
   /ус\s*нэвтрэхгүй/i,
   /waterproof/i,
   /хэзээ\s*ч\s*зэвэр/i,
-  /зэвэрдэггүй/i,
   /хэзээ\s*ч\s*хагар/i,
   /хагардаггүй/i,
   /бүдгэрдэггүй/i,
@@ -108,17 +111,14 @@ const FORBIDDEN = [
 ];
 
 export function hasForbiddenClaim(text: string) {
-  return FORBIDDEN.some((pattern) => pattern.test(text));
+  if (FORBIDDEN.some((pattern) => pattern.test(text))) return true;
+  return /зэвэрдэггүй(?!\s*ган)/i.test(text);
 }
 
 export function matchTopic(text: string): FaqTopic | null {
   const normalized = normalizeText(text);
   if (!normalized) return null;
   return TOPICS.find((topic) => topic.words.some((word) => normalized.includes(normalizeText(word))))?.id ?? null;
-}
-
-function isMetalWatch(product: BotProduct | null) {
-  return !product || product.category.toUpperCase() === "WATCHES";
 }
 
 export function movementOf(product: BotProduct | null) {
@@ -129,11 +129,13 @@ export function movementOf(product: BotProduct | null) {
 }
 
 export function qualityReply(product: BotProduct | null) {
-  const name = product ? `«${product.name}» ` : "";
-  const steel = isMetalWatch(product) ? "904L ган: хөлс, чийгэнд тэсвэртэй, өнгөлгөө сайтай, арчилгаа хэрэгтэй. " : "";
-  const glass = "Сапфир шил өдрийн зураасанд тэсвэртэй, эрдэс шилнээс хатуу. Хүчтэй цохилтод хагарч болно.";
-  const ask = product ? "" : `\n${GENTLE_ASK}`;
-  return `${name}${steel}${glass}${ask}`.trim();
+  if (!product) return QUALITY_GENERAL;
+  if (product.category.toUpperCase() !== "WATCHES") {
+    return `«${product.name}» захиалах уу, хүргэлтээр авах уу?`;
+  }
+  const kind = movementOf(product);
+  const movement = kind === "automatic" ? " Автомат механизмтай." : kind === "quartz" ? " Кварц механизмтай." : "";
+  return `«${product.name}» ${WATCH_QUALITY}${movement} Захиалах уу, хүргэлтээр авах уу?`;
 }
 
 export function movementReply(product: BotProduct | null) {

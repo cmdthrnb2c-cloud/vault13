@@ -1,5 +1,5 @@
 import { searchCatalog, type BotProduct } from "@/lib/instagram/catalog";
-import { GROUNDED_FACTS } from "@/lib/instagram/faq";
+import { GROUNDED_FACTS, QUALITY_GENERAL } from "@/lib/instagram/faq";
 import { parseModelSlots, type ModelSlots } from "@/lib/instagram/intent";
 import type { ConversationTurn, Draft } from "@/lib/instagram/types";
 
@@ -51,14 +51,19 @@ const EXTRACT_SYSTEM = [
   `Approved facts: ${GROUNDED_FACTS}`,
 ].join(" ");
 
-const POLISH_SYSTEM = [
-  "Rewrite this VAULT13 shop reply in friendly, casual, professional Mongolian Cyrillic.",
+export const AI_TIMEOUT_MS = 15000;
+
+export const POLISH_SYSTEM = [
+  "Rewrite this VAULT13 shop reply in a warm, natural voice, like a person selling watches in chat.",
+  "Do not sound like a catalog or a warning label.",
   "Keep every number, price, currency mark, product name, and URL exactly as written.",
-  "Do not add a price, stock count, or delivery fee that is not already in the reply.",
+  "Do not add a number, price, stock count, delivery fee, warranty length, or claim that is not already in the reply.",
   `Approved facts you may keep, and must not strengthen: ${GROUNDED_FACTS}`,
-  "Keep it shorter than the original when you can.",
+  "Style example for a general quality answer:",
+  QUALITY_GENERAL,
+  "Keep it shorter than the original when you can, and under 400 characters.",
   "Return JSON only: {\"reply\":\"...\"}.",
-].join(" ");
+].join("\n");
 
 export function extractionInput(text: string, draft: Draft, turns: ConversationTurn[]) {
   return {
@@ -81,22 +86,30 @@ async function complete(messages: ChatMessage[], tools?: unknown[]) {
   const config = aiConfig();
   if (!config) return null;
 
-  const response = await fetch(`${config.baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${config.apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: config.model,
-      temperature: 0,
-      messages,
-      ...(tools ? { tools } : {}),
-    }),
-    signal: AbortSignal.timeout(8000),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${config.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: config.model,
+        temperature: 0,
+        messages,
+        ...(tools ? { tools } : {}),
+      }),
+      signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const status = error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network";
+    console.warn(`[instagram] AI request failed: ${status}`);
+    throw error;
+  }
 
   if (!response.ok) {
+    console.warn(`[instagram] AI request failed: ${response.status}`);
     throw new Error(`AI request failed (${response.status}).`);
   }
 
