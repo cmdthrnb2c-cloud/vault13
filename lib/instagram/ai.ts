@@ -1,4 +1,5 @@
 import { searchCatalog, type BotProduct } from "@/lib/instagram/catalog";
+import { GROUNDED_FACTS } from "@/lib/instagram/faq";
 import { parseModelSlots, type ModelSlots } from "@/lib/instagram/intent";
 import type { ConversationTurn, Draft } from "@/lib/instagram/types";
 
@@ -46,13 +47,15 @@ const EXTRACT_SYSTEM = [
   "A question about which watches are in stock has category WATCHES and an empty productQuery. It is not an unknown product.",
   "A request to reach a person is intent handoff.",
   "recentTurns are the previous messages in this chat. A follow-up that does not name a product is about the last product, so leave productQuery empty.",
-  "Quality, authenticity, warranty, and payment questions are not product names.",
+  "Quality, material, movement, water resistance, authenticity, warranty, and payment questions are not product names.",
+  `Approved facts: ${GROUNDED_FACTS}`,
 ].join(" ");
 
 const POLISH_SYSTEM = [
   "Rewrite this VAULT13 shop reply in friendly, casual, professional Mongolian Cyrillic.",
   "Keep every number, price, currency mark, product name, and URL exactly as written.",
-  "Do not add quality, authenticity, warranty, stock, or delivery facts.",
+  "Do not add a price, stock count, or delivery fee that is not already in the reply.",
+  `Approved facts you may keep, and must not strengthen: ${GROUNDED_FACTS}`,
   "Keep it shorter than the original when you can.",
   "Return JSON only: {\"reply\":\"...\"}.",
 ].join(" ");

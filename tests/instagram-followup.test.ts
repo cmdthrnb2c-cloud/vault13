@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { extractionInput } from "@/lib/instagram/ai";
 import type { BotProduct } from "@/lib/instagram/catalog";
-import { FAQ } from "@/lib/instagram/faq";
+import { FAQ, paymentReply } from "@/lib/instagram/faq";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { formatMnt } from "@/lib/instagram/money";
-import { groundedReply, planTurn } from "@/lib/instagram/plan";
+import { groundedReply, orderSavedReply, planTurn } from "@/lib/instagram/plan";
 import { runCustomerTurn } from "@/lib/instagram/turn";
 
 const omega: BotProduct = {
@@ -34,10 +34,14 @@ describe("the live Omega follow-up", () => {
     expect(first.handoff).toBeNull();
 
     const quality = planTurn({ text: "her chanartai we", draft: first.draft, catalog: [omega] });
-    expect(quality.reply).toBe("Энийг эзэн тодорхой хэлж өгнө, удахгүй холбогдоно.");
+    expect(quality.reply).toContain("904L");
+    expect(quality.reply).toContain("Сапфир");
+    expect(quality.reply).toContain("OMEGA SEAMASTER");
     expect(quality.reply).not.toContain("захиалгаар ирнэ");
     expect(quality.reply).not.toContain("350");
-    expect(quality.handoff?.reason).toBe("unanswered");
+    expect(quality.reply).not.toMatch(/зэвэрдэггүй|хагардаггүй|оригинал|баталгаа/);
+    expect(quality.handoff).toBeNull();
+    expect(quality.reply.length).toBeLessThan(400);
     expect(quality.draft.productId).toBe(omega.id);
 
     const repeat = planTurn({
@@ -78,18 +82,49 @@ describe("the live Omega follow-up", () => {
 });
 
 describe("questions without an approved answer", () => {
-  it("hands quality, warranty, and payment to the owner and keeps the delivery answer", () => {
-    expect(FAQ.find((entry) => entry.id === "quality")?.answer).toBeNull();
+  it("answers material and movement from the approved facts, and hands warranty to the owner", () => {
     expect(FAQ.find((entry) => entry.id === "warranty")?.answer).toBeNull();
-    expect(FAQ.find((entry) => entry.id === "payment")?.answer).toBeNull();
+    expect(FAQ.find((entry) => entry.id === "payment")?.answer).toBeTruthy();
     expect(FAQ.find((entry) => entry.id === "delivery")?.answer).toContain("үнэгүй");
 
-    for (const text of ["чанар ямар вэ", "баталгаа байна уу", "төлбөр яаж вэ"]) {
-      const asked = planTurn({ text, draft: {}, catalog: [omega] });
-      expect(asked.reply).toBe("Энийг эзэн тодорхой хэлж өгнө, удахгүй холбогдоно.");
-      expect(asked.reply).not.toContain("захиалгаар ирнэ");
-      expect(asked.handoff?.reason).toBe("unanswered");
-    }
+    const material = planTurn({ text: "ymar materialtai", draft: {}, catalog: [omega] });
+    expect(material.reply).toContain("904L");
+    expect(material.reply).toContain("Сапфир");
+    expect(material.reply).toContain("Аль загварыг сонирхож байна?");
+    expect(material.handoff).toBeNull();
+
+    const compared = planTurn({ text: "автомат кварц ялгаа", draft: {}, catalog: [omega] });
+    expect(compared.reply).toContain("Автомат");
+    expect(compared.reply).toContain("Кварц");
+    expect(compared.reply).toContain("батарей");
+    expect(compared.reply).not.toContain("OMEGA SEAMASTER");
+    expect(compared.handoff).toBeNull();
+
+    const automatic = {
+      ...omega,
+      description: "Автомат механизм. 300м усны хамгаалалттай.",
+    };
+    const named = planTurn({ text: "механизм нь ямар вэ", draft: { productId: automatic.id }, catalog: [automatic] });
+    expect(named.reply).toContain("OMEGA SEAMASTER");
+    expect(named.reply).toContain("автомат");
+    expect(named.reply).not.toContain("кварц цаг");
+
+    const water = planTurn({ text: "усны хамгаалалт", draft: { productId: omega.id }, catalog: [omega] });
+    expect(water.reply).toContain("300м");
+    expect(water.reply).not.toMatch(/бүрэн ус|waterproof/i);
+    expect(water.handoff).toBeNull();
+
+    const unknownWater = planTurn({
+      text: "water resistance",
+      draft: { productId: 11 },
+      catalog: [{ ...omega, id: 11, description: "Дайвер цаг." }],
+    });
+    expect(unknownWater.reply).toContain("Эзэн шалгаад хэлнэ");
+    expect(unknownWater.handoff?.reason).toBe("unanswered");
+
+    const warranty = planTurn({ text: "баталгаа байна уу", draft: { productId: omega.id }, catalog: [omega] });
+    expect(warranty.reply).toBe("Энийг эзэн тодорхой хэлж өгнө, удахгүй холбогдоно.");
+    expect(warranty.handoff?.reason).toBe("unanswered");
   });
 
   it("still hands off a brand the shop does not carry", () => {
@@ -99,10 +134,45 @@ describe("questions without an approved answer", () => {
   });
 });
 
+describe("payment", () => {
+  it("offers QPay and the bank account, and puts the account on a chat order", () => {
+    expect(normalizeCustomerText("yaj tuluh ve")).toBe("яаж төлөх вэ");
+    for (const text of ["yaj tuluh ve", "данс", "qpay", "төлбөр"]) {
+      const asked = planTurn({ text, draft: {}, catalog: [omega] });
+      expect(asked.reply).toContain("QPay");
+      expect(asked.reply).toContain("https://vault13-six.vercel.app/watches");
+      expect(asked.reply).toContain("340005005048408917");
+      expect(asked.reply).toContain("Мөнх-Очир Санж");
+      expect(asked.reply).not.toMatch(/урьдчилгаа|банк/i);
+      expect(asked.handoff).toBeNull();
+      expect(asked.reply.length).toBeLessThan(400);
+    }
+
+    const saved = orderSavedReply({ id: 12, total: 350000 }, false);
+    expect(saved).toContain("340005005048408917");
+    expect(saved).toContain("Мөнх-Очир Санж");
+    expect(saved).not.toContain("тохирно");
+
+    const previousBank = process.env.PAYMENT_BANK_NAME;
+    const previousNumber = process.env.PAYMENT_ACCOUNT_NUMBER;
+    process.env.PAYMENT_BANK_NAME = "Хаан банк";
+    process.env.PAYMENT_ACCOUNT_NUMBER = "999";
+    expect(paymentReply()).toContain("Хаан банк");
+    expect(paymentReply()).toContain("999");
+    if (previousBank === undefined) delete process.env.PAYMENT_BANK_NAME;
+    else process.env.PAYMENT_BANK_NAME = previousBank;
+    if (previousNumber === undefined) delete process.env.PAYMENT_ACCOUNT_NUMBER;
+    else process.env.PAYMENT_ACCOUNT_NUMBER = previousNumber;
+    expect(paymentReply()).not.toContain("Хаан банк");
+    expect(paymentReply()).toContain("340005005048408917");
+  });
+});
+
 describe("optional model polish stays grounded", () => {
   it("drops a rephrase that invents a price and keeps a rephrase that does not", async () => {
     const source = planTurn({ text: "omega", draft: {}, catalog: [omega] }).reply;
     expect(groundedReply(source, "Энэ цаг 999999 төгрөг, маш сайн чанартай.")).toBe(source);
+    expect(groundedReply(source, `${source} Хэзээ ч зэвэрдэггүй, шил хагардаггүй, оригинал баталгаатай.`)).toBe(source);
     expect(groundedReply(source, `${source} За.`)).toContain("За.");
 
     const invented = await runCustomerTurn({

@@ -21,7 +21,17 @@ import {
   unknownProductReply,
   type Handoff,
 } from "@/lib/instagram/handoff";
-import { matchFaq, OWNER_WILL_ANSWER } from "@/lib/instagram/faq";
+import {
+  chatPaymentLine,
+  DELIVERY_ANSWER,
+  hasForbiddenClaim,
+  matchTopic,
+  movementReply,
+  OWNER_WILL_ANSWER,
+  paymentReply,
+  qualityReply,
+  waterReply,
+} from "@/lib/instagram/faq";
 import { parseCustomerMessage, type IntentName, type Slots } from "@/lib/instagram/intent";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { STORE_FACTS } from "@/lib/instagram/store-facts";
@@ -71,12 +81,12 @@ export function orderSavedReply(order: { id: number; total: number }, duplicate:
   if (duplicate) {
     return `Энэ захиалга аль хэдийн бүртгэгдсэн. Дугаар #${order.id}, нийт ${total}. Дахиж үлдэгдэл хасаагүй.`;
   }
-  return `Захиалга бүртгэгдлээ. Дугаар #${order.id}, нийт ${total}. Үлдэгдлийг нэг удаа хаслаа. Төлбөрийг эзэн тантай тохирно.`;
+  return `Захиалга бүртгэгдлээ. Дугаар #${order.id}, нийт ${total}. Үлдэгдлийг нэг удаа хаслаа. ${chatPaymentLine()}`;
 }
 
 export function groundedReply(source: string, polished: string | null) {
   const next = polished?.trim() ?? "";
-  if (!next || next.length > REPLY_MAX || !replyKeepsFacts(source, next)) return source;
+  if (!next || next.length > REPLY_MAX || hasForbiddenClaim(next) || !replyKeepsFacts(source, next)) return source;
   return next;
 }
 
@@ -661,7 +671,8 @@ function isWatchBrowse(slots: Slots) {
 const NOT_A_PRODUCT_NAME = new Set([
   "хэр", "чанар", "чанартай", "чанарын", "ямар", "вэ", "юу", "нь", "энэ", "тэр",
   "байна", "байгаа", "зураг", "өнгө", "үнэ", "авъя", "авья", "хүргэлт", "баталгаа",
-  "гарант", "жинхэнэ", "төлбөр", "яаж", "хэн", "уу", "бэ",
+  "гарант", "жинхэнэ", "төлбөр", "яаж", "хэн", "уу", "бэ", "материал", "материалатай",
+  "автомат", "кварц", "механизм", "усны",
 ]);
 
 function isNamedProductQuery(query: string | null, catalog: BotProduct[]) {
@@ -674,7 +685,7 @@ function isNamedProductQuery(query: string | null, catalog: BotProduct[]) {
 }
 
 function asksFaq(text: string) {
-  return matchFaq(normalizeCustomerText(text));
+  return matchTopic(normalizeCustomerText(text));
 }
 
 function buildTurn(input: {
@@ -718,16 +729,46 @@ function buildTurn(input: {
     };
   }
 
-  const faq = !draft.awaiting ? asksFaq(input.text) : null;
-  if (faq?.answer) {
+  const topic = !draft.awaiting ? asksFaq(input.text) : null;
+  const current = draft.productId
+    ? input.catalog.find((product) => product.id === draft.productId) ?? null
+    : null;
+  if (topic === "delivery") {
     return {
       ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
-      reply: faq.answer,
+      reply: DELIVERY_ANSWER,
     };
   }
-  if (faq) {
+  if (topic === "quality") {
     return {
-      ...shell(slots.intent === "unknown" ? "handoff" : slots.intent, draft),
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: qualityReply(current),
+    };
+  }
+  if (topic === "movement") {
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: movementReply(current),
+    };
+  }
+  if (topic === "water") {
+    const water = waterReply(current);
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      needsFollowup: water.handoff,
+      reply: water.reply,
+      handoff: water.handoff ? { reason: "unanswered", summary: input.text.slice(0, 300) } : null,
+    };
+  }
+  if (topic === "payment") {
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: paymentReply(),
+    };
+  }
+  if (topic === "warranty" || topic === "authenticity") {
+    return {
+      ...shell("handoff", draft),
       needsFollowup: true,
       reply: OWNER_WILL_ANSWER,
       handoff: { reason: "unanswered", summary: input.text.slice(0, 300) },

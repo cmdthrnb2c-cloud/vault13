@@ -52,11 +52,17 @@ AI_MODEL=gpt-4o-mini
 AI_API_KEY=sk-replace-me
 ```
 
-Another host that speaks the OpenAI chat-completions API uses its own base URL and model name, with the same `AI_API_KEY` variable. Leave `AI_API_KEY` empty and the rule-based replies stay in place. Delivery, and any later approved answers, are edited in `lib/instagram/faq.ts`. Quality, authenticity, warranty, and payment have no approved answer yet, so those questions are handed to the owner.
+Another host that speaks the OpenAI chat-completions API uses its own base URL and model name, with the same `AI_API_KEY` variable. Leave `AI_API_KEY` empty and the rule-based replies stay in place. Delivery, materials, and payment are edited in `lib/instagram/faq.ts`. Warranty and authenticity are still handed to the owner.
+
 - `OWNER_INSTAGRAM_USER_ID` — the numeric Instagram-scoped id of the owner's personal account. The bot DMs this id when it hands a chat over.
 - `VAULT13_SITE_URL` — optional public site address, used as the link inside that DM. Example: `https://vault13-six.vercel.app`.
 - `INSTAGRAM_HUMAN_AGENT` — set to `true` only after Meta approves the Human Agent feature. It lets a handoff DM and a late manual reply go out for up to 7 days. Leave it unset until then.
 - `INSTAGRAM_PUBLIC_PRICE` — optional. `true` by default, so a public comment reply can include the price. Set `false` to keep the price only in the private DM.
+- `PAYMENT_ACCOUNT_NUMBER` — optional. Defaults to `340005005048408917`.
+- `PAYMENT_ACCOUNT_NAME` — optional. Defaults to `Мөнх-Очир Санж`.
+- `PAYMENT_BANK_NAME` — optional. Unset by default, and omitted from the reply until it is set.
+
+Website orders pay with QPay at `https://vault13-six.vercel.app/watches`. Chat orders pay by transfer to that account. The bot does not say whether prepayment is required.
 
 Run these in the Supabase SQL editor, in order, after the checkout and color/size scripts the site already uses:
 
