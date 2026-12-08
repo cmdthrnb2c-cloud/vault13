@@ -62,7 +62,7 @@ Another host that speaks the OpenAI chat-completions API uses its own base URL a
 - `PAYMENT_ACCOUNT_NAME` — optional. Defaults to `Мөнх-Очир Санж`.
 - `PAYMENT_BANK_NAME` — optional. Defaults to `Хаан банк`.
 
-Website orders pay with QPay at `https://vault13-six.vercel.app/watches`. A regular delivery by the delivery company is free in Ulaanbaatar the same day and requires prepayment to that account. Express delivery is 15,000₮ by the owner, from 30 minutes to 2 hours; the bot does not say whether express requires prepayment. Countryside orders go by intercity vehicle.
+Website orders pay with QPay at `https://vault13-six.vercel.app/watches`. A regular delivery by the delivery company is free in Ulaanbaatar the same day and requires prepayment to that account. Express delivery is 15,000₮ by the owner, from 30 minutes to 2 hours, and is paid after delivery with no prepayment. A chat order asks which one, then the confirmation repeats only that payment. Countryside orders go by intercity vehicle. There is no physical shop: customers may look in front of School 5’s road, and should call 97078707 before coming.
 
 Run these in the Supabase SQL editor, in order, after the checkout and color/size scripts the site already uses:
 

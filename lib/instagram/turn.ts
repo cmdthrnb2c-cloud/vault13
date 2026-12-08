@@ -73,7 +73,11 @@ export async function runCustomerTurn(input: {
         ...plan,
         clearDraft: true,
         draft: {},
-        reply: orderSavedReply({ id: placed.id, total: placed.total }, placed.duplicate),
+        reply: orderSavedReply(
+          { id: placed.id, total: placed.total },
+          placed.duplicate,
+          plan.draft.delivery === "express" ? "express" : "regular",
+        ),
       };
     }
   }

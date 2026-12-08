@@ -76,7 +76,7 @@ describe("the bot answers in Mongolian from the catalog", () => {
 
   it("collects an order and keeps one idempotency key for a repeated yes", async () => {
     let draft: Draft = {};
-    for (const text of ["I want to buy this", "black", "M", "1", "Болд", "99112233", "БЗД 5-р хороо"]) {
+    for (const text of ["I want to buy this", "black", "M", "1", "Болд", "99112233", "БЗД 5-р хороо", "энгийн"]) {
       const step = planTurn({ text, draft, catalog: [jacket] });
       expect(step.order).toBeNull();
       draft = step.draft;
@@ -92,6 +92,8 @@ describe("the bot answers in Mongolian from the catalog", () => {
     const retry = await runCustomerTurn({ text: "yes", draft, catalog: [jacket], placeOrder });
     expect(first.reply).toContain(formatMnt(180000));
     expect(first.reply).toContain("#41");
+    expect(first.reply).toContain("урьдчилгаа");
+    expect(first.reply).not.toContain("хүргэсний дараа");
     expect(retry.reply).toContain("Дахиж үлдэгдэл хасаагүй");
     expect(calls[0]).toBe(instagramIdempotencyKey(draft.id!));
     expect(calls[1]).toBe(calls[0]);
