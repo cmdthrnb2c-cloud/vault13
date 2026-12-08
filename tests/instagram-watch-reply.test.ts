@@ -1,0 +1,218 @@
+import { describe, expect, it } from "vitest";
+import type { BotProduct } from "@/lib/instagram/catalog";
+import { buildPublicCommentReply, privateCommentBody } from "@/lib/instagram/comments";
+import { formatMnt } from "@/lib/instagram/money";
+import { planTurn } from "@/lib/instagram/plan";
+
+const unrelated = /сахиус|бөгж|бугуйвч|born to die|leather jacket/i;
+
+function product(partial: Pick<BotProduct, "id" | "name" | "category" | "price"> & Partial<BotProduct>): BotProduct {
+  return {
+    image: "https://cdn.example.com/item.jpg",
+    images: ["https://cdn.example.com/item.jpg"],
+    description: "",
+    stock: 3,
+    availability: "IN_STOCK",
+    listingStatus: "available",
+    variants: [],
+    ...partial,
+  };
+}
+
+const decoys: BotProduct[] = [
+  product({
+    id: 90,
+    name: "EX сахиус",
+    category: "ACCESSORIES",
+    price: 45000,
+    description: "Мөнгөн сахиус",
+    image: "https://cdn.example.com/charm.jpg",
+    images: ["https://cdn.example.com/charm.jpg"],
+  }),
+  product({
+    id: 91,
+    name: "GA бөгж",
+    category: "ACCESSORIES",
+    price: 55000,
+    description: "Алтан бөгж",
+    image: "https://cdn.example.com/ring.jpg",
+    images: ["https://cdn.example.com/ring.jpg"],
+  }),
+  product({
+    id: 92,
+    name: "TO бугуйвч",
+    category: "ACCESSORIES",
+    price: 65000,
+    description: "Ган бугуйвч",
+    image: "https://cdn.example.com/bracelet.jpg",
+    images: ["https://cdn.example.com/bracelet.jpg"],
+  }),
+  product({
+    id: 93,
+    name: "AT сахиус",
+    category: "ACCESSORIES",
+    price: 35000,
+    description: "Жижиг сахиус",
+  }),
+  product({
+    id: 40,
+    name: "Born to Die Lana Del Rey",
+    category: "MUSIC_VINYL",
+    price: 136000,
+    description: "Улаан пянз",
+  }),
+  product({
+    id: 54,
+    name: "MEN'S GENUINE LEATHER JACKET",
+    category: "CLOTHING",
+    price: 499000,
+    description: "Арьсан хүрэм",
+  }),
+];
+
+const rolex = product({
+  id: 3,
+  name: "ROLEX SUBMARINER",
+  category: "WATCHES",
+  price: 250000,
+  stock: 4,
+  description: "Хар циферблат, автомат механизм.",
+  image: "https://cdn.example.com/submariner.jpg",
+  images: ["https://cdn.example.com/submariner.jpg"],
+});
+
+const omega = product({
+  id: 10,
+  name: "OMEGA SEAMASTER",
+  category: "WATCHES",
+  price: 350000,
+  stock: 5,
+  description: "300м усны хамгаалалттай дайвер цаг.",
+  image: "https://cdn.example.com/seamaster.jpg",
+  images: ["https://cdn.example.com/seamaster.jpg"],
+});
+
+function expectWatch(reply: string, name: string, price: number) {
+  expect(reply).toMatch(/[А-Яа-яӨөҮү]/);
+  expect(reply).toContain(name);
+  expect(reply).toContain(formatMnt(price));
+  expect(reply).toContain("бэлэн");
+  expect(reply).not.toMatch(unrelated);
+}
+
+describe("watch questions stay on the asked watch", () => {
+  it("answers Rolex, Omega, and TOMI from the confirmed list when the catalog only has other goods", () => {
+    const rolexReply = planTurn({ text: "Rolex байгаа юу?", draft: {}, catalog: decoys });
+    expectWatch(rolexReply.reply, "Rolex", 250000);
+    expect(rolexReply.handoff).toBeNull();
+
+    const omegaReply = planTurn({ text: "Omega хэд вэ?", draft: {}, catalog: decoys });
+    expectWatch(omegaReply.reply, "Omega Seamaster Diver 300", 350000);
+    expect(omegaReply.handoff).toBeNull();
+
+    const tomi = planTurn({ text: "TOMI хэд вэ?", draft: {}, catalog: decoys });
+    expectWatch(tomi.reply, "TOMI", 128000);
+    expect(tomi.reply).toContain("10м");
+    expect(tomi.handoff).toBeNull();
+
+    const cyrillic = planTurn({ text: "ролекс байгаа юу?", draft: {}, catalog: decoys });
+    expectWatch(cyrillic.reply, "Rolex", 250000);
+
+    const casio = planTurn({ text: "Casio price", draft: {}, catalog: decoys });
+    expectWatch(casio.reply, "Casio", 109000);
+    expect(casio.reply).toContain(formatMnt(149000));
+  });
+
+  it("uses the catalog row for that watch, including its description and photo", () => {
+    const catalog = [...decoys, rolex, omega];
+    const asked = planTurn({ text: "Rolex байгаа юу?", draft: {}, catalog });
+    expectWatch(asked.reply, "ROLEX SUBMARINER", 250000);
+    expect(asked.reply).toContain("4");
+    expect(asked.reply).toContain("Хар циферблат");
+    expect(asked.images).toEqual(["https://cdn.example.com/submariner.jpg"]);
+    expect(asked.handoff).toBeNull();
+
+    const price = planTurn({ text: "Omega хэд вэ?", draft: {}, catalog });
+    expectWatch(price.reply, "OMEGA SEAMASTER", 350000);
+    expect(price.reply).toContain("дайвер");
+    expect(price.images).toEqual(["https://cdn.example.com/seamaster.jpg"]);
+    expect(price.reply).not.toContain(formatMnt(45000));
+
+    const pictures = planTurn({ text: "Send me pictures of the Rolex", draft: {}, catalog });
+    expect(pictures.images).toEqual(["https://cdn.example.com/submariner.jpg"]);
+    expect(pictures.reply).not.toMatch(unrelated);
+
+    const cyrillic = planTurn({ text: "ролекс байгаа юу?", draft: {}, catalog });
+    expect(cyrillic.reply).toContain("ROLEX SUBMARINER");
+    expect(cyrillic.reply).toContain("Хар циферблат");
+    expect(cyrillic.reply).not.toMatch(unrelated);
+  });
+
+  it("lists only that brand when several models match", () => {
+    const pepsi = product({
+      id: 2,
+      name: "ROLEX GMT-MASTER II PEPSI",
+      category: "WATCHES",
+      price: 250000,
+      stock: 4,
+      description: "Улаан, цэнхэр хүрээ.",
+    });
+    const asked = planTurn({ text: "Rolex байгаа юу?", draft: {}, catalog: [...decoys, rolex, pepsi] });
+    expect(asked.reply).toContain("«Rolex» дээр ийм загварууд байна");
+    expect(asked.reply).toContain("ROLEX SUBMARINER");
+    expect(asked.reply).toContain("GMT-MASTER");
+    expect(asked.reply).toContain("Улаан, цэнхэр хүрээ");
+    expect(asked.reply).toContain(formatMnt(250000));
+    expect(asked.reply).not.toMatch(unrelated);
+    expect(asked.handoff).toBeNull();
+    expect(asked.images).toEqual([]);
+  });
+
+  it("says Tissot is out of stock and does not offer another product", () => {
+    const asked = planTurn({ text: "Tissot байгаа юу?", draft: {}, catalog: decoys });
+    expect(asked.reply).toContain("Tissot");
+    expect(asked.reply).toContain("бэлэн байхгүй, захиалгаар ирнэ");
+    expect(asked.reply).toContain(formatMnt(300000));
+    expect(asked.reply).not.toMatch(/хоног|өдөр/);
+    expect(asked.reply).not.toMatch(unrelated);
+    expect(asked.handoff?.reason).toBe("out_of_stock");
+
+    const soldOut = product({
+      id: 4,
+      name: "TISSOT PRX",
+      category: "WATCHES",
+      price: 300000,
+      stock: 0,
+      description: "PRX Powermatic",
+    });
+    const fromRow = planTurn({ text: "Tissot хэд вэ?", draft: {}, catalog: [...decoys, soldOut] });
+    expect(fromRow.reply).toContain("TISSOT PRX");
+    expect(fromRow.reply).toContain("бэлэн байхгүй, захиалгаар ирнэ");
+    expect(fromRow.reply).toContain(formatMnt(300000));
+    expect(fromRow.reply).not.toMatch(unrelated);
+    expect(fromRow.handoff?.reason).toBe("out_of_stock");
+  });
+
+  it("hands an unknown brand to the owner instead of suggesting accessories", () => {
+    const asked = planTurn({ text: "Do you have a Patek?", draft: {}, catalog: decoys });
+    expect(asked.reply).toContain("бэлэн байхгүй, захиалгаар ирнэ");
+    expect(asked.reply).not.toMatch(/\d/);
+    expect(asked.reply).not.toContain("₮");
+    expect(asked.reply).not.toMatch(unrelated);
+    expect(asked.handoff).toEqual({ reason: "unknown_product", summary: expect.any(String) });
+  });
+
+  it("keeps the same answer for a public comment and its private reply", () => {
+    const full = planTurn({ text: "Omega хэд вэ?", draft: {}, catalog: decoys });
+    const pub = buildPublicCommentReply(full.reply, true);
+    expect(pub).toContain(formatMnt(350000));
+    expect(pub).toContain("Дэлгэрэнгүйг DM-ээр илгээлээ");
+    expect(pub).not.toMatch(unrelated);
+    expect(privateCommentBody("555", full.reply).message.text).toBe(full.reply);
+
+    const hidden = buildPublicCommentReply(full.reply, false);
+    expect(hidden).not.toContain("₮");
+    expect(hidden).toContain("бэлэн");
+    expect(hidden).not.toMatch(unrelated);
+  });
+});

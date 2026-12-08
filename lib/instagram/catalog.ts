@@ -1,4 +1,5 @@
 import { normalizeAvailability, parsePrice } from "@/lib/commerce";
+import { matchStoreFact, type StoreFact } from "@/lib/instagram/store-facts";
 
 export type BotSize = { size: string; stock: number };
 export type BotVariant = {
@@ -41,7 +42,8 @@ const COLOR_GROUPS = [
 export function normalizeText(value: string) {
   return value
     .toLowerCase()
-    .replace(/[?？!！.,/\\#'"’“”()[\]:+]/g, " ")
+    .replace(/['’]/g, "")
+    .replace(/[?？!！.,/\\#"“”()[\]:+\-–—]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -172,9 +174,18 @@ export function availableColors(product: BotProduct): ColorChoice[] {
 }
 
 export function similarAvailable(catalog: BotProduct[], product: BotProduct, limit = 3) {
-  const others = catalog.filter((item) => item.id !== product.id && isPurchasable(item));
-  const sameCategory = others.filter((item) => item.category.toUpperCase() === product.category.toUpperCase());
-  return (sameCategory.length > 0 ? sameCategory : others).slice(0, limit);
+  return catalog
+    .filter((item) => item.id !== product.id
+      && isPurchasable(item)
+      && item.category.toUpperCase() === product.category.toUpperCase())
+    .slice(0, limit);
+}
+
+// A catalog word counts only when it is the asked word, or starts with an asked
+// word of at least 3 letters. "tomi" must not match "to", and "rolex" must not match "ex".
+function tokensAlign(queryToken: string, nameToken: string) {
+  if (queryToken === nameToken) return true;
+  return queryToken.length >= 3 && nameToken.startsWith(queryToken);
 }
 
 function scoreName(name: string, query: string) {
@@ -182,15 +193,29 @@ function scoreName(name: string, query: string) {
   const normalizedQuery = normalizeText(query);
   if (!normalizedQuery) return 0;
   if (normalizedName === normalizedQuery) return 100;
-  if (normalizedName.includes(normalizedQuery)) return 80;
 
   const queryTokens = textTokens(normalizedQuery);
   const nameTokens = textTokens(normalizedName);
-  if (queryTokens.length === 0) return 0;
-  const hits = queryTokens.filter((token) => nameTokens.some((nameToken) => nameToken.includes(token) || token.includes(nameToken)));
+  if (queryTokens.length === 0 || nameTokens.length === 0) return 0;
+  if (queryTokens.length === 1 && nameTokens.includes(queryTokens[0])) return 80;
+  if (queryTokens.length > 1 && normalizedName.includes(normalizedQuery)) return 80;
+
+  const significant = queryTokens.filter((token) => token.length >= 3);
+  const primary = significant.reduce((best, token) => (token.length > best.length ? token : best), "");
+  if (!primary || !nameTokens.some((nameToken) => tokensAlign(primary, nameToken))) return 0;
+
+  const hits = significant.filter((token) => nameTokens.some((nameToken) => tokensAlign(token, nameToken)));
   if (hits.length === 0) return 0;
-  if (hits.length === queryTokens.length) return 60 + hits.length;
+  if (hits.length === significant.length) return 60 + hits.length;
   return hits.length;
+}
+
+export function productMatchesFact(product: BotProduct, fact: Pick<StoreFact, "aliases">) {
+  const tokens = new Set(textTokens(product.name));
+  return fact.aliases.some((alias) => {
+    const aliasTokens = textTokens(alias);
+    return aliasTokens.length > 0 && aliasTokens.every((token) => token.length >= 3 && tokens.has(token));
+  });
 }
 
 function rankByName(pool: BotProduct[], query: string) {
@@ -203,7 +228,7 @@ function rankByName(pool: BotProduct[], query: string) {
   const top = scored[0].score;
   return scored
     .filter((entry) => entry.score === top || entry.score >= top - 1)
-    .slice(0, 5)
+    .slice(0, 8)
     .map((entry) => entry.product);
 }
 
@@ -222,6 +247,17 @@ export function findProducts(
 
   if (!slots.productQuery) {
     return (slots.color ? byColor : byCategory).slice(0, 8);
+  }
+
+  const fact = matchStoreFact(slots.productQuery);
+  if (fact) {
+    let branded = byCategory.filter((product) => productMatchesFact(product, fact));
+    if (slots.color) {
+      const colored = branded.filter((product) => productHasColor(product, slots.color!));
+      if (colored.length > 0) branded = colored;
+    }
+    const ranked = rankByName(branded, slots.productQuery);
+    return (ranked.length > 0 ? ranked : branded).slice(0, 8);
   }
 
   const preferred = slots.color && byColor.length > 0 ? byColor : byCategory;

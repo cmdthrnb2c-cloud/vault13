@@ -1,7 +1,7 @@
 import { formatMnt } from "@/lib/instagram/money";
 import { matchStoreFact, type StoreFact } from "@/lib/instagram/store-facts";
 
-export type HandoffReason = "out_of_stock" | "unknown_product" | "manual_order";
+export type HandoffReason = "out_of_stock" | "unknown_product" | "manual_order" | "human";
 
 export type Handoff = {
   reason: HandoffReason;
@@ -57,6 +57,7 @@ export function ownerHandoffText(input: {
     out_of_stock: "Дэлгүүрт байгаа бараа дууссан. Захиалгаар авах тухай асуусан.",
     unknown_product: "Каталогт байхгүй бараа асуусан. Үнэ, хугацаа хэлээгүй.",
     manual_order: "Бэлэн цаг асуусан ч захиалгыг системд шууд үүсгэх барааны мөр алга.",
+    human: "Хэрэглэгч хүнээр холбогдохыг хүссэн.",
   }[input.reason];
 
   return [
