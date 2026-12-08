@@ -1,4 +1,5 @@
 import { colorKey, hasToken, normalizeText, textTokens } from "@/lib/instagram/catalog";
+import { deliveryChoice } from "@/lib/instagram/faq";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import type { Draft } from "@/lib/instagram/types";
 
@@ -58,6 +59,7 @@ const STOPWORDS = new Set([
   "вэ", "байгаа", "юу", "размер", "размера", "өнгө", "авъя", "авья", "захиалга", "захиалах",
   "би", "энэ", "бараа", "байна", "бэ", "шийд", "ширхэг", "ш", "please",
   "бэлэн", "ямар", "аль", "одоо", "танайд", "танайх", "хүргэлт", "хүргэлттэй",
+  "шуурхай", "энгийн", "компани",
   "хэр", "чанар", "чанартай", "чанарын", "нь", "баталгаа", "гарант", "жинхэнэ", "төлбөр",
   "материал", "материалатай", "автомат", "кварц", "механизм", "усны",
 ]);
@@ -257,6 +259,10 @@ export function parseCustomerMessage(text: string, draft: Draft | null = null): 
   if (draft?.awaiting === "address" && slots.intent === "unknown" && raw.length >= 4) {
     slots.address = raw;
     slots.intent = "buy";
+  }
+  if (draft?.awaiting === "delivery" && deliveryChoice(raw)) {
+    slots.intent = "buy";
+    slots.productQuery = null;
   }
   if (draft?.awaiting === "quantity" && slots.quantity) slots.intent = "buy";
   if (draft?.awaiting === "size" && slots.size) slots.intent = "buy";

@@ -6,6 +6,7 @@ export type DraftStep =
   | "name"
   | "phone"
   | "address"
+  | "delivery"
   | "confirm";
 
 export type ConversationTurn = {
@@ -22,6 +23,7 @@ export type Draft = {
   customerName?: string;
   phone?: string;
   address?: string;
+  delivery?: "regular" | "express";
   awaiting?: DraftStep;
 };
 

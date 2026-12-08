@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { extractionInput } from "@/lib/instagram/ai";
 import type { BotProduct } from "@/lib/instagram/catalog";
-import { FAQ, paymentReply } from "@/lib/instagram/faq";
+import { FAQ, LOCATION_ANSWER, paymentReply } from "@/lib/instagram/faq";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { formatMnt } from "@/lib/instagram/money";
 import { groundedReply, orderSavedReply, planTurn } from "@/lib/instagram/plan";
 import { runCustomerTurn } from "@/lib/instagram/turn";
+import type { Draft } from "@/lib/instagram/types";
 
 const omega: BotProduct = {
   id: 10,
@@ -76,6 +77,7 @@ describe("the live Omega follow-up", () => {
     expect(delivery.reply).toContain("Улаанбаатар дотор үнэгүй");
     expect(delivery.reply).toContain("урьдчилгаатай");
     expect(delivery.reply).toContain("15,000₮");
+    expect(delivery.reply).toContain("хүргэсний дараа төлнө");
     expect(delivery.reply).toContain("30 минутаас 2 цаг");
     expect(delivery.reply).toContain("Орон нутгийн унаанд");
     expect(delivery.handoff).toBeNull();
@@ -181,6 +183,7 @@ describe("payment", () => {
       expect(asked.reply).toContain("Мөнх-Очир Санж");
       expect(asked.reply).toContain("Хаан банк");
       expect(asked.reply).toContain("Энгийн хүргэлтэд урьдчилгаа");
+      expect(asked.reply).toContain("Шуурхай хүргэлтийг хүргэсний дараа төлнө");
       expect(asked.handoff).toBeNull();
       expect(asked.reply.length).toBeLessThan(400);
     }
@@ -192,6 +195,11 @@ describe("payment", () => {
     expect(saved).toContain("Энгийн хүргэлтэд урьдчилгаа");
     expect(saved).not.toContain("тохирно");
     expect(saved).not.toContain("Шуурхай");
+
+    const express = orderSavedReply({ id: 13, total: 350000 }, false, "express");
+    expect(express).toContain("Шуурхай хүргэлтийг хүргэсний дараа төлнө");
+    expect(express).not.toContain("340005005048408917");
+    expect(express).not.toContain("урьдчилгаа");
 
     const previousBank = process.env.PAYMENT_BANK_NAME;
     const previousNumber = process.env.PAYMENT_ACCOUNT_NUMBER;
@@ -206,6 +214,47 @@ describe("payment", () => {
     expect(paymentReply()).toContain("Хаан банк");
     expect(paymentReply()).not.toContain("Голомт");
     expect(paymentReply()).toContain("340005005048408917");
+  });
+
+  it("tells an express chat order to pay after delivery and does not ask for prepayment", async () => {
+    let draft: Draft = {};
+    for (const text of ["omega avya", "1", "Болд", "99112233", "БЗД 5-р хороо", "shuurhai"]) {
+      const step = planTurn({ text, draft, catalog: [omega] });
+      expect(step.order).toBeNull();
+      draft = step.draft;
+    }
+    expect(draft.delivery).toBe("express");
+    expect(draft.awaiting).toBe("confirm");
+
+    const placed = await runCustomerTurn({
+      text: "тийм",
+      draft,
+      catalog: [omega],
+      placeOrder: async (order) => {
+        expect(order.notes).toContain("хүргэсний дараа");
+        return { ok: true, id: 13, total: 350000, duplicate: false };
+      },
+    });
+    expect(placed.reply).toContain("Шуурхай хүргэлтийг хүргэсний дараа төлнө");
+    expect(placed.reply).not.toContain("340005005048408917");
+    expect(placed.reply).not.toContain("урьдчилгаа");
+    expect(normalizeCustomerText("express")).toBe("шуурхай");
+  });
+});
+
+describe("where the shop is", () => {
+  it("says there is no shop and where to look, without handing off", () => {
+    expect(normalizeCustomerText("delguur hana bdg")).toBe("дэлгүүр хаана байдаг");
+    expect(normalizeCustomerText("ochij uzej bolhu")).toBe("очиж үзэж болхуу");
+    expect(normalizeCustomerText("irj awj bolhu")).toBe("ирж авч болхуу");
+
+    for (const text of ["хаана байдаг", "delguur hana bdg", "ochij uzej bolhu", "irj awj bolhu", "pickup"]) {
+      const asked = planTurn({ text, draft: {}, catalog: [omega] });
+      expect(asked.reply).toBe(LOCATION_ANSWER);
+      expect(asked.handoff).toBeNull();
+      expect(asked.reply).not.toContain("Эзэн тантай холбогдоно");
+      expect(asked.reply.length).toBeLessThan(400);
+    }
   });
 });
 

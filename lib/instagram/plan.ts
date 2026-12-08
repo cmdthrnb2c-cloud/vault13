@@ -24,7 +24,10 @@ import {
 } from "@/lib/instagram/handoff";
 import {
   chatPaymentLine,
+  deliveryChoice,
+  expressPaymentLine,
   DELIVERY_ANSWER,
+  LOCATION_ANSWER,
   hasForbiddenClaim,
   matchTopic,
   movementReply,
@@ -77,12 +80,17 @@ export function instagramIdempotencyKey(draftId: string) {
   return `ig-draft:${draftId}`;
 }
 
-export function orderSavedReply(order: { id: number; total: number }, duplicate: boolean) {
+export function orderSavedReply(
+  order: { id: number; total: number },
+  duplicate: boolean,
+  delivery: "regular" | "express" = "regular",
+) {
   const total = formatMnt(order.total);
   if (duplicate) {
     return `Энэ захиалга аль хэдийн бүртгэгдсэн. Дугаар #${order.id}, нийт ${total}. Дахиж үлдэгдэл хасаагүй.`;
   }
-  return `Захиалга бүртгэгдлээ. Дугаар #${order.id}, нийт ${total}. Үлдэгдлийг нэг удаа хаслаа. ${chatPaymentLine()}`;
+  const payment = delivery === "express" ? expressPaymentLine() : chatPaymentLine();
+  return `Захиалга бүртгэгдлээ. Дугаар #${order.id}, нийт ${total}. Үлдэгдлийг нэг удаа хаслаа. ${payment}`;
 }
 
 export function groundedReply(source: string, polished: string | null) {
@@ -193,7 +201,7 @@ function ensureDraftId(draft: Draft): Draft {
 }
 
 function selectProduct(catalog: BotProduct[], slots: Slots, draft: Draft): Selection {
-  if ((slots.intent === "confirm" || slots.intent === "decline") && draft.productId) {
+  if ((slots.intent === "confirm" || slots.intent === "decline" || draft.awaiting === "delivery") && draft.productId) {
     const current = catalog.find((product) => product.id === draft.productId);
     if (current) return { kind: "one", product: current };
   }
@@ -201,6 +209,7 @@ function selectProduct(catalog: BotProduct[], slots: Slots, draft: Draft): Selec
   const fillingContact = draft.awaiting === "name" ||
     draft.awaiting === "phone" ||
     draft.awaiting === "address" ||
+    draft.awaiting === "delivery" ||
     draft.awaiting === "quantity" ||
     draft.awaiting === "confirm";
 
@@ -428,6 +437,9 @@ function orderSummary(product: BotProduct, draft: Draft, price: number) {
   lines.push(`Нэр: ${draft.customerName}`);
   lines.push(`Утас: ${draft.phone}`);
   lines.push(`Хаяг: ${draft.address}`);
+  lines.push(draft.delivery === "express"
+    ? "Хүргэлт: шуурхай, хүргэсний дараа төлнө."
+    : "Хүргэлт: энгийн, урьдчилгаатай.");
   lines.push("");
   lines.push("Зөв бол «тийм» гэж бичээрэй. Болих бол «үгүй».");
   return lines.join("\n");
@@ -442,6 +454,7 @@ function reprompt(draft: Draft, intent: IntentName): TurnPlan {
     name: "Таны нэрийг бичээрэй.",
     phone: "Утасны дугаараа 8 оронгоор бичээрэй.",
     address: "Хүргэлтийн хаягаа бичээрэй.",
+    delivery: "Хүргэлт: 1 энгийн (урьдчилгаатай), 2 шуурхай (хүргэсний дараа төлнө). Аль нь вэ?",
     confirm: "Захиалга зөв бол «тийм», болих бол «үгүй» гэж бичээрэй.",
   };
   return {
@@ -454,7 +467,8 @@ function advanceCheckout(
   catalog: BotProduct[],
   slots: Slots,
   draft: Draft,
-  selection: Selection
+  selection: Selection,
+  text: string,
 ): TurnPlan {
   if (selection.kind === "many") {
     return {
@@ -586,7 +600,16 @@ function advanceCheckout(
       reply: "Хүргэлтийн хаягаа бичээрэй. Дүүрэг, хороо, байраа тодорхой бичвэл хүргэлт хурдан болно.",
     };
   }
-  next = { ...next, address, awaiting: "confirm" };
+  next = { ...next, address };
+
+  const chosen = (draft.awaiting === "delivery" ? deliveryChoice(text) : null) ?? next.delivery ?? null;
+  if (!chosen) {
+    return {
+      ...shell(slots.intent, { ...next, awaiting: "delivery" }),
+      reply: "Хүргэлт: 1 энгийн (урьдчилгаатай), 2 шуурхай (хүргэсний дараа төлнө). Аль нь вэ?",
+    };
+  }
+  next = { ...next, delivery: chosen, awaiting: "confirm" };
 
   if (slots.intent !== "confirm") {
     return {
@@ -609,7 +632,9 @@ function advanceCheckout(
       customerName: next.customerName!,
       customerPhone: next.phone!,
       customerAddress: next.address!,
-      notes: "Instagram chatbot",
+      notes: next.delivery === "express"
+        ? "Instagram chatbot. Шуурхай хүргэлт, хүргэсний дараа төлнө."
+        : "Instagram chatbot. Энгийн хүргэлт, урьдчилгаатай.",
       items: [item],
     },
     reply: "Захиалгыг бүртгэж байна.",
@@ -674,6 +699,7 @@ const NOT_A_PRODUCT_NAME = new Set([
   "байна", "байгаа", "зураг", "өнгө", "үнэ", "авъя", "авья", "хүргэлт", "баталгаа",
   "гарант", "жинхэнэ", "төлбөр", "яаж", "хэн", "уу", "бэ", "материал", "материалатай",
   "автомат", "кварц", "механизм", "усны", "гэсэн", "шүү", "дээ", "яг",
+  "шуурхай", "энгийн", "компани", "хаана", "байдаг", "дэлгүүр", "очиж", "үзэж", "ирж", "авч",
 ]);
 
 function isNamedProductQuery(query: string | null, catalog: BotProduct[]) {
@@ -770,6 +796,12 @@ function buildTurn(input: {
   }
 
   const topic = !draft.awaiting ? asksFaq(input.text) : null;
+  if (topic === "location") {
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: LOCATION_ANSWER,
+    };
+  }
   if (topic === "delivery") {
     return {
       ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
@@ -867,7 +899,7 @@ function buildTurn(input: {
     }
   }
   const checkout = slots.intent === "buy" || (Boolean(draft.awaiting) && !QUESTION_INTENTS.has(slots.intent));
-  if (checkout) return advanceCheckout(input.catalog, slots, draft, selection);
+  if (checkout) return advanceCheckout(input.catalog, slots, draft, selection, input.text);
   return answerQuestion(input.catalog, slots, draft, selection);
 }
 

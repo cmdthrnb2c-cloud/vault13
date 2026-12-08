@@ -1,5 +1,6 @@
 import type { BotProduct } from "@/lib/instagram/catalog";
 import { normalizeText } from "@/lib/instagram/catalog";
+import { normalizeCustomerText } from "@/lib/instagram/latin";
 
 export type FaqTopic =
   | "delivery"
@@ -8,9 +9,12 @@ export type FaqTopic =
   | "water"
   | "authenticity"
   | "warranty"
-  | "payment";
+  | "payment"
+  | "location";
 
-export const DELIVERY_ANSWER = "Энгийн хүргэлт: Улаанбаатар дотор үнэгүй, захиалсан өдөртөө, компаниар, урьдчилгаатай. Шуурхай хүргэлт: эзэн өөрөө, 15,000₮, 30 минутаас 2 цаг. Орон нутгийн унаанд тавьж явуулна.";
+export const DELIVERY_ANSWER = "Энгийн хүргэлт: Улаанбаатар дотор үнэгүй, захиалсан өдөртөө, компаниар, урьдчилгаатай. Шуурхай хүргэлт: эзэн өөрөө, 15,000₮, 30 минутаас 2 цаг, хүргэсний дараа төлнө. Орон нутгийн унаанд тавьж явуулна.";
+
+export const LOCATION_ANSWER = "Манайх одоогоор биет дэлгүүргүй. Та 5-р сургуулийн замын урд ирээд үзэж болно. Ирэхээсээ өмнө 97078707 дугаарт холбогдоорой.";
 
 export const OWNER_WILL_ANSWER = "Энийг эзэн тодорхой хэлж өгнө, удахгүй холбогдоно.";
 
@@ -32,7 +36,7 @@ export const GROUNDED_FACTS = [
   PRODUCT_FACTS.quartz,
   PRODUCT_FACTS.water,
   "Never say fully waterproof, never rusts, the glass never breaks, color never fades, lifetime or never breaks, official original, authentic, or any warranty or repair terms.",
-  "Regular delivery by the company requires prepayment. Do not state whether express delivery requires prepayment. Warranty and authenticity have no approved answer.",
+  "Regular delivery by the company requires prepayment to the bank account. Express delivery is paid after delivery, with no prepayment. There is no physical shop. Customers may look in front of School 5's road and must call 97078707 before coming. Warranty and authenticity have no approved answer.",
 ].join(" ");
 
 const TOPICS: { id: FaqTopic; words: string[] }[] = [
@@ -40,6 +44,7 @@ const TOPICS: { id: FaqTopic; words: string[] }[] = [
   { id: "movement", words: ["автомат", "кварц", "механизм", "automatic", "quartz", "батарей"] },
   { id: "quality", words: ["чанар", "чанартай", "чанарын", "quality", "материал", "материалатай", "904l"] },
   { id: "delivery", words: ["хүргэлт", "хүргэлттэй", "хүргэлтийн", "delivery", "shipping"] },
+  { id: "location", words: ["хаана", "дэлгүүр", "дэлгүүрт", "очиж", "ирж ав", "pickup", "location", "байршил"] },
   { id: "warranty", words: ["баталгаа", "гарант", "warranty", "guarantee"] },
   { id: "authenticity", words: ["жинхэнэ", "оригинал", "authentic", "fake"] },
   { id: "payment", words: ["төлбөр", "төлөх", "данс", "qpay", "payment"] },
@@ -63,8 +68,20 @@ export function chatPaymentLine() {
   return `Энгийн хүргэлтэд урьдчилгаа: ${bank}, данс ${number}, ${name}.`;
 }
 
+export function expressPaymentLine() {
+  return "Шуурхай хүргэлтийг хүргэсний дараа төлнө.";
+}
+
+export function deliveryChoice(text: string): "regular" | "express" | null {
+  const normalized = normalizeText(normalizeCustomerText(text));
+  if (!normalized) return null;
+  if (/шуурхай/.test(normalized) || normalized === "2") return "express";
+  if (/энгийн|компани/.test(normalized) || normalized === "1") return "regular";
+  return null;
+}
+
 export function paymentReply() {
-  return `Сайтаас захиалбал QPay-ээр төлнө: ${WEBSITE_QPAY_URL}. Чатаас захиалбал ${chatPaymentLine()}`;
+  return `Сайтаас захиалбал QPay-ээр төлнө: ${WEBSITE_QPAY_URL}. Чатаас ${chatPaymentLine()} ${expressPaymentLine()}`;
 }
 
 const FORBIDDEN = [
@@ -145,6 +162,7 @@ export function waterReply(product: BotProduct | null) {
 // Kept so older imports still see which topics have a fixed approved sentence.
 export const FAQ = [
   { id: "delivery" as const, answer: DELIVERY_ANSWER },
+  { id: "location" as const, answer: LOCATION_ANSWER },
   { id: "quality" as const, answer: PRODUCT_FACTS.steel },
   { id: "warranty" as const, answer: null },
   { id: "authenticity" as const, answer: null },
