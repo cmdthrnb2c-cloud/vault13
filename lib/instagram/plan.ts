@@ -9,6 +9,7 @@ import {
   matchVariant,
   productImages,
   productMatchesFact,
+  textTokens,
   variantPurchasable,
   type BotProduct,
   type BotVariant,
@@ -20,6 +21,7 @@ import {
   unknownProductReply,
   type Handoff,
 } from "@/lib/instagram/handoff";
+import { matchFaq, OWNER_WILL_ANSWER } from "@/lib/instagram/faq";
 import { parseCustomerMessage, type IntentName, type Slots } from "@/lib/instagram/intent";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { STORE_FACTS } from "@/lib/instagram/store-facts";
@@ -70,6 +72,12 @@ export function orderSavedReply(order: { id: number; total: number }, duplicate:
     return `Энэ захиалга аль хэдийн бүртгэгдсэн. Дугаар #${order.id}, нийт ${total}. Дахиж үлдэгдэл хасаагүй.`;
   }
   return `Захиалга бүртгэгдлээ. Дугаар #${order.id}, нийт ${total}. Үлдэгдлийг нэг удаа хаслаа. Төлбөрийг эзэн тантай тохирно.`;
+}
+
+export function groundedReply(source: string, polished: string | null) {
+  const next = polished?.trim() ?? "";
+  if (!next || next.length > REPLY_MAX || !replyKeepsFacts(source, next)) return source;
+  return next;
 }
 
 export function replyKeepsFacts(source: string, polished: string) {
@@ -191,10 +199,14 @@ function selectProduct(catalog: BotProduct[], slots: Slots, draft: Draft): Selec
   }
 
   if (slots.productQuery || slots.category || slots.color) {
-    const found = findProducts(catalog, slots);
+    const found = findProducts(catalog, {
+      ...slots,
+      productQuery: isNamedProductQuery(slots.productQuery, catalog) ? slots.productQuery : null,
+    });
     if (found.length === 1) return { kind: "one", product: found[0] };
     if (found.length > 1) return { kind: "many", products: found };
-    if (slots.productQuery || slots.category || (slots.color && !draft.productId)) return { kind: "none" };
+    if (isNamedProductQuery(slots.productQuery, catalog)) return { kind: "none" };
+    if ((slots.category || slots.color) && !draft.productId) return { kind: "none" };
   }
 
   if (draft.productId) {
@@ -297,8 +309,8 @@ function answerQuestion(
         handoff: answered.handoff,
       };
     }
-    if (slots.productQuery) {
-      const asked = unknownProductReply(slots.productQuery);
+    if (isNamedProductQuery(slots.productQuery, catalog)) {
+      const asked = unknownProductReply(slots.productQuery ?? "");
       return {
         ...shell(slots.intent, draft),
         needsFollowup: true,
@@ -646,8 +658,23 @@ function isWatchBrowse(slots: Slots) {
     && (slots.intent === "availability" || slots.intent === "price" || slots.intent === "unknown");
 }
 
-function asksDelivery(text: string) {
-  return /хүргэлт|delivery|shipping/.test(normalizeCustomerText(text));
+const NOT_A_PRODUCT_NAME = new Set([
+  "хэр", "чанар", "чанартай", "чанарын", "ямар", "вэ", "юу", "нь", "энэ", "тэр",
+  "байна", "байгаа", "зураг", "өнгө", "үнэ", "авъя", "авья", "хүргэлт", "баталгаа",
+  "гарант", "жинхэнэ", "төлбөр", "яаж", "хэн", "уу", "бэ",
+]);
+
+function isNamedProductQuery(query: string | null, catalog: BotProduct[]) {
+  if (!query?.trim()) return false;
+  if (factForQuery(query)) return true;
+  const tokens = textTokens(query).filter((token) => !NOT_A_PRODUCT_NAME.has(token) && token.length > 1);
+  if (tokens.length === 0) return false;
+  if (findProducts(catalog, { productQuery: tokens.join(" "), category: null, color: null }).length > 0) return true;
+  return tokens.some((token) => token.length >= 3);
+}
+
+function asksFaq(text: string) {
+  return matchFaq(normalizeCustomerText(text));
 }
 
 function buildTurn(input: {
@@ -666,7 +693,7 @@ function buildTurn(input: {
     slots.intent !== "greet" &&
     slots.intent !== "handoff" &&
     !isWatchBrowse(slots) &&
-    !asksDelivery(input.text)
+    !asksFaq(input.text)
   ) {
     return {
       ...shell(slots.intent, draft),
@@ -691,10 +718,19 @@ function buildTurn(input: {
     };
   }
 
-  if (asksDelivery(input.text) && !factForQuery(slots.productQuery)) {
+  const faq = !draft.awaiting ? asksFaq(input.text) : null;
+  if (faq?.answer) {
     return {
       ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
-      reply: "Тийм, хүргэлттэй. Хаягаа дүүрэг, хороогоор нь бичвэл эзэн хүргэлтийг тохирно. Хүргэлтийн үнэ, хугацааг би зохиохгүй.",
+      reply: faq.answer,
+    };
+  }
+  if (faq) {
+    return {
+      ...shell(slots.intent === "unknown" ? "handoff" : slots.intent, draft),
+      needsFollowup: true,
+      reply: OWNER_WILL_ANSWER,
+      handoff: { reason: "unanswered", summary: input.text.slice(0, 300) },
     };
   }
 
@@ -742,8 +778,8 @@ function buildTurn(input: {
         handoff: answered.handoff,
       };
     }
-    if (slots.productQuery) {
-      const asked = unknownProductReply(slots.productQuery);
+    if (isNamedProductQuery(slots.productQuery, input.catalog)) {
+      const asked = unknownProductReply(slots.productQuery ?? "");
       return {
         ...shell(slots.intent, draft),
         needsFollowup: true,

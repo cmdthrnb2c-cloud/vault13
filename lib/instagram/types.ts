@@ -8,6 +8,11 @@ export type DraftStep =
   | "address"
   | "confirm";
 
+export type ConversationTurn = {
+  role: "customer" | "bot";
+  text: string;
+};
+
 export type Draft = {
   id?: string;
   productId?: number;

@@ -111,13 +111,15 @@ async function processIncoming(
         recentOrderId: claim.recentOrderId,
         lastReply: claim.lastBotReply,
         alreadyHandedOff: claim.handedOff,
+        recentTurns: claim.recentTurns,
         placeOrder: (order) => placeInstagramOrder(supabase, {
           conversationId: claim.conversationId,
           order,
         }),
         interpret: ai
-          ? (value, currentDraft, products) => ai.extractSlots(value, currentDraft, products)
+          ? (value, currentDraft, products, turns) => ai.extractSlots(value, currentDraft, products, turns)
           : undefined,
+        polish: ai ? (reply, turns) => ai.polishReply(reply, turns) : undefined,
       });
       reply = result.reply;
       images = result.images;

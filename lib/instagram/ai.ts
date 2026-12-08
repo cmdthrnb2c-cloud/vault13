@@ -1,6 +1,6 @@
 import { searchCatalog, type BotProduct } from "@/lib/instagram/catalog";
 import { parseModelSlots, type ModelSlots } from "@/lib/instagram/intent";
-import type { Draft } from "@/lib/instagram/types";
+import type { ConversationTurn, Draft } from "@/lib/instagram/types";
 
 type ChatMessage = {
   role: "system" | "user" | "assistant" | "tool";
@@ -45,7 +45,25 @@ const EXTRACT_SYSTEM = [
   "If the customer names a brand or a product, productQuery is that name. Do not replace it with a different product or category.",
   "A question about which watches are in stock has category WATCHES and an empty productQuery. It is not an unknown product.",
   "A request to reach a person is intent handoff.",
+  "recentTurns are the previous messages in this chat. A follow-up that does not name a product is about the last product, so leave productQuery empty.",
+  "Quality, authenticity, warranty, and payment questions are not product names.",
 ].join(" ");
+
+const POLISH_SYSTEM = [
+  "Rewrite this VAULT13 shop reply in friendly, casual, professional Mongolian Cyrillic.",
+  "Keep every number, price, currency mark, product name, and URL exactly as written.",
+  "Do not add quality, authenticity, warranty, stock, or delivery facts.",
+  "Keep it shorter than the original when you can.",
+  "Return JSON only: {\"reply\":\"...\"}.",
+].join(" ");
+
+export function extractionInput(text: string, draft: Draft, turns: ConversationTurn[]) {
+  return {
+    message: text,
+    awaiting: draft.awaiting ?? null,
+    recentTurns: turns.slice(-6),
+  };
+}
 
 function aiConfig() {
   const provider = (process.env.AI_PROVIDER ?? "openai").trim().toLowerCase();
@@ -101,17 +119,16 @@ export function createShopAi(catalogForTools?: BotProduct[]) {
   if (!aiConfig()) return null;
 
   return {
-    async extractSlots(text: string, draft: Draft, catalog: BotProduct[]): Promise<ModelSlots | null> {
+    async extractSlots(
+      text: string,
+      draft: Draft,
+      catalog: BotProduct[],
+      turns: ConversationTurn[] = [],
+    ): Promise<ModelSlots | null> {
       const products = catalogForTools ?? catalog;
       const messages: ChatMessage[] = [
         { role: "system", content: EXTRACT_SYSTEM },
-        {
-          role: "user",
-          content: JSON.stringify({
-            message: text,
-            awaiting: draft.awaiting ?? null,
-          }),
-        },
+        { role: "user", content: JSON.stringify(extractionInput(text, draft, turns)) },
       ];
 
       for (let step = 0; step < 3; step += 1) {
@@ -145,6 +162,15 @@ export function createShopAi(catalogForTools?: BotProduct[]) {
         }
       }
       return null;
+    },
+
+    async polishReply(reply: string, turns: ConversationTurn[] = []): Promise<string | null> {
+      const message = await complete([
+        { role: "system", content: POLISH_SYSTEM },
+        { role: "user", content: JSON.stringify({ reply, recentTurns: turns.slice(-6) }) },
+      ]);
+      const parsed = parseJsonContent(message?.content ?? null) as { reply?: unknown } | null;
+      return typeof parsed?.reply === "string" ? parsed.reply : null;
     },
   };
 }
