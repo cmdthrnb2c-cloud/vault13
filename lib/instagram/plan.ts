@@ -95,12 +95,16 @@ function shell(intent: IntentName, draft: Draft): TurnPlan {
   };
 }
 
-function listProducts(products: BotProduct[]) {
+function listProducts(products: BotProduct[], details = false) {
   return products.map((product) => {
     const price = linePrice(product);
     const priceText = price ? formatMnt(price) : "үнэ системд алга";
     const state = isPurchasable(product) ? "бэлэн" : "дууссан";
-    return `- ${product.name} — ${priceText} (${state})`;
+    const detailText = details
+      ? product.description.replace(/\s+/g, " ").trim().slice(0, 160)
+      : "";
+    const detail = detailText ? `\n  ${detailText}` : "";
+    return `- ${product.name} — ${priceText} (${state})${detail}`;
   }).join("\n");
 }
 
@@ -220,7 +224,7 @@ function describeProduct(product: BotProduct, slots: Slots) {
       : "Одоо үлдэгдэл алга.");
   }
 
-  if (product.description && (slots.intent === "unknown" || slots.intent === "availability")) {
+  if (product.description) {
     lines.push(product.description.slice(0, 280));
   }
   return { followup: false, text: lines.join("\n") };
@@ -233,9 +237,13 @@ function answerQuestion(
   selection: Selection
 ): TurnPlan {
   if (selection.kind === "many") {
+    const fact = factForQuery(slots.productQuery);
+    const heading = fact
+      ? `«${fact.name}» дээр ийм загварууд байна:`
+      : "Хэд хэдэн бараа таарлаа. Алийг нь хэлэх вэ?";
     return {
       ...shell(slots.intent, draft),
-      reply: `Хэд хэдэн бараа таарлаа. Алийг нь хэлэх вэ?\n${listProducts(selection.products)}`,
+      reply: `${heading}\n${listProducts(selection.products, Boolean(fact))}`,
     };
   }
 
@@ -340,6 +348,7 @@ function answerQuestion(
     ...shell(slots.intent, nextDraft),
     needsFollowup: described.followup,
     reply: described.text,
+    images: slots.productQuery ? productImages(product, slots.color) : [],
   };
 }
 

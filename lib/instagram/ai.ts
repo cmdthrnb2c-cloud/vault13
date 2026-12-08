@@ -40,6 +40,7 @@ const EXTRACT_SYSTEM = [
   "category is WATCHES, CLOTHING, FOOTWEAR, JACKETS, ACCESSORIES, or null.",
   "Do not include a price or a stock number. The server reads those from the database.",
   "Customers may write in English or Mongolian.",
+  "If the customer names a brand or a product, productQuery is that name. Do not replace it with a different product or category.",
 ].join(" ");
 
 function aiConfig() {
