@@ -1,78 +1,68 @@
 import { NextResponse } from "next/server";
 import {
-  ADMIN_SESSION_COOKIE,
-  createAdminSession,
+  clearAdminSessionCookie,
+  createAdminSessionCookie,
   hasAdminSession,
   isAdminAuthConfigured,
-  isAdminPasswordValid,
+  isValidAdminPassword,
 } from "@/lib/admin-auth";
 
-export async function GET() {
-  if (!(await hasAdminSession())) {
+const noStore = { "Cache-Control": "no-store" };
+
+export async function GET(request: Request) {
+  if (!hasAdminSession(request)) {
     return NextResponse.json(
       { authenticated: false },
-      { status: 401, headers: { "Cache-Control": "no-store" } }
+      { status: 401, headers: noStore }
     );
   }
 
   return NextResponse.json(
     { authenticated: true },
-    { headers: { "Cache-Control": "no-store" } }
+    { headers: noStore }
   );
 }
 
 export async function POST(request: Request) {
   if (!isAdminAuthConfigured()) {
     return NextResponse.json(
-      { authenticated: false, error: "Admin authentication is not configured." },
-      { status: 503, headers: { "Cache-Control": "no-store" } }
+      { authenticated: false, error: "Админы нууц үг эсвэл session тохиргоо дутуу байна." },
+      { status: 503, headers: noStore }
     );
   }
 
-  let password: unknown;
+  let body: { password?: unknown };
   try {
-    ({ password } = await request.json());
+    body = await request.json();
   } catch {
     return NextResponse.json(
-      { authenticated: false, error: "Invalid request." },
-      { status: 400, headers: { "Cache-Control": "no-store" } }
+      { authenticated: false, error: "Хүсэлтийн өгөгдөл буруу байна." },
+      { status: 400, headers: noStore }
     );
   }
 
-  if (!isAdminPasswordValid(password)) {
+  if (!isValidAdminPassword(body.password)) {
     return NextResponse.json(
       { authenticated: false, error: "Нууц үг буруу байна." },
-      { status: 401, headers: { "Cache-Control": "no-store" } }
+      { status: 401, headers: noStore }
     );
   }
 
-  const session = createAdminSession();
   const response = NextResponse.json(
     { authenticated: true },
-    { headers: { "Cache-Control": "no-store" } }
+    { headers: noStore }
   );
-  response.cookies.set(ADMIN_SESSION_COOKIE, session.value, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
-    path: "/",
-    maxAge: session.maxAge,
-  });
-
+  const cookie = createAdminSessionCookie();
+  response.cookies.set(cookie.name, cookie.value, cookie.options);
   return response;
 }
 
 export async function DELETE() {
   const response = NextResponse.json(
     { authenticated: false },
-    { headers: { "Cache-Control": "no-store" } }
+    { headers: noStore }
   );
-  response.cookies.set(ADMIN_SESSION_COOKIE, "", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
-    path: "/",
-    maxAge: 0,
-  });
+  const cookie = clearAdminSessionCookie();
+  response.cookies.set(cookie.name, cookie.value, cookie.options);
   return response;
 }

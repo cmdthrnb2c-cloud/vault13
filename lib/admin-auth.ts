@@ -1,61 +1,97 @@
 import "server-only";
-import { createHmac, createHash, timingSafeEqual } from "node:crypto";
-import { cookies } from "next/headers";
+
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 export const ADMIN_SESSION_COOKIE = "vault13_admin_session";
-const SESSION_TTL_SECONDS = 60 * 60 * 8;
+const SESSION_MAX_AGE = 60 * 60 * 8;
 
 function getSessionSecret() {
   return process.env.ADMIN_SESSION_SECRET;
-}
-
-function signExpiry(expiry: string, secret: string) {
-  return createHmac("sha256", secret)
-    .update(`vault13-admin:${expiry}`)
-    .digest("base64url");
-}
-
-export function isAdminPasswordValid(password: unknown) {
-  const expectedPassword = process.env.ADMIN_PASSWORD;
-  if (typeof password !== "string" || !expectedPassword) return false;
-
-  const suppliedDigest = createHash("sha256").update(password).digest();
-  const expectedDigest = createHash("sha256").update(expectedPassword).digest();
-  return timingSafeEqual(suppliedDigest, expectedDigest);
 }
 
 export function isAdminAuthConfigured() {
   return Boolean(process.env.ADMIN_PASSWORD && getSessionSecret());
 }
 
-export function createAdminSession() {
-  const secret = getSessionSecret();
-  if (!secret) throw new Error("Admin session is not configured.");
+function signExpiry(expiresAt: string, secret: string) {
+  return createHmac("sha256", secret).update(expiresAt).digest("hex");
+}
 
-  const expiry = String(Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS);
+export function isValidAdminPassword(password: unknown) {
+  const expected = process.env.ADMIN_PASSWORD;
+  if (typeof password !== "string" || !expected) return false;
+
+  const suppliedDigest = createHash("sha256").update(password).digest();
+  const expectedDigest = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(suppliedDigest, expectedDigest);
+}
+
+export function createAdminSessionCookie() {
+  const secret = getSessionSecret();
+  if (!secret) throw new Error("Admin session configuration is incomplete.");
+
+  const expiresAt = String(Date.now() + SESSION_MAX_AGE * 1000);
   return {
-    value: `${expiry}.${signExpiry(expiry, secret)}`,
-    maxAge: SESSION_TTL_SECONDS,
+    name: ADMIN_SESSION_COOKIE,
+    value: `${expiresAt}.${signExpiry(expiresAt, secret)}`,
+    options: {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict" as const,
+      path: "/",
+      maxAge: SESSION_MAX_AGE,
+    },
   };
 }
 
-export async function hasAdminSession() {
+export function clearAdminSessionCookie() {
+  return {
+    name: ADMIN_SESSION_COOKIE,
+    value: "",
+    options: {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict" as const,
+      path: "/",
+      maxAge: 0,
+    },
+  };
+}
+
+function readSessionCookie(request: Request) {
+  const cookieHeader = request.headers.get("cookie") ?? "";
+  const raw = cookieHeader
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${ADMIN_SESSION_COOKIE}=`))
+    ?.slice(ADMIN_SESSION_COOKIE.length + 1);
+
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function hasAdminSession(request: Request) {
   const secret = getSessionSecret();
   if (!secret) return false;
 
-  const cookieStore = await cookies();
-  const value = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
-  if (!value) return false;
+  const cookie = readSessionCookie(request);
+  if (!cookie) return false;
 
-  const [expiry, signature, ...extra] = value.split(".");
-  if (!expiry || !signature || extra.length > 0) return false;
+  const [expiresAt, signature, ...unexpectedParts] = cookie.split(".");
+  if (!expiresAt || !signature || unexpectedParts.length > 0) return false;
+  if (!/^[0-9]+$/.test(expiresAt) || !/^[0-9a-f]{64}$/i.test(signature)) return false;
 
-  const expirySeconds = Number(expiry);
-  if (!Number.isSafeInteger(expirySeconds) || expirySeconds <= Date.now() / 1000) {
-    return false;
-  }
+  const expiry = Number(expiresAt);
+  if (!Number.isFinite(expiry) || expiry <= Date.now()) return false;
 
-  const expected = Buffer.from(signExpiry(expiry, secret));
-  const provided = Buffer.from(signature);
-  return expected.length === provided.length && timingSafeEqual(expected, provided);
+  const expectedSignature = Buffer.from(signExpiry(expiresAt, secret), "hex");
+  const suppliedSignature = Buffer.from(signature, "hex");
+  return expectedSignature.length === suppliedSignature.length &&
+    timingSafeEqual(expectedSignature, suppliedSignature);
 }
+
+export const adminSessionMaxAge = SESSION_MAX_AGE;

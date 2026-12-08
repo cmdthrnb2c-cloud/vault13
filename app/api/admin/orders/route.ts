@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { hasAdminSession } from "@/lib/admin-auth";
-import { createAdminSupabaseClient } from "@/lib/admin-supabase";
+import { createSupabaseAdminClient } from "@/lib/supabase-server";
 import { PREORDER_ORDER_STATUSES } from "@/lib/commerce";
 
 function withOverdueFlag<T extends {
@@ -8,9 +8,7 @@ function withOverdueFlag<T extends {
   expected_arrival_at?: string | null;
   order_status?: string;
 }>(order: T) {
-  const expectedArrivalAt = order.expected_arrival_at
-    ? new Date(order.expected_arrival_at)
-    : null;
+  const expectedArrivalAt = order.expected_arrival_at ? new Date(order.expected_arrival_at) : null;
   const hasPastExpectedArrival = Boolean(
     expectedArrivalAt &&
     Number.isFinite(expectedArrivalAt.getTime()) &&
@@ -27,13 +25,13 @@ function withOverdueFlag<T extends {
   };
 }
 
-export async function GET() {
-  if (!(await hasAdminSession())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+export async function GET(request: Request) {
+  if (!hasAdminSession(request)) {
+    return NextResponse.json({ error: "Нэвтрэх шаардлагатай." }, { status: 401 });
   }
 
   try {
-    const supabase = createAdminSupabaseClient();
+    const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
       .from("orders")
       .select("id, customer_name, customer_phone, customer_address, payment_method, payment_status, order_status, items, total, created_at, has_preorder, expected_arrival_at, inventory_issue")
@@ -44,32 +42,38 @@ export async function GET() {
   } catch (error) {
     const details = error instanceof Error ? error.message : String(error);
     return NextResponse.json(
-      { error: "Orders request failed.", details },
+      { error: "Захиалга ачаалж чадсангүй.", details },
       { status: 500 }
     );
   }
 }
 
 export async function PATCH(request: Request) {
-  if (!(await hasAdminSession())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!hasAdminSession(request)) {
+    return NextResponse.json({ error: "Нэвтрэх шаардлагатай." }, { status: 401 });
   }
 
   let body: { id?: unknown; orderStatus?: unknown };
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    return NextResponse.json({ error: "Хүсэлтийн өгөгдөл буруу байна." }, { status: 400 });
   }
 
   const id = Number(body.id);
-  const orderStatus = PREORDER_ORDER_STATUSES.find((status) => status === body.orderStatus);
-  if (!Number.isSafeInteger(id) || id <= 0 || !orderStatus) {
-    return NextResponse.json({ error: "Invalid order status." }, { status: 400 });
+  const orderStatus = PREORDER_ORDER_STATUSES.find(
+    (status) => status === body.orderStatus
+  );
+  if (
+    !Number.isSafeInteger(id) ||
+    id <= 0 ||
+    !orderStatus
+  ) {
+    return NextResponse.json({ error: "Захиалгын төлөв буруу байна." }, { status: 400 });
   }
 
   try {
-    const supabase = createAdminSupabaseClient();
+    const supabase = createSupabaseAdminClient();
     const { data: order, error: readError } = await supabase
       .from("orders")
       .select("payment_status")
@@ -83,13 +87,16 @@ export async function PATCH(request: Request) {
       order.payment_status !== "PAID"
     ) {
       return NextResponse.json(
-        { error: "QPay payment must be confirmed before processing this order." },
+        { error: "Төлбөр QPay-ээр баталгаажаагүй тул захиалгыг боловсруулах боломжгүй." },
         { status: 409 }
       );
     }
-    if (orderStatus === "Төлбөр хүлээгдэж байна" && order.payment_status === "PAID") {
+    if (
+      orderStatus === "Төлбөр хүлээгдэж байна" &&
+      order.payment_status === "PAID"
+    ) {
       return NextResponse.json(
-        { error: "A confirmed payment cannot be reverted to pending." },
+        { error: "Баталгаажсан төлбөрийн төлөвийг буцаах боломжгүй." },
         { status: 409 }
       );
     }
@@ -106,7 +113,7 @@ export async function PATCH(request: Request) {
   } catch (error) {
     const details = error instanceof Error ? error.message : String(error);
     return NextResponse.json(
-      { error: "Order status update failed.", details },
+      { error: "Захиалгын төлөв шинэчилж чадсангүй.", details },
       { status: 500 }
     );
   }
