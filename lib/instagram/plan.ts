@@ -232,11 +232,11 @@ function selectProduct(catalog: BotProduct[], slots: Slots, draft: Draft): Selec
   if (slots.productQuery || slots.category || slots.color) {
     const found = findProducts(catalog, {
       ...slots,
-      productQuery: isNamedProductQuery(slots.productQuery, catalog) ? slots.productQuery : null,
+      productQuery: isNamedProductQuery(slots.productQuery, catalog, slots.intent) ? slots.productQuery : null,
     });
     if (found.length === 1) return { kind: "one", product: found[0] };
     if (found.length > 1) return { kind: "many", products: found };
-    if (isNamedProductQuery(slots.productQuery, catalog)) return { kind: "none" };
+    if (isNamedProductQuery(slots.productQuery, catalog, slots.intent)) return { kind: "none" };
     if ((slots.category || slots.color) && !draft.productId) return { kind: "none" };
   }
 
@@ -266,6 +266,9 @@ function unknownReply(slots: Slots) {
   }
   if (slots.category) {
   return "Уучлаарай, энэ ангиллын бараа одоогоор каталогт алга. Би байхгүй барааны үнэ, үлдэгдэл таамаглахгүй.";
+  }
+  if (slots.intent === "unknown") {
+    return "За, юугаар туслах вэ? Загвар, үнэ, хүргэлт гээд бичээрэй.";
   }
   return "Уучлаарай, тийм бараа одоогийн каталогоос олдсонгүй. Нэрээ өөрөөр бичээд үзээрэй, эсвэл цаг, хувцас, гутал, хүрэм, аксессуар гэж хэлээрэй. Би таамаглахгүй.";
 }
@@ -330,7 +333,7 @@ function answerQuestion(
   }
 
   if (selection.kind === "none") {
-    if (isNamedProductQuery(slots.productQuery, catalog)) {
+    if (isNamedProductQuery(slots.productQuery, catalog, slots.intent)) {
       const fact = matchStoreFact(slots.productQuery);
       const asked = unknownProductReply(fact?.name ?? slots.productQuery ?? "");
       return {
@@ -668,16 +671,27 @@ const NOT_A_PRODUCT_NAME = new Set([
   "гарант", "жинхэнэ", "төлбөр", "яаж", "хэн", "уу", "бэ", "материал", "материалатай",
   "усны", "гэсэн", "шүү", "дээ", "яг",
   "шуурхай", "энгийн", "компани", "хаана", "байдаг", "дэлгүүр", "очиж", "үзэж", "ирж", "авч",
-  "буцааж", "буцаалт", "сольж", "лац", "бүрхүүл",
+  "буцааж", "буцаалт", "сольж", "лац", "бүрхүүл", "эзэн", "эзэнтэй", "хүн", "хэн",
 ]);
 
-function isNamedProductQuery(query: string | null, catalog: BotProduct[]) {
+function isProductQuestion(intent: IntentName | undefined) {
+  return intent === "price" || intent === "availability" || intent === "buy"
+    || intent === "pictures" || intent === "colors" || intent === "sizes";
+}
+
+function isNamedProductQuery(query: string | null, catalog: BotProduct[], intent?: IntentName) {
   if (!query?.trim()) return false;
   if (matchStoreFact(query)) return true;
   const tokens = textTokens(query).filter((token) => !NOT_A_PRODUCT_NAME.has(token) && token.length > 1);
   if (tokens.length === 0) return false;
   if (findProducts(catalog, { productQuery: tokens.join(" "), category: null, color: null }).length > 0) return true;
-  return tokens.some((token) => token.length >= 3);
+  return isProductQuestion(intent) && tokens.some((token) => token.length >= 3);
+}
+
+function asksAboutOwner(text: string) {
+  const normalized = normalizeText(normalizeCustomerText(text));
+  if (/хүнтэй|эзэнтэй|холбогдмоор|холбооч/.test(normalized)) return false;
+  return /(^| )эзэн( |$)|ямар эзэн|аль эзэн/.test(normalized);
 }
 
 function asksFaq(text: string) {
@@ -755,6 +769,13 @@ function buildTurn(input: {
       needsFollowup: true,
       reply: HUMAN_REPLY,
       handoff: { reason: "human", summary: input.text.slice(0, 300) },
+    };
+  }
+
+  if (!draft.awaiting && asksAboutOwner(input.text)) {
+    return {
+      ...shell("availability", draft),
+      reply: "Эзэнтэй 97078707 дугаараар холбогдож болно.",
     };
   }
 
@@ -863,7 +884,7 @@ function buildTurn(input: {
 
   const selection = selectProduct(input.catalog, slots, draft);
   if (selection.kind === "none") {
-    if (isNamedProductQuery(slots.productQuery, input.catalog)) {
+    if (isNamedProductQuery(slots.productQuery, input.catalog, slots.intent)) {
       const fact = matchStoreFact(slots.productQuery);
       const asked = slots.intent === "buy"
         ? unknownProductPurchaseReply(fact?.name ?? slots.productQuery ?? "")
@@ -895,9 +916,11 @@ export function planTurn(input: {
 }): TurnPlan {
   const plan = buildTurn(input);
   let reply = dedupeLines(plan.reply.trim());
+  const locationAnswer = reply.includes("биет дэлгүүргүй");
   if (
     input.alreadyHandedOff &&
     reply &&
+    !locationAnswer &&
     ["availability", "price", "colors", "sizes", "pictures"].includes(plan.intent) &&
     !reply.toLowerCase().includes(OWNER_NOTE.toLowerCase())
   ) {

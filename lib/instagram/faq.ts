@@ -1,6 +1,8 @@
+import { PREORDER_ARRIVAL_DAYS } from "@/lib/commerce";
 import type { BotProduct } from "@/lib/instagram/catalog";
 import { normalizeText } from "@/lib/instagram/catalog";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
+import { formatMnt } from "@/lib/instagram/money";
 
 export type FaqTopic =
   | "delivery"
@@ -89,6 +91,35 @@ export function deliveryChoice(text: string): "regular" | "express" | null {
 
 export function paymentReply() {
   return `Сайтаас захиалбал QPay-ээр төлнө: ${WEBSITE_QPAY_URL}. Чатаас ${chatPaymentLine()} ${expressPaymentLine()}`;
+}
+
+export function sellerFactSheet(products: { name: string; price: number; stock: number }[]) {
+  return [
+    DELIVERY_ANSWER,
+    expressPaymentLine(),
+    LOCATION_ANSWER,
+    WARRANTY_ANSWER,
+    QUALITY_GENERAL.replace(/\n+/g, " "),
+    paymentReply(),
+    `Урьдчилсан захиалга ${PREORDER_ARRIVAL_DAYS}.`,
+    ...products.map((product) =>
+      `«${product.name}» үнэ ${product.price} (${formatMnt(product.price)}), үлдэгдэл ${product.stock}.`
+    ),
+  ].join("\n");
+}
+
+export function aiReplyIsGrounded(facts: string, reply: string) {
+  const text = reply.trim();
+  if (!text || text.length > 1200) return false;
+  if (hasForbiddenClaim(text)) return false;
+  const allowed = new Set<string>();
+  const collect = (value: string) => {
+    for (const number of value.match(/\d+/g) ?? []) allowed.add(number);
+  };
+  collect(facts);
+  collect(facts.replace(/(\d)[\s,.'’\u00a0\u202f]+(?=\d)/g, "$1"));
+  const compactReply = text.replace(/(\d)[\s,.'’\u00a0\u202f]+(?=\d)/g, "$1");
+  return (compactReply.match(/\d+/g) ?? []).every((number) => allowed.has(number));
 }
 
 const FORBIDDEN = [
