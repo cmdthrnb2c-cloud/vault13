@@ -16,6 +16,8 @@ export const DELIVERY_ANSWER = "Энгийн хүргэлт: Улаанбаат�
 
 export const LOCATION_ANSWER = "Манайх одоогоор биет дэлгүүргүй. Та 5-р сургуулийн замын урд ирээд үзэж болно. Ирэхээсээ өмнө 97078707 дугаарт холбогдоорой.";
 
+export const WARRANTY_ANSWER = "Механизм дээр 1 жил, батарей дээр 1 жилийн баталгаатай. Лац, оосорны хамгаалалтын бүрхүүл нь хэвээрээ бол 7 хоногийн дотор буцааж эсвэл сольж болно. Авсан тохиолдолд буцаалт байхгүй.";
+
 export const OWNER_WILL_ANSWER = "Энийг эзэн тодорхой хэлж өгнө, удахгүй холбогдоно.";
 
 export const GENTLE_ASK = "Аль загварыг сонирхож байна?";
@@ -35,18 +37,19 @@ export const GROUNDED_FACTS = [
   PRODUCT_FACTS.automatic,
   PRODUCT_FACTS.quartz,
   PRODUCT_FACTS.water,
-  "Never say fully waterproof, never rusts, the glass never breaks, color never fades, lifetime or never breaks, official original, authentic, or any warranty or repair terms.",
-  "Regular delivery by the company requires prepayment to the bank account. Express delivery is paid after delivery, with no prepayment. There is no physical shop. Customers may look in front of School 5's road and must call 97078707 before coming. Warranty and authenticity have no approved answer.",
+  "Never say fully waterproof, never rusts, the glass never breaks, color never fades, lifetime or never breaks, official original, or authentic.",
+  "The only warranty is 1 year on the movement and 1 year on the battery. A return or exchange is only within 7 days, and only if the seal and the strap's protective cover are still intact. No return after they are removed. Do not state any other warranty length, repair term, or number.",
+  "Regular delivery by the company requires prepayment to the bank account. Express delivery is paid after delivery, with no prepayment. There is no physical shop. Customers may look in front of School 5's road and must call 97078707 before coming. Authenticity has no approved answer.",
 ].join(" ");
 
 const TOPICS: { id: FaqTopic; words: string[] }[] = [
+  { id: "authenticity", words: ["жинхэнэ", "оригинал", "authentic", "fake", "албан"] },
+  { id: "warranty", words: ["баталгаа", "гарант", "warranty", "guarantee", "garantee", "буцааж", "буцаалт", "буцаах", "сольж", "солих", "солилт", "лац", "бүрхүүл"] },
   { id: "water", words: ["усны", "ус хамгаалалт", "water", "resistance", "усан дотор"] },
   { id: "movement", words: ["автомат", "кварц", "механизм", "automatic", "quartz", "батарей"] },
   { id: "quality", words: ["чанар", "чанартай", "чанарын", "quality", "материал", "материалатай", "904l"] },
   { id: "delivery", words: ["хүргэлт", "хүргэлттэй", "хүргэлтийн", "delivery", "shipping"] },
   { id: "location", words: ["хаана", "дэлгүүр", "дэлгүүрт", "очиж", "ирж ав", "pickup", "location", "байршил"] },
-  { id: "warranty", words: ["баталгаа", "гарант", "warranty", "guarantee"] },
-  { id: "authenticity", words: ["жинхэнэ", "оригинал", "authentic", "fake"] },
   { id: "payment", words: ["төлбөр", "төлөх", "данс", "qpay", "payment"] },
 ];
 
@@ -100,10 +103,8 @@ const FORBIDDEN = [
   /албан\s*ёсны/i,
   /оригинал/i,
   /authentic/i,
-  /баталгаа/i,
-  /warranty/i,
-  /guarantee/i,
   /засварын\s*нөхцөл/i,
+  /засвар/i,
 ];
 
 export function hasForbiddenClaim(text: string) {
@@ -164,7 +165,7 @@ export const FAQ = [
   { id: "delivery" as const, answer: DELIVERY_ANSWER },
   { id: "location" as const, answer: LOCATION_ANSWER },
   { id: "quality" as const, answer: PRODUCT_FACTS.steel },
-  { id: "warranty" as const, answer: null },
+  { id: "warranty" as const, answer: WARRANTY_ANSWER },
   { id: "authenticity" as const, answer: null },
   { id: "payment" as const, answer: "QPay on the website, bank transfer for chat orders." },
 ];

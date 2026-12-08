@@ -28,6 +28,7 @@ import {
   expressPaymentLine,
   DELIVERY_ANSWER,
   LOCATION_ANSWER,
+  WARRANTY_ANSWER,
   hasForbiddenClaim,
   matchTopic,
   movementReply,
@@ -99,6 +100,10 @@ export function groundedReply(source: string, polished: string | null) {
   return next;
 }
 
+function mentionsWarranty(text: string) {
+  return /баталгаа|буцаалт|буцааж|сольж|лац|бүрхүүл|warranty|guarantee/i.test(text);
+}
+
 export function replyKeepsFacts(source: string, polished: string) {
   const next = polished.trim();
   if (!next || next.length > 1500) return false;
@@ -108,6 +113,8 @@ export function replyKeepsFacts(source: string, polished: string) {
   const sourceNumbers = new Set(source.match(/\d+/g) ?? []);
   const polishedNumbers = next.match(/\d+/g) ?? [];
   if (polishedNumbers.some((value) => !sourceNumbers.has(value))) return false;
+  if (mentionsWarranty(next) && !mentionsWarranty(source)) return false;
+  if (mentionsWarranty(next) && polishedNumbers.some((value) => value !== "1" && value !== "7")) return false;
 
   const urls = next.match(/https?:\/\/\S+/gi) ?? [];
   return urls.every((url) => source.includes(url));
@@ -700,6 +707,7 @@ const NOT_A_PRODUCT_NAME = new Set([
   "гарант", "жинхэнэ", "төлбөр", "яаж", "хэн", "уу", "бэ", "материал", "материалатай",
   "автомат", "кварц", "механизм", "усны", "гэсэн", "шүү", "дээ", "яг",
   "шуурхай", "энгийн", "компани", "хаана", "байдаг", "дэлгүүр", "очиж", "үзэж", "ирж", "авч",
+  "буцааж", "буцаалт", "сольж", "лац", "бүрхүүл",
 ]);
 
 function isNamedProductQuery(query: string | null, catalog: BotProduct[]) {
@@ -835,7 +843,13 @@ function buildTurn(input: {
       reply: paymentReply(),
     };
   }
-  if (topic === "warranty" || topic === "authenticity") {
+  if (topic === "warranty") {
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: WARRANTY_ANSWER,
+    };
+  }
+  if (topic === "authenticity") {
     return {
       ...shell("handoff", draft),
       needsFollowup: true,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { extractionInput } from "@/lib/instagram/ai";
 import type { BotProduct } from "@/lib/instagram/catalog";
-import { FAQ, LOCATION_ANSWER, paymentReply } from "@/lib/instagram/faq";
+import { FAQ, LOCATION_ANSWER, paymentReply, WARRANTY_ANSWER } from "@/lib/instagram/faq";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { formatMnt } from "@/lib/instagram/money";
 import { groundedReply, orderSavedReply, planTurn } from "@/lib/instagram/plan";
@@ -85,8 +85,9 @@ describe("the live Omega follow-up", () => {
 });
 
 describe("questions without an approved answer", () => {
-  it("answers material and movement from the approved facts, and hands warranty to the owner", () => {
-    expect(FAQ.find((entry) => entry.id === "warranty")?.answer).toBeNull();
+  it("answers material, movement, and warranty from the approved facts, and hands authenticity to the owner", () => {
+    expect(FAQ.find((entry) => entry.id === "warranty")?.answer).toBe(WARRANTY_ANSWER);
+    expect(FAQ.find((entry) => entry.id === "authenticity")?.answer).toBeNull();
     expect(FAQ.find((entry) => entry.id === "payment")?.answer).toBeTruthy();
     expect(FAQ.find((entry) => entry.id === "delivery")?.answer).toContain("үнэгүй");
 
@@ -125,9 +126,20 @@ describe("questions without an approved answer", () => {
     expect(unknownWater.reply).toContain("Эзэн шалгаад хэлнэ");
     expect(unknownWater.handoff?.reason).toBe("unanswered");
 
-    const warranty = planTurn({ text: "баталгаа байна уу", draft: { productId: omega.id }, catalog: [omega] });
-    expect(warranty.reply).toBe("Энийг эзэн тодорхой хэлж өгнө, удахгүй холбогдоно.");
-    expect(warranty.handoff?.reason).toBe("unanswered");
+    expect(normalizeCustomerText("batalgaa")).toBe("баталгаа");
+    expect(normalizeCustomerText("butsaaj bolhu")).toBe("буцааж болхуу");
+    expect(normalizeCustomerText("solij bolhu")).toBe("сольж болхуу");
+    expect(normalizeCustomerText("garantee")).toBe("баталгаа");
+    for (const text of ["баталгаа байна уу", "batalgaa", "butsaaj bolhu", "solij bolhu", "garantee", "лац"]) {
+      const warranty = planTurn({ text, draft: { productId: omega.id }, catalog: [omega] });
+      expect(warranty.reply).toBe(WARRANTY_ANSWER);
+      expect(warranty.handoff).toBeNull();
+      expect(warranty.reply.length).toBeLessThan(400);
+    }
+
+    const original = planTurn({ text: "оригинал уу", draft: { productId: omega.id }, catalog: [omega] });
+    expect(original.reply).toBe("Энийг эзэн тодорхой хэлж өгнө, удахгүй холбогдоно.");
+    expect(original.handoff?.reason).toBe("unanswered");
   });
 
   it("still hands off a brand the shop does not carry", () => {
@@ -264,6 +276,11 @@ describe("optional model polish stays grounded", () => {
     expect(groundedReply(source, "Энэ цаг 999999 төгрөг, маш сайн чанартай.")).toBe(source);
     expect(groundedReply(source, `${source} Хэзээ ч зэвэрдэггүй, шил хагардаггүй, оригинал баталгаатай.`)).toBe(source);
     expect(groundedReply(source, `${source} За.`)).toContain("За.");
+    expect(groundedReply(source, `${source} Баталгаатай.`)).toBe(source);
+    const keptPolicy = "Механизм дээр 1 жил, батарей дээр 1 жил. 7 хоногийн дотор буцааж болно.";
+    expect(groundedReply(WARRANTY_ANSWER, keptPolicy)).toBe(keptPolicy);
+    expect(groundedReply(WARRANTY_ANSWER, "Механизм дээр 2 жилийн баталгаатай.")).toBe(WARRANTY_ANSWER);
+    expect(groundedReply(WARRANTY_ANSWER, "30 хоногийн дотор буцаалттай.")).toBe(WARRANTY_ANSWER);
 
     const invented = await runCustomerTurn({
       text: "omega",
