@@ -32,12 +32,12 @@ function expectWatchMenu(reply: string) {
   expect(reply).toContain(formatMnt(350000));
   expect(reply).toContain("TOMI");
   expect(reply).toContain(formatMnt(128000));
-  expect(reply).toContain("Tissot");
-  expect(reply).toContain(formatMnt(300000));
-  expect(reply).toContain("дууссан");
   expect(reply).toContain("Seiko 5");
   expect(reply).toContain(formatMnt(180000));
-  expect(reply).not.toMatch(/сахиус|бөгж|бугуйвч/);
+  expect(reply).toContain("Бас 1 загвар байна.");
+  expect(reply).toContain("Нэрийг нь хэлбэл дэлгэрүүлнэ.");
+  expect(reply.length).toBeLessThan(400);
+  expect(reply).not.toMatch(/сахиус|бөгж|бугуйвч|Tissot/);
   expect(reply).not.toContain("захиалгаар ирнэ");
 }
 
@@ -123,9 +123,12 @@ describe("which watches are in stock", () => {
     expect(omega.handoff).toBeNull();
 
     const delivery = planTurn({ text: "hurgelt bga yu", draft: {}, catalog });
-    expect(delivery.reply).toContain("хүргэлт");
+    expect(delivery.reply).toContain("Улаанбаатар дотор үнэгүй");
+    expect(delivery.reply).toContain("урьдчилгаатай");
+    expect(delivery.reply).toContain("15,000₮");
+    expect(delivery.reply).toContain("30 минутаас 2 цаг");
+    expect(delivery.reply).toContain("Орон нутгийн унаанд");
     expect(delivery.reply).not.toContain("захиалгаар ирнэ");
-    expect(delivery.reply).not.toMatch(/\d/);
     expect(delivery.handoff).toBeNull();
   });
 

@@ -158,14 +158,74 @@ describe("watch questions stay on the asked watch", () => {
       description: "Улаан, цэнхэр хүрээ.",
     });
     const asked = planTurn({ text: "Rolex байгаа юу?", draft: {}, catalog: [...decoys, rolex, pepsi] });
-    expect(asked.reply).toContain("«Rolex» дээр ийм загварууд байна");
+    expect(asked.reply).toContain("Rolex:");
     expect(asked.reply).toContain("ROLEX SUBMARINER");
     expect(asked.reply).toContain("GMT-MASTER");
-    expect(asked.reply).toContain("Улаан, цэнхэр хүрээ");
     expect(asked.reply).toContain(formatMnt(250000));
+    expect(asked.reply).toContain("Нэрийг нь хэлбэл дэлгэрүүлнэ.");
+    expect(asked.reply).not.toContain("Улаан, цэнхэр хүрээ");
     expect(asked.reply).not.toMatch(unrelated);
+    expect(asked.reply.length).toBeLessThan(400);
     expect(asked.handoff).toBeNull();
     expect(asked.images).toEqual([]);
+  });
+
+  it("keeps a six-model Rolex reply to short lines", () => {
+    const long = "Автомат механизм: Зайгаар биш, бугуйн хөдөлгөөнөөр цэнэглэгддэг. Хар циферблат: Цэвэрхэн, спортлог харагдана. Бугуйвч: Oyster ган бугуйвч.";
+    const names = [
+      "ROLEX GMT-MASTER II PEPSI",
+      "ROLEX SUBMARINER",
+      "ROLEX DATEJUST",
+      "ROLEX YACHT-MASTER ROSE GOLD",
+      "Rolex Datejust Blue Dial",
+      "ROLEX SOLD OUT MODEL",
+    ];
+    const models = names.map((name, index) => product({
+      id: index + 1,
+      name,
+      category: "WATCHES",
+      price: 250000,
+      stock: index === 5 ? 0 : 3,
+      description: long,
+    }));
+    const asked = planTurn({ text: "Rolex", draft: {}, catalog: [...decoys, ...models] });
+    const modelLines = asked.reply.split("\n").filter((line) => line.startsWith("- "));
+    expect(modelLines).toHaveLength(5);
+    expect(modelLines.every((line) => /— .+₮ \((бэлэн|дууссан)\)$/.test(line))).toBe(true);
+    expect(asked.reply).toContain("Бас 1 загвар байна.");
+    expect(asked.reply).toContain("Нэрийг нь хэлбэл дэлгэрүүлнэ.");
+    expect(asked.reply).not.toContain("ROLEX SOLD OUT MODEL");
+    expect(asked.reply).not.toContain("Автомат механизм");
+    expect(asked.reply).not.toContain("бугуйн х");
+    expect(asked.reply.length).toBeLessThan(400);
+    expect(asked.images).toEqual([]);
+
+    const pub = buildPublicCommentReply(asked.reply, true);
+    expect(pub).toContain("Дэлгэрэнгүйг DM-ээр илгээлээ");
+    expect(pub.length).toBeLessThan(120);
+    expect(pub).not.toContain("Автомат механизм");
+  });
+
+  it("keeps a single watch answer to a short detail", () => {
+    const detailed = product({
+      id: 3,
+      name: "ROLEX SUBMARINER",
+      category: "WATCHES",
+      price: 250000,
+      stock: 4,
+      description: "Автомат механизм: Зайгаар биш, бугуйн хөдөлгөөнөөр цэнэглэгддэг. Хар циферблат: Цэвэрхэн, спортлог харагдана. Бугуйвч: Oyster ган бугуйвч маш урт үргэлжлэл.",
+    });
+    const asked = planTurn({ text: "Rolex байгаа юу?", draft: {}, catalog: [detailed] });
+    expect(asked.reply).toContain("ROLEX SUBMARINER");
+    expect(asked.reply).toContain(formatMnt(250000));
+    expect(asked.reply).toContain("бэлэн");
+    expect(asked.reply).toContain("Автомат механизм: Зайгаар биш, бугуйн хөдөлгөөнөөр цэнэглэгддэг.");
+    expect(asked.reply).toContain("Хар циферблат: Цэвэрхэн, спортлог харагдана.");
+    expect(asked.reply).not.toContain("Oyster");
+    expect(asked.reply).not.toMatch(/бугуйн х$/m);
+    expect(asked.reply.length).toBeLessThan(400);
+    const detail = asked.reply.split("\n").slice(2).join(" ");
+    expect(detail.length).toBeLessThanOrEqual(150);
   });
 
   it("says Tissot is out of stock and does not offer another product", () => {

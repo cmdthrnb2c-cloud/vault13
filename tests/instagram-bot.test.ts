@@ -111,13 +111,14 @@ describe("webhook safety", () => {
       object: "instagram",
       entry: [{
         messaging: [
-          { sender: { id: "1" }, recipient: { id: "2" }, timestamp: 10, message: { mid: "m1", text: "Hi" } },
+          { sender: { id: "1" }, recipient: { id: "2" }, timestamp: 10, message: { mid: "m1", text: "Hi", reply_to: { mid: "bot-omega" } } },
           { sender: { id: "2" }, recipient: { id: "1" }, message: { mid: "m2", text: "echo", is_echo: true } },
           { sender: { id: "1" }, recipient: { id: "2" }, message: { mid: "m1", text: "Hi again" } },
         ],
       }],
     });
     expect(messages).toHaveLength(1);
+    expect(messages[0]?.replyToMid).toBe("bot-omega");
 
     const now = Date.parse("2026-12-05T00:00:00Z");
     expect(botMayReply(new Date(now - 60 * 60 * 1000).toISOString(), now)).toBe(true);

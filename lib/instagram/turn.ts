@@ -1,8 +1,8 @@
 import type { BotProduct } from "@/lib/instagram/catalog";
 import { mergeSlots, parseCustomerMessage, type ModelSlots } from "@/lib/instagram/intent";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
-import { orderSavedReply, planTurn, type IgOrderRequest, type TurnPlan } from "@/lib/instagram/plan";
-import type { Draft } from "@/lib/instagram/types";
+import { groundedReply, orderSavedReply, planTurn, type IgOrderRequest, type TurnPlan } from "@/lib/instagram/plan";
+import type { ConversationTurn, Draft } from "@/lib/instagram/types";
 
 export type PlaceResult =
   | { ok: true; id: number; total: number; duplicate: boolean }
@@ -15,15 +15,24 @@ export async function runCustomerTurn(input: {
   recentOrderId?: number | null;
   lastReply?: string | null;
   alreadyHandedOff?: boolean;
+  recentTurns?: ConversationTurn[];
+  contextProductId?: number | null;
   placeOrder: (order: IgOrderRequest) => Promise<PlaceResult>;
-  interpret?: (text: string, draft: Draft, catalog: BotProduct[]) => Promise<ModelSlots | null>;
+  interpret?: (
+    text: string,
+    draft: Draft,
+    catalog: BotProduct[],
+    turns: ConversationTurn[],
+  ) => Promise<ModelSlots | null>;
+  polish?: (reply: string, turns: ConversationTurn[]) => Promise<string | null>;
 }): Promise<TurnPlan & { orderId: number | null }> {
+  const turns = input.recentTurns ?? [];
   const spoken = normalizeCustomerText(input.text);
   let parsed = parseCustomerMessage(spoken, input.draft);
   let model: ModelSlots | null = null;
   if (input.interpret && parsed.intent === "unknown" && !input.draft.awaiting) {
     try {
-      model = await input.interpret(spoken, input.draft, input.catalog);
+      model = await input.interpret(spoken, input.draft, input.catalog, turns);
     } catch {
       model = null;
     }
@@ -40,6 +49,7 @@ export async function runCustomerTurn(input: {
     recentOrderId: input.recentOrderId,
     lastReply: input.lastReply,
     alreadyHandedOff: input.alreadyHandedOff,
+    contextProductId: input.contextProductId,
     slots: mergeSlots(parsed, model),
   });
   let orderId: number | null = null;
@@ -65,6 +75,15 @@ export async function runCustomerTurn(input: {
         draft: {},
         reply: orderSavedReply({ id: placed.id, total: placed.total }, placed.duplicate),
       };
+    }
+  }
+
+  if (input.polish && plan.reply && !plan.skipSend && !plan.handoff) {
+    try {
+      const polished = await input.polish(plan.reply, turns);
+      plan = { ...plan, reply: groundedReply(plan.reply, polished) };
+    } catch {
+      plan = { ...plan };
     }
   }
 

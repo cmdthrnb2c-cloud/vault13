@@ -39,18 +39,37 @@ Set these on Vercel, and do not commit them:
 - `INSTAGRAM_VERIFY_TOKEN` — a long random string you also type into the Meta webhook form.
 - `INSTAGRAM_ACCESS_TOKEN` — a Page token that can send Instagram messages.
 - `INSTAGRAM_BUSINESS_ACCOUNT_ID` — the numeric Instagram professional account id.
-- `AI_API_KEY` — optional. Without it, the bot still answers the usual price, stock, photo, and order questions in Mongolian from the product table. With it, the model only helps read unclear messages. It does not write the price or the stock.
+- `AI_API_KEY` — optional. Without it, the bot still answers from the catalog, the confirmed watch list, and `lib/instagram/faq.ts`. With it, the model classifies unclear messages using the last few turns and may rephrase a reply the server already wrote. A rephrase that adds a number, a price, or a new claim is thrown away.
+- `AI_PROVIDER` — optional. `openai` by default. Set `none` to ignore `AI_API_KEY`.
 - `AI_BASE_URL` and `AI_MODEL` — optional. Defaults are `https://api.openai.com/v1` and `gpt-4o-mini`.
+
+The live bot runs on Railway from `main`. Set the same variables there, not only on Vercel. An OpenAI-compatible example:
+
+```
+AI_PROVIDER=openai
+AI_BASE_URL=https://api.openai.com/v1
+AI_MODEL=gpt-4o-mini
+AI_API_KEY=sk-replace-me
+```
+
+Another host that speaks the OpenAI chat-completions API uses its own base URL and model name, with the same `AI_API_KEY` variable. Leave `AI_API_KEY` empty and the rule-based replies stay in place. Delivery, materials, and payment are edited in `lib/instagram/faq.ts`. Warranty and authenticity are still handed to the owner.
+
 - `OWNER_INSTAGRAM_USER_ID` — the numeric Instagram-scoped id of the owner's personal account. The bot DMs this id when it hands a chat over.
 - `VAULT13_SITE_URL` — optional public site address, used as the link inside that DM. Example: `https://vault13-six.vercel.app`.
 - `INSTAGRAM_HUMAN_AGENT` — set to `true` only after Meta approves the Human Agent feature. It lets a handoff DM and a late manual reply go out for up to 7 days. Leave it unset until then.
 - `INSTAGRAM_PUBLIC_PRICE` — optional. `true` by default, so a public comment reply can include the price. Set `false` to keep the price only in the private DM.
+- `PAYMENT_ACCOUNT_NUMBER` — optional. Defaults to `340005005048408917`.
+- `PAYMENT_ACCOUNT_NAME` — optional. Defaults to `Мөнх-Очир Санж`.
+- `PAYMENT_BANK_NAME` — optional. Defaults to `Хаан банк`.
+
+Website orders pay with QPay at `https://vault13-six.vercel.app/watches`. A regular delivery by the delivery company is free in Ulaanbaatar the same day and requires prepayment to that account. Express delivery is 15,000₮ by the owner, from 30 minutes to 2 hours; the bot does not say whether express requires prepayment. Countryside orders go by intercity vehicle.
 
 Run these in the Supabase SQL editor, in order, after the checkout and color/size scripts the site already uses:
 
 1. `supabase/migrations/20261205140000_instagram_bot.sql`
 2. `supabase/migrations/20261205160000_instagram_handoff.sql`
 3. `supabase/migrations/20261205170000_instagram_comments.sql`
+4. `supabase/migrations/20261208120000_instagram_message_product.sql`
 
 The second file only adds handoff columns. The third only adds a table of comment ids so a repeated delivery does not reply twice.
 
