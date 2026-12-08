@@ -123,9 +123,11 @@ describe("which watches are in stock", () => {
     expect(omega.handoff).toBeNull();
 
     const delivery = planTurn({ text: "hurgelt bga yu", draft: {}, catalog });
-    expect(delivery.reply).toContain("Хот дотор хүргэлт үнэгүй");
+    expect(delivery.reply).toContain("Улаанбаатар дотор үнэгүй");
+    expect(delivery.reply).toContain("урьдчилгаатай");
     expect(delivery.reply).toContain("15,000₮");
-    expect(delivery.reply).toContain("30 минут");
+    expect(delivery.reply).toContain("30 минутаас 2 цаг");
+    expect(delivery.reply).toContain("Орон нутгийн унаанд");
     expect(delivery.reply).not.toContain("захиалгаар ирнэ");
     expect(delivery.handoff).toBeNull();
   });

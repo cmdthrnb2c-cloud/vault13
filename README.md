@@ -60,9 +60,9 @@ Another host that speaks the OpenAI chat-completions API uses its own base URL a
 - `INSTAGRAM_PUBLIC_PRICE` — optional. `true` by default, so a public comment reply can include the price. Set `false` to keep the price only in the private DM.
 - `PAYMENT_ACCOUNT_NUMBER` — optional. Defaults to `340005005048408917`.
 - `PAYMENT_ACCOUNT_NAME` — optional. Defaults to `Мөнх-Очир Санж`.
-- `PAYMENT_BANK_NAME` — optional. Unset by default, and omitted from the reply until it is set.
+- `PAYMENT_BANK_NAME` — optional. Defaults to `Хаан банк`.
 
-Website orders pay with QPay at `https://vault13-six.vercel.app/watches`. Chat orders pay by transfer to that account. The bot does not say whether prepayment is required.
+Website orders pay with QPay at `https://vault13-six.vercel.app/watches`. A regular delivery by the delivery company is free in Ulaanbaatar the same day and requires prepayment to that account. Express delivery is 15,000₮ by the owner, from 30 minutes to 2 hours; the bot does not say whether express requires prepayment. Countryside orders go by intercity vehicle.
 
 Run these in the Supabase SQL editor, in order, after the checkout and color/size scripts the site already uses:
 

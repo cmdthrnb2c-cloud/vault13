@@ -73,10 +73,11 @@ describe("the live Omega follow-up", () => {
     expect(buy.draft.productId).toBe(omega.id);
 
     const delivery = planTurn({ text: "hurgelt", draft: first.draft, catalog: [omega] });
-    expect(delivery.reply).toContain("Хот дотор хүргэлт үнэгүй");
+    expect(delivery.reply).toContain("Улаанбаатар дотор үнэгүй");
+    expect(delivery.reply).toContain("урьдчилгаатай");
     expect(delivery.reply).toContain("15,000₮");
-    expect(delivery.reply).toContain("30 минут");
-    expect(delivery.reply).toContain("2 цаг");
+    expect(delivery.reply).toContain("30 минутаас 2 цаг");
+    expect(delivery.reply).toContain("Орон нутгийн унаанд");
     expect(delivery.handoff).toBeNull();
   });
 });
@@ -143,7 +144,8 @@ describe("payment", () => {
       expect(asked.reply).toContain("https://vault13-six.vercel.app/watches");
       expect(asked.reply).toContain("340005005048408917");
       expect(asked.reply).toContain("Мөнх-Очир Санж");
-      expect(asked.reply).not.toMatch(/урьдчилгаа|банк/i);
+      expect(asked.reply).toContain("Хаан банк");
+      expect(asked.reply).toContain("Энгийн хүргэлтэд урьдчилгаа");
       expect(asked.handoff).toBeNull();
       expect(asked.reply.length).toBeLessThan(400);
     }
@@ -151,19 +153,23 @@ describe("payment", () => {
     const saved = orderSavedReply({ id: 12, total: 350000 }, false);
     expect(saved).toContain("340005005048408917");
     expect(saved).toContain("Мөнх-Очир Санж");
+    expect(saved).toContain("Хаан банк");
+    expect(saved).toContain("Энгийн хүргэлтэд урьдчилгаа");
     expect(saved).not.toContain("тохирно");
+    expect(saved).not.toContain("Шуурхай");
 
     const previousBank = process.env.PAYMENT_BANK_NAME;
     const previousNumber = process.env.PAYMENT_ACCOUNT_NUMBER;
-    process.env.PAYMENT_BANK_NAME = "Хаан банк";
+    process.env.PAYMENT_BANK_NAME = "Голомт банк";
     process.env.PAYMENT_ACCOUNT_NUMBER = "999";
-    expect(paymentReply()).toContain("Хаан банк");
+    expect(paymentReply()).toContain("Голомт банк");
     expect(paymentReply()).toContain("999");
     if (previousBank === undefined) delete process.env.PAYMENT_BANK_NAME;
     else process.env.PAYMENT_BANK_NAME = previousBank;
     if (previousNumber === undefined) delete process.env.PAYMENT_ACCOUNT_NUMBER;
     else process.env.PAYMENT_ACCOUNT_NUMBER = previousNumber;
-    expect(paymentReply()).not.toContain("Хаан банк");
+    expect(paymentReply()).toContain("Хаан банк");
+    expect(paymentReply()).not.toContain("Голомт");
     expect(paymentReply()).toContain("340005005048408917");
   });
 });

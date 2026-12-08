@@ -10,7 +10,7 @@ export type FaqTopic =
   | "warranty"
   | "payment";
 
-export const DELIVERY_ANSWER = "Хот дотор хүргэлт үнэгүй, захиалсан өдөртөө хүргэгдэнэ. Шуурхай хүргэлт 15,000₮, хаягаасаа хамаарч 30 минутаас 2 цагийн дотор авах боломжтой. Хөдөө орон нутаг руу унаанд тавьж явуулна.";
+export const DELIVERY_ANSWER = "Энгийн хүргэлт: Улаанбаатар дотор үнэгүй, захиалсан өдөртөө, компаниар, урьдчилгаатай. Шуурхай хүргэлт: эзэн өөрөө, 15,000₮, 30 минутаас 2 цаг. Орон нутгийн унаанд тавьж явуулна.";
 
 export const OWNER_WILL_ANSWER = "Энийг эзэн тодорхой хэлж өгнө, удахгүй холбогдоно.";
 
@@ -32,7 +32,7 @@ export const GROUNDED_FACTS = [
   PRODUCT_FACTS.quartz,
   PRODUCT_FACTS.water,
   "Never say fully waterproof, never rusts, the glass never breaks, color never fades, lifetime or never breaks, official original, authentic, or any warranty or repair terms.",
-  "Warranty and authenticity have no approved answer. Hand those to the owner. Do not say whether prepayment is required.",
+  "Regular delivery by the company requires prepayment. Do not state whether express delivery requires prepayment. Warranty and authenticity have no approved answer.",
 ].join(" ");
 
 const TOPICS: { id: FaqTopic; words: string[] }[] = [
@@ -47,20 +47,20 @@ const TOPICS: { id: FaqTopic; words: string[] }[] = [
 
 export const DEFAULT_PAYMENT_ACCOUNT_NUMBER = "340005005048408917";
 export const DEFAULT_PAYMENT_ACCOUNT_NAME = "Мөнх-Очир Санж";
+export const DEFAULT_PAYMENT_BANK_NAME = "Хаан банк";
 export const WEBSITE_QPAY_URL = "https://vault13-six.vercel.app/watches";
 
 export function paymentDetails() {
   return {
     number: process.env.PAYMENT_ACCOUNT_NUMBER?.trim() || DEFAULT_PAYMENT_ACCOUNT_NUMBER,
     name: process.env.PAYMENT_ACCOUNT_NAME?.trim() || DEFAULT_PAYMENT_ACCOUNT_NAME,
-    bank: process.env.PAYMENT_BANK_NAME?.trim() || "",
+    bank: process.env.PAYMENT_BANK_NAME?.trim() || DEFAULT_PAYMENT_BANK_NAME,
   };
 }
 
 export function chatPaymentLine() {
   const { number, name, bank } = paymentDetails();
-  const bankText = bank ? ` ${bank},` : "";
-  return `Данс ${number},${bankText} ${name}.`;
+  return `Энгийн хүргэлтэд урьдчилгаа: ${bank}, данс ${number}, ${name}.`;
 }
 
 export function paymentReply() {
