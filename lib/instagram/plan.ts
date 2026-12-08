@@ -702,6 +702,20 @@ function asksWhenToVisit(text: string) {
   return /маргааш|нээх|хэдээс|очиж үз|ирж үз/.test(normalized);
 }
 
+function isRecommendation(text: string) {
+  const normalized = normalizeText(normalizeCustomerText(text));
+  return /загвар|тохирох|тохир|зүгээр|офис|настай|office/.test(normalized);
+}
+
+function suggestFew(catalog: BotProduct[]) {
+  const inStock = catalog.filter((product) =>
+    product.category.toUpperCase() === "WATCHES" && isPurchasable(product) && linePrice(product)
+  );
+  const shown = inStock.slice(0, 3);
+  if (shown.length === 0) return "Ямар хэв маяг таалагддаг вэ? Нэрийг нь хэлбэл үнэ, үлдэгдлийг хэлнэ.";
+  return `Жишээ нь:\n${shown.map(productLine).join("\n")}\nЯмар хэв маяг таалагддаг вэ?`;
+}
+
 const COLOR_LABEL: Record<string, string> = {
   black: "Хар",
   white: "Цагаан",
@@ -771,6 +785,7 @@ function buildTurn(input: {
   recentOrderId?: number | null;
   slots?: Slots;
   contextProductId?: number | null;
+  deferFaq?: boolean;
 }): TurnPlan {
   const slots = input.slots ?? parseCustomerMessage(input.text, input.draft);
   const draft = {
@@ -809,14 +824,14 @@ function buildTurn(input: {
     };
   }
 
-  if (!draft.awaiting && asksAboutOwner(input.text)) {
+  if (!input.deferFaq && !draft.awaiting && asksAboutOwner(input.text)) {
     return {
       ...shell("unknown", draft),
       reply: "Эзэнтэй 97078707 дугаараар холбогдож болно.",
     };
   }
 
-  if (!draft.awaiting && asksWhenToVisit(input.text)) {
+  if (!input.deferFaq && !draft.awaiting && asksWhenToVisit(input.text)) {
     return {
       ...shell("unknown", draft),
       reply: LOCATION_ANSWER,
@@ -847,31 +862,31 @@ function buildTurn(input: {
       Boolean(slots.productQuery)
     ? null
     : matchedTopic;
-  if (topic === "location") {
+  if (topic === "location" && !input.deferFaq) {
     return {
       ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
       reply: LOCATION_ANSWER,
     };
   }
-  if (topic === "delivery") {
+  if (topic === "delivery" && !input.deferFaq) {
     return {
       ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
       reply: DELIVERY_ANSWER,
     };
   }
-  if (topic === "quality") {
+  if (topic === "quality" && !input.deferFaq) {
     return {
       ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
       reply: qualityReply(current),
     };
   }
-  if (topic === "movement") {
+  if (topic === "movement" && !input.deferFaq) {
     return {
       ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
       reply: movementReply(current),
     };
   }
-  if (topic === "water") {
+  if (topic === "water" && !input.deferFaq) {
     const water = waterReply(current);
     return {
       ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
@@ -880,13 +895,13 @@ function buildTurn(input: {
       handoff: water.handoff ? { reason: "unanswered", summary: input.text.slice(0, 300) } : null,
     };
   }
-  if (topic === "payment") {
+  if (topic === "payment" && !input.deferFaq) {
     return {
       ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
       reply: paymentReply(),
     };
   }
-  if (topic === "warranty") {
+  if (topic === "warranty" && !input.deferFaq) {
     return {
       ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
       reply: WARRANTY_ANSWER,
@@ -898,6 +913,13 @@ function buildTurn(input: {
       needsFollowup: true,
       reply: OWNER_WILL_ANSWER,
       handoff: { reason: "unanswered", summary: input.text.slice(0, 300) },
+    };
+  }
+
+  if (input.deferFaq && isRecommendation(input.text) && !draft.awaiting) {
+    return {
+      ...shell("availability", draft),
+      reply: suggestFew(input.catalog),
     };
   }
 
@@ -976,6 +998,7 @@ export function planTurn(input: {
   lastReply?: string | null;
   alreadyHandedOff?: boolean;
   contextProductId?: number | null;
+  deferFaq?: boolean;
 }): TurnPlan {
   const plan = buildTurn(input);
   let reply = dedupeLines(plan.reply.trim());

@@ -108,18 +108,58 @@ export function sellerFactSheet(products: { name: string; price: number; stock: 
   ].join("\n");
 }
 
-export function aiReplyIsGrounded(facts: string, reply: string) {
+export type ReplyFacts = {
+  prices: number[];
+  stocks: number[];
+  phones: string[];
+  accounts: string[];
+};
+
+function parseAmount(raw: string) {
+  const digits = raw.replace(/[^\d]/g, "");
+  if (!digits) return null;
+  const value = Number(digits);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+function mentionedPrices(text: string) {
+  const found: number[] = [];
+  for (const match of text.matchAll(/(?:^|[^\d])(\d{1,3}(?:[\s,.'’\u00a0\u202f]\d{3})+|\d+)\s*(?:₮|төгрөг|төг\b|tugrik)/gi)) {
+    const value = parseAmount(match[1] ?? "");
+    if (value) found.push(value);
+  }
+  for (const match of text.matchAll(/(\d[\d\s,.'’\u00a0\u202f]*)\s*мянга/gi)) {
+    const value = parseAmount(match[1] ?? "");
+    if (value) found.push(value * 1000);
+  }
+  return found;
+}
+
+function mentionedStocks(text: string) {
+  const found: number[] = [];
+  for (const match of text.matchAll(/(\d+)\s*ширхэг|үлдэгдэл(?:\s+\S+){0,2}\s*(\d+)/gi)) {
+    const value = Number(match[1] ?? match[2]);
+    if (Number.isSafeInteger(value)) found.push(value);
+  }
+  return found;
+}
+
+export function aiReplyRejection(reply: string, allowed: ReplyFacts) {
   const text = reply.trim();
-  if (!text || text.length > 1200) return false;
-  if (hasForbiddenClaim(text)) return false;
-  const allowed = new Set<string>();
-  const collect = (value: string) => {
-    for (const number of value.match(/\d+/g) ?? []) allowed.add(number);
-  };
-  collect(facts);
-  collect(facts.replace(/(\d)[\s,.'’\u00a0\u202f]+(?=\d)/g, "$1"));
-  const compactReply = text.replace(/(\d)[\s,.'’\u00a0\u202f]+(?=\d)/g, "$1");
-  return (compactReply.match(/\d+/g) ?? []).every((number) => allowed.has(number));
+  if (!text) return "empty";
+  if (hasForbiddenClaim(text)) return "forbidden_claim";
+  for (const price of mentionedPrices(text)) {
+    if (!allowed.prices.includes(price)) return `price:${price}`;
+  }
+  for (const stock of mentionedStocks(text)) {
+    if (!allowed.stocks.includes(stock)) return `stock:${stock}`;
+  }
+  const contacts = text.match(/\d{8,}/g) ?? [];
+  for (const contact of contacts) {
+    if (allowed.phones.includes(contact) || allowed.accounts.includes(contact)) continue;
+    return contact.length >= 10 ? `account:${contact}` : `phone:${contact}`;
+  }
+  return null;
 }
 
 const FORBIDDEN = [
