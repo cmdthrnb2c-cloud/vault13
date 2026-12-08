@@ -295,6 +295,27 @@ function interpretModelContent(content: string | null, products: BotProduct[]) {
   return { slots: grounded, detail: "ok" as const, preview };
 }
 
+function chatExtras(tools: unknown[] | undefined, jsonMode: boolean, includeFormat: boolean) {
+  const toolList = Array.isArray(tools) && tools.length > 0 ? tools : undefined;
+  return {
+    ...(toolList ? { tools: toolList } : {}),
+    ...(includeFormat && jsonMode && toolList ? { tool_choice: "none" as const } : {}),
+    ...(includeFormat && jsonMode ? { response_format: { type: "json_object" } } : {}),
+  };
+}
+
+async function safeErrorSnippet(response: Response) {
+  let text = "";
+  try {
+    text = await response.text();
+  } catch {
+    text = "";
+  }
+  const secret = process.env.AI_API_KEY?.trim();
+  if (secret) text = text.split(secret).join("[redacted]");
+  return text.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
 async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = false) {
   const config = aiConfig();
   if (!config) return null;
@@ -311,9 +332,7 @@ async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = f
         model: config.model,
         temperature: 0,
         messages,
-        ...(jsonMode
-          ? { tool_choice: "none", response_format: { type: "json_object" } }
-          : tools ? { tools } : {}),
+        ...chatExtras(tools, jsonMode, true),
       }),
       signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     });
@@ -323,8 +342,34 @@ async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = f
     throw new AiProviderError(config.provider, config.model, reason);
   }
 
+  if (!response.ok && response.status === 400 && jsonMode) {
+    const detail = await safeErrorSnippet(response);
+    console.warn(`[instagram] AI request failed: ${response.status} ${detail}`);
+    try {
+      response = await fetch(`${config.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${config.apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: config.model,
+          temperature: 0,
+          messages,
+          ...chatExtras(tools, false, false),
+        }),
+        signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+      });
+    } catch (error) {
+      const reason = isTimeoutError(error) ? "timeout" : "network_error";
+      console.warn(`[instagram] AI request failed: ${reason}`);
+      throw new AiProviderError(config.provider, config.model, reason);
+    }
+  }
+
   if (!response.ok) {
-    console.warn(`[instagram] AI request failed: ${response.status}`);
+    const detail = await safeErrorSnippet(response);
+    console.warn(`[instagram] AI request failed: ${response.status} ${detail}`);
     const reason = response.status === 400 || response.status === 404 || response.status === 422
       ? "model_error"
       : "http_error";

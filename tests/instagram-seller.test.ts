@@ -38,6 +38,55 @@ describe("owner follow-ups stay human", () => {
     expect(turn.reply).not.toContain("Эзэн тантай холбогдоно");
   });
 
+  it("lists black watches instead of a stray word, and does not add the owner line", () => {
+    const black: BotProduct = {
+      ...omega,
+      id: 11,
+      name: "TOMI BLACK",
+      variants: [{
+        color: "Black",
+        images: [],
+        availability: "IN_STOCK",
+        sizes: [{ size: "OS", stock: 2 }],
+      }],
+    };
+    const white: BotProduct = { ...omega, id: 12, name: "TOMI WHITE", description: "цагаан" };
+    const turn = planTurn({
+      text: "tanaid har ungiin tsag baina uu",
+      draft: {},
+      catalog: [black, white],
+      alreadyHandedOff: true,
+    });
+    expect(turn.reply).toContain("TOMI BLACK");
+    expect(turn.reply).not.toContain("TOMI WHITE");
+    expect(turn.reply).not.toContain("«унгийн»");
+    expect(turn.reply).not.toContain("олдсонгүй");
+    expect(turn.reply).not.toContain("Эзэн тантай холбогдоно");
+  });
+
+  it("does not answer a complaint about the word owner with another owner line", () => {
+    const turn = planTurn({
+      text: "bi chamaas ezen gedeg tsag asuugaagushd",
+      draft: {},
+      catalog: [omega],
+      alreadyHandedOff: true,
+    });
+    expect(turn.reply).toContain("цагны нэр биш");
+    expect(turn.reply).not.toContain("олдсонгүй");
+    expect(turn.reply).not.toContain("97078707");
+    expect(turn.reply).not.toContain("Эзэн тантай холбогдоно");
+  });
+
+  it("answers a visit-time question with the location and the phone, not a catalog", () => {
+    for (const text of ["margaash hedees neeh", "margaash hedees ochij uzej boloh we"]) {
+      const turn = planTurn({ text, draft: {}, catalog: [omega] });
+      expect(turn.reply).toBe(LOCATION_ANSWER);
+      expect(turn.reply).toContain("97078707");
+      expect(turn.reply).not.toContain("OMEGA");
+      expect(turn.reply).not.toMatch(/\d{1,2}:\d{2}/);
+    }
+  });
+
   it("does not treat which owner as a missing product", () => {
     const turn = planTurn({
       text: "ymr ezen",
@@ -163,9 +212,49 @@ describe("xAI slot extraction", () => {
     });
     const ai = createShopAi();
     const priced = await ai!.extractSlots("omega", {}, [omega]);
-    expect(bodies[1]?.tool_choice).toBe("none");
+    expect(bodies[1]?.tool_choice).toBeUndefined();
+    expect(bodies[1]?.tools).toBeUndefined();
     expect(bodies[1]?.response_format).toEqual({ type: "json_object" });
+    for (const body of bodies) {
+      if ("tool_choice" in body) expect(Array.isArray(body.tools) && (body.tools as unknown[]).length > 0).toBe(true);
+    }
     expect(priced?.intent).toBe("price");
+    for (const body of bodies) {
+      if ("tool_choice" in body) {
+        expect(Array.isArray(body.tools) && (body.tools as unknown[]).length > 0).toBe(true);
+      }
+    }
+  });
+
+  it("retries a 400 without response_format or tool_choice and logs the error body", async () => {
+    grokEnv();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      bodies.push(body);
+      if (bodies.length === 1) {
+        return new Response("tool_choice is only allowed when tools are specified", { status: 400 });
+      }
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({ reply: "Сайн байна уу?" }) } }],
+      });
+    });
+    const ai = createShopAi();
+    expect(await ai!.composeReply({
+      customerText: "sain uu",
+      turns: [],
+      facts: "97078707",
+      feedback: null,
+    })).toContain("Сайн");
+    expect(bodies[0]?.response_format).toEqual({ type: "json_object" });
+    expect(bodies[0]?.tool_choice).toBeUndefined();
+    expect(bodies[0]?.tools).toBeUndefined();
+    expect(bodies[1]?.response_format).toBeUndefined();
+    expect(bodies[1]?.tool_choice).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      "[instagram] AI request failed: 400 tool_choice is only allowed when tools are specified",
+    );
   });
 
   it("logs plain text as no JSON content", async () => {
