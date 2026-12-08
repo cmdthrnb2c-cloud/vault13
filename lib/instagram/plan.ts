@@ -100,17 +100,54 @@ function shell(intent: IntentName, draft: Draft): TurnPlan {
   };
 }
 
-function listProducts(products: BotProduct[], details = false) {
-  return products.map((product) => {
-    const price = linePrice(product);
-    const priceText = price ? formatMnt(price) : "үнэ системд алга";
-    const state = isPurchasable(product) ? "бэлэн" : "дууссан";
-    const detailText = details
-      ? product.description.replace(/\s+/g, " ").trim().slice(0, 160)
-      : "";
-    const detail = detailText ? `\n  ${detailText}` : "";
-    return `- ${product.name} — ${priceText} (${state})${detail}`;
-  }).join("\n");
+const LIST_CAP = 5;
+const DETAIL_MAX = 150;
+const REPLY_MAX = 400;
+const MODEL_INVITE = "Нэрийг нь хэлбэл дэлгэрүүлнэ.";
+
+function productLine(product: BotProduct) {
+  const price = linePrice(product);
+  const priceText = price ? formatMnt(price) : "үнэ системд алга";
+  const state = isPurchasable(product) ? "бэлэн" : "дууссан";
+  return `- ${product.name} — ${priceText} (${state})`;
+}
+
+function shortProductList(products: BotProduct[], heading: string, invite = MODEL_INVITE) {
+  const ordered = [...products].sort((left, right) => (
+    Number(isPurchasable(right)) - Number(isPurchasable(left)) || left.id - right.id
+  ));
+  const shown = ordered.slice(0, LIST_CAP);
+  const rest = ordered.length - shown.length;
+  const lines = [heading, ...shown.map(productLine)];
+  if (rest > 0) lines.push(`Бас ${rest} загвар байна.`);
+  if (invite) lines.push(invite);
+  return lines.join("\n");
+}
+
+function briefDetails(description: string, max = DETAIL_MAX) {
+  const parts = description
+    .split(/\n+|•+/)
+    .flatMap((chunk) => chunk.split(/(?<=[.!?。])\s+/))
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+
+  const chosen: string[] = [];
+  for (const part of parts) {
+    const next = [...chosen, part].join(" ");
+    if (chosen.length >= 2 || next.length > max) break;
+    chosen.push(part);
+  }
+  if (chosen.length > 0) return chosen.join(" ");
+
+  const words = (parts[0] ?? "").split(" ").filter(Boolean);
+  let out = "";
+  for (const word of words) {
+    if (word.length > max) break;
+    const next = out ? `${out} ${word}` : word;
+    if (next.length > max) break;
+    out = next;
+  }
+  return out;
 }
 
 function formatColorChoices(product: BotProduct) {
@@ -229,9 +266,8 @@ function describeProduct(product: BotProduct, slots: Slots) {
       : "Одоо үлдэгдэл алга.");
   }
 
-  if (product.description) {
-    lines.push(product.description.slice(0, 280));
-  }
+  const detail = briefDetails(product.description);
+  if (detail) lines.push(detail);
   return { followup: false, text: lines.join("\n") };
 }
 
@@ -243,12 +279,10 @@ function answerQuestion(
 ): TurnPlan {
   if (selection.kind === "many") {
     const fact = factForQuery(slots.productQuery);
-    const heading = fact
-      ? `«${fact.name}» дээр ийм загварууд байна:`
-      : "Хэд хэдэн бараа таарлаа. Алийг нь хэлэх вэ?";
+    const heading = fact ? `${fact.name}:` : "Хэд хэдэн бараа таарлаа.";
     return {
       ...shell(slots.intent, draft),
-      reply: `${heading}\n${listProducts(selection.products, Boolean(fact))}`,
+      reply: shortProductList(selection.products, heading),
     };
   }
 
@@ -280,12 +314,13 @@ function answerQuestion(
       };
     }
     if (slots.intent === "pictures" || slots.intent === "sizes" || slots.intent === "price" || slots.intent === "availability" || slots.intent === "colors") {
-      const preview = catalog.slice(0, 8);
-      const list = preview.length ? `\n${listProducts(preview)}` : "";
+      const preview = catalog.filter((product) => linePrice(product));
       return {
         ...shell(slots.intent, draft),
         needsFollowup: preview.length === 0,
-        reply: `Аль барааг хэлэх вэ? Нэрийг нь бичээрэй.${list}`,
+        reply: preview.length
+          ? shortProductList(preview, "Аль барааг хэлэх вэ?", "Нэрийг нь бичээрэй.")
+          : "Аль барааг хэлэх вэ? Нэрийг нь бичээрэй.",
       };
     }
     return {
@@ -401,16 +436,17 @@ function advanceCheckout(
   if (selection.kind === "many") {
     return {
       ...shell(slots.intent, { ...draft, awaiting: "product" }),
-      reply: `Аль барааг авах вэ?\n${listProducts(selection.products)}`,
+      reply: shortProductList(selection.products, "Аль барааг авах вэ?", "Нэрийг нь бичээрэй."),
     };
   }
   if (selection.kind === "none") {
-    const preview = catalog.filter(isPurchasable).slice(0, 5);
-    const list = preview.length ? `\n${listProducts(preview)}` : "";
+    const preview = catalog.filter((product) => isPurchasable(product) && linePrice(product));
     return {
       ...shell(slots.intent, { ...draft, awaiting: "product" }),
       needsFollowup: preview.length === 0,
-      reply: `Аль барааг авах вэ? Нэрийг нь бичээрэй.${list}`,
+      reply: preview.length
+        ? shortProductList(preview, "Аль барааг авах вэ?", "Нэрийг нь бичээрэй.")
+        : "Аль барааг авах вэ? Нэрийг нь бичээрэй.",
     };
   }
 
@@ -560,13 +596,10 @@ function advanceCheckout(
 const HUMAN_REPLY = "За, би эзэнд дамжууллаа. Тантай удахгүй холбогдоно.";
 const OWNER_NOTE = "Эзэн тантай холбогдоно.";
 
-function watchLine(name: string, price: number, inStock: boolean) {
-  return `- ${name} — ${formatMnt(price)} (${inStock ? "бэлэн" : "дууссан"})`;
-}
-
 function readyWatchMenu(catalog: BotProduct[]) {
-  const lines = ["Бэлэн цагнууд:"];
+  const items: { name: string; price: number; inStock: boolean; rank: number }[] = [];
   const covered = new Set<number>();
+  let rank = 0;
 
   for (const fact of STORE_FACTS) {
     const rows = catalog.filter((product) => (
@@ -576,22 +609,32 @@ function readyWatchMenu(catalog: BotProduct[]) {
       for (const row of rows) {
         covered.add(row.id);
         const price = linePrice(row) ?? fact.price;
-        lines.push(watchLine(row.name, price, isPurchasable(row)));
+        items.push({ name: row.name, price, inStock: isPurchasable(row), rank });
+        rank += 1;
       }
       continue;
     }
-    lines.push(watchLine(fact.name, fact.price, fact.inStock));
+    items.push({ name: fact.name, price: fact.price, inStock: fact.inStock, rank });
+    rank += 1;
   }
 
   for (const product of catalog) {
     if (covered.has(product.id) || product.category.toUpperCase() !== "WATCHES") continue;
-    if (!isPurchasable(product)) continue;
     const price = linePrice(product);
-    if (!price) continue;
-    lines.push(watchLine(product.name, price, true));
+    if (!price || !isPurchasable(product)) continue;
+    items.push({ name: product.name, price, inStock: true, rank });
+    rank += 1;
   }
 
-  lines.push("Аль нэгийг нь нэрээр нь асуувал үнэ, үлдэгдэл, тайлбарыг нь хэлнэ.");
+  const ordered = [...items].sort((left, right) => Number(right.inStock) - Number(left.inStock) || left.rank - right.rank);
+  const shown = ordered.slice(0, LIST_CAP);
+  const rest = ordered.length - shown.length;
+  const lines = [
+    "Бэлэн цагнууд:",
+    ...shown.map((item) => `- ${item.name} — ${formatMnt(item.price)} (${item.inStock ? "бэлэн" : "дууссан"})`),
+  ];
+  if (rest > 0) lines.push(`Бас ${rest} загвар байна.`);
+  lines.push(MODEL_INVITE);
   return lines.join("\n");
 }
 
@@ -738,5 +781,18 @@ export function planTurn(input: {
   if (reply && input.lastReply && reply === input.lastReply.trim()) {
     return { ...plan, reply: "", images: [], order: null, handoff: null, skipSend: true };
   }
-  return { ...plan, reply };
+  return { ...plan, reply: fitReply(reply) };
+}
+
+function fitReply(reply: string) {
+  const text = reply.trim();
+  if (text.length <= REPLY_MAX) return text;
+  const lines = text.split("\n");
+  const kept: string[] = [];
+  for (const line of lines) {
+    const next = [...kept, line].join("\n");
+    if (next.length > REPLY_MAX) break;
+    kept.push(line);
+  }
+  return kept.join("\n").trim();
 }

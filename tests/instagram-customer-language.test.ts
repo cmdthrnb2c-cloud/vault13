@@ -32,12 +32,12 @@ function expectWatchMenu(reply: string) {
   expect(reply).toContain(formatMnt(350000));
   expect(reply).toContain("TOMI");
   expect(reply).toContain(formatMnt(128000));
-  expect(reply).toContain("Tissot");
-  expect(reply).toContain(formatMnt(300000));
-  expect(reply).toContain("дууссан");
   expect(reply).toContain("Seiko 5");
   expect(reply).toContain(formatMnt(180000));
-  expect(reply).not.toMatch(/сахиус|бөгж|бугуйвч/);
+  expect(reply).toContain("Бас 1 загвар байна.");
+  expect(reply).toContain("Нэрийг нь хэлбэл дэлгэрүүлнэ.");
+  expect(reply.length).toBeLessThan(400);
+  expect(reply).not.toMatch(/сахиус|бөгж|бугуйвч|Tissot/);
   expect(reply).not.toContain("захиалгаар ирнэ");
 }
 
