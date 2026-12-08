@@ -63,11 +63,13 @@ describe("Instagram FAQ and catalog responses", () => {
     noOwnerHandoff(result.reply);
 
     if (text === "Танай цаг баталгаатай юу?") {
-      expect(result.reply).toContain("Баталгааны нөхцөл");
-      expect(result.reply).not.toMatch(/\d|₮/);
+      expect(result.reply).toContain("1 жил");
+      expect(result.reply).toContain("7 хоногийн");
+      expect(result.reply).not.toContain("₮");
     }
     if (text === "Танай цаг хэр чанартай вэ?") {
-      expect(result.reply).toContain("904L ган");
+      expect(result.reply).toContain("904L зэвэрдэггүй ган");
+      expect(result.reply).toContain("Sapphire");
       expect(result.reply).not.toContain("₮");
     }
     if (text === "Хүргэлт байгаа юу?") {
@@ -91,8 +93,9 @@ describe("Instagram FAQ and catalog responses", () => {
       expect(result.reply).not.toMatch(/усанд сэлж|усанд сэлэхэд тохирно/i);
     }
     if (text === "Баталгаат хугацаа хэд вэ?") {
-      expect(result.reply).toContain("хугацааны баталгаатай мэдээлэл");
-      expect(result.reply).not.toMatch(/\d|₮/);
+      expect(result.reply).toContain("1 жил");
+      expect(result.reply).toContain("7 хоногийн");
+      expect(result.reply).not.toContain("₮");
     }
   });
 

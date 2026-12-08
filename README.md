@@ -52,7 +52,7 @@ AI_MODEL=gpt-4o-mini
 AI_API_KEY=sk-replace-me
 ```
 
-Another host that speaks the OpenAI chat-completions API uses its own base URL and model name, with the same `AI_API_KEY` variable. Leave `AI_API_KEY` empty and the rule-based replies stay in place. Delivery, materials, and payment are edited in `lib/instagram/faq.ts`. Warranty questions receive an unknown-information reply; authenticity questions are handed to the owner.
+Another host that speaks the OpenAI chat-completions API uses its own base URL and model name, with the same `AI_API_KEY` variable. Leave `AI_API_KEY` empty and the rule-based replies stay in place. Delivery, materials, payment, warranty, and the warm quality reply are edited in `lib/instagram/faq.ts`. Authenticity is still handed to the owner. A general quality question uses the owner's wording about 904L stainless steel, a sapphire crystal, and automatic or quartz. A named watch uses that tone, adds the movement only when the catalog states it, and asks one short question. Warranty is 1 year on the movement and 1 year on the battery. A return or exchange is only within 7 days, and only while the seal and the strap's protective cover are intact.
 
 - `OWNER_INSTAGRAM_USER_ID` — the numeric Instagram-scoped id of the owner's personal account. The bot DMs this id when it hands a chat over.
 - `VAULT13_SITE_URL` — optional public site address, used as the link inside that DM. Example: `https://vault13-six.vercel.app`.

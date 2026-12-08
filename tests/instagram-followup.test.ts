@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { extractionInput } from "@/lib/instagram/ai";
+import { describe, expect, it, vi } from "vitest";
+import { AI_TIMEOUT_MS, createShopAi, extractionInput, POLISH_SYSTEM } from "@/lib/instagram/ai";
 import type { BotProduct } from "@/lib/instagram/catalog";
-import { FAQ, LOCATION_ANSWER, paymentReply } from "@/lib/instagram/faq";
+import { FAQ, LOCATION_ANSWER, paymentReply, QUALITY_GENERAL, WARRANTY_ANSWER } from "@/lib/instagram/faq";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { formatMnt } from "@/lib/instagram/money";
 import { groundedReply, orderSavedReply, planTurn } from "@/lib/instagram/plan";
@@ -35,12 +35,17 @@ describe("the live Omega follow-up", () => {
     expect(first.handoff).toBeNull();
 
     const quality = planTurn({ text: "her chanartai we", draft: first.draft, catalog: [omega] });
-    expect(quality.reply).toContain("904L");
-    expect(quality.reply).toContain("Сапфир");
-    expect(quality.reply).toContain("OMEGA SEAMASTER");
+    expect(quality.reply.startsWith("«OMEGA SEAMASTER»")).toBe(true);
+    expect(quality.reply).toContain("904L зэвэрдэггүй ган");
+    expect(quality.reply).toContain("Sapphire шилтэй");
+    expect(quality.reply).toContain("Захиалах уу, хүргэлтээр авах уу?");
+    expect(quality.reply).not.toContain("Автомат");
+    expect(quality.reply).not.toContain("Кварц");
+    expect(quality.reply).not.toContain("хөлс, чийгэнд");
+    expect(quality.reply).not.toContain("хагарч");
     expect(quality.reply).not.toContain("захиалгаар ирнэ");
     expect(quality.reply).not.toContain("350");
-    expect(quality.reply).not.toMatch(/зэвэрдэггүй|хагардаггүй|оригинал|баталгаа/);
+    expect(quality.reply).not.toMatch(/хагардаггүй|оригинал|баталгаа/);
     expect(quality.handoff).toBeNull();
     expect(quality.reply.length).toBeLessThan(400);
     expect(quality.draft.productId).toBe(omega.id);
@@ -85,16 +90,29 @@ describe("the live Omega follow-up", () => {
 });
 
 describe("questions without an approved answer", () => {
-  it("answers material and movement from approved facts without inventing warranty terms", () => {
-    expect(FAQ.find((entry) => entry.id === "warranty")?.answer).toBeNull();
+  it("answers material, movement, and warranty from the approved facts, and hands authenticity to the owner", () => {
+    expect(FAQ.find((entry) => entry.id === "warranty")?.answer).toBe(WARRANTY_ANSWER);
+    expect(FAQ.find((entry) => entry.id === "authenticity")?.answer).toBeNull();
     expect(FAQ.find((entry) => entry.id === "payment")?.answer).toBeTruthy();
     expect(FAQ.find((entry) => entry.id === "delivery")?.answer).toContain("үнэгүй");
 
     const material = planTurn({ text: "ymar materialtai", draft: {}, catalog: [omega] });
-    expect(material.reply).toContain("904L");
-    expect(material.reply).toContain("Сапфир");
-    expect(material.reply).toContain("Аль загварыг сонирхож байна?");
+    expect(material.reply).toBe(QUALITY_GENERAL);
     expect(material.handoff).toBeNull();
+
+    const asked = planTurn({ text: "чанар ямар вэ", draft: {}, catalog: [omega] });
+    expect(asked.reply).toBe(QUALITY_GENERAL);
+
+    const automatic = {
+      ...omega,
+      description: "Автомат механизм. 300м усны хамгаалалттай.",
+    };
+    const namedQuality = planTurn({ text: "чанар ямар вэ", draft: { productId: automatic.id }, catalog: [automatic] });
+    expect(namedQuality.reply).toContain("«OMEGA SEAMASTER»");
+    expect(namedQuality.reply).toContain("Автомат механизмтай");
+    expect(namedQuality.reply).not.toContain("Кварц механизмтай");
+    expect(namedQuality.reply).toContain("Захиалах уу");
+    expect(namedQuality.reply.length).toBeLessThan(400);
 
     const compared = planTurn({ text: "автомат кварц ялгаа", draft: {}, catalog: [omega] });
     expect(compared.reply).toContain("Автомат");
@@ -103,10 +121,6 @@ describe("questions without an approved answer", () => {
     expect(compared.reply).not.toContain("OMEGA SEAMASTER");
     expect(compared.handoff).toBeNull();
 
-    const automatic = {
-      ...omega,
-      description: "Автомат механизм. 300м усны хамгаалалттай.",
-    };
     const named = planTurn({ text: "механизм нь ямар вэ", draft: { productId: automatic.id }, catalog: [automatic] });
     expect(named.reply).toContain("OMEGA SEAMASTER");
     expect(named.reply).toContain("автомат");
@@ -126,9 +140,20 @@ describe("questions without an approved answer", () => {
     expect(unknownWater.reply).not.toMatch(/эзэн|холбогдоно/i);
     expect(unknownWater.handoff).toBeNull();
 
-    const warranty = planTurn({ text: "баталгаа байна уу", draft: { productId: omega.id }, catalog: [omega] });
-    expect(warranty.reply).toBe("Баталгааны нөхцөл, хугацааны баталгаатай мэдээлэл одоогоор алга.");
-    expect(warranty.handoff).toBeNull();
+    expect(normalizeCustomerText("batalgaa")).toBe("баталгаа");
+    expect(normalizeCustomerText("butsaaj bolhu")).toBe("буцааж болхуу");
+    expect(normalizeCustomerText("solij bolhu")).toBe("сольж болхуу");
+    expect(normalizeCustomerText("garantee")).toBe("баталгаа");
+    for (const text of ["баталгаа байна уу", "batalgaa", "butsaaj bolhu", "solij bolhu", "garantee", "лац"]) {
+      const warranty = planTurn({ text, draft: { productId: omega.id }, catalog: [omega] });
+      expect(warranty.reply).toBe(WARRANTY_ANSWER);
+      expect(warranty.handoff).toBeNull();
+      expect(warranty.reply.length).toBeLessThan(400);
+    }
+
+    const original = planTurn({ text: "оригинал уу", draft: { productId: omega.id }, catalog: [omega] });
+    expect(original.reply).toBe("Энийг эзэн тодорхой хэлж өгнө, удахгүй холбогдоно.");
+    expect(original.handoff?.reason).toBe("unanswered");
   });
 
   it("does not invent availability or hand off for a brand absent from the catalog", () => {
@@ -266,6 +291,13 @@ describe("optional model polish stays grounded", () => {
     expect(groundedReply(source, "Энэ цаг 999999 төгрөг, маш сайн чанартай.")).toBe(source);
     expect(groundedReply(source, `${source} Хэзээ ч зэвэрдэггүй, шил хагардаггүй, оригинал баталгаатай.`)).toBe(source);
     expect(groundedReply(source, `${source} За.`)).toContain("За.");
+    expect(groundedReply(QUALITY_GENERAL, `${QUALITY_GENERAL} За.`)).toMatch(/зэвэрдэггүй ган[\s\S]*За\.$/);
+    expect(groundedReply(QUALITY_GENERAL, "Энэ цаг зэвэрдэггүй.")).toBe(QUALITY_GENERAL);
+    expect(groundedReply(source, `${source} Баталгаатай.`)).toBe(source);
+    const keptPolicy = "Механизм дээр 1 жил, батарей дээр 1 жил. 7 хоногийн дотор буцааж болно.";
+    expect(groundedReply(WARRANTY_ANSWER, keptPolicy)).toBe(keptPolicy);
+    expect(groundedReply(WARRANTY_ANSWER, "Механизм дээр 2 жилийн баталгаатай.")).toBe(WARRANTY_ANSWER);
+    expect(groundedReply(WARRANTY_ANSWER, "30 хоногийн дотор буцаалттай.")).toBe(WARRANTY_ANSWER);
 
     const invented = await runCustomerTurn({
       text: "omega",
@@ -287,6 +319,32 @@ describe("optional model polish stays grounded", () => {
     });
     expect(kept.reply.endsWith("За.")).toBe(true);
     expect(kept.reply).toContain(formatMnt(350000));
+  });
+
+  it("asks the model for a warm rewrite and logs the status when it fails", async () => {
+    expect(AI_TIMEOUT_MS).toBe(15000);
+    expect(POLISH_SYSTEM).toContain(QUALITY_GENERAL);
+    expect(POLISH_SYSTEM).toContain("warm, natural");
+    expect(POLISH_SYSTEM).toContain("Do not add a number");
+
+    const previousKey = process.env.AI_API_KEY;
+    const previousProvider = process.env.AI_PROVIDER;
+    process.env.AI_API_KEY = "test-key";
+    process.env.AI_PROVIDER = "xai";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("no", { status: 503 }));
+    try {
+      const ai = createShopAi();
+      await expect(ai?.polishReply("Сайн байна уу.")).rejects.toThrow(/AI provider/);
+      expect(warn).toHaveBeenCalledWith("[instagram] AI request failed: 503");
+    } finally {
+      fetchMock.mockRestore();
+      warn.mockRestore();
+      if (previousKey === undefined) delete process.env.AI_API_KEY;
+      else process.env.AI_API_KEY = previousKey;
+      if (previousProvider === undefined) delete process.env.AI_PROVIDER;
+      else process.env.AI_PROVIDER = previousProvider;
+    }
   });
 
   it("sends the recent turns into the classifier", () => {
