@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createShopAi } from "@/lib/instagram/ai";
+import { aiFailureLogContext, createShopAi } from "@/lib/instagram/ai";
 import type { BotProduct } from "@/lib/instagram/catalog";
 import { formatMnt } from "@/lib/instagram/money";
 import { parseCustomerMessage, parseModelSlots, type Slots } from "@/lib/instagram/intent";
@@ -196,6 +196,201 @@ describe("the bot answers in Mongolian from the catalog", () => {
     expect(interpretations).toBe(1);
     expect(turn.intent).toBe("unknown");
     expect(turn.order).toBeNull();
+  });
+
+  it("completes the xAI catalog-tool round trip with Supabase-backed results", async () => {
+    vi.stubEnv("AI_PROVIDER", "grok");
+    vi.stubEnv("AI_API_KEY", "test-key");
+    vi.stubEnv("AI_MODEL", "grok-test-model");
+
+    const requests: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = {
+        url: String(input),
+        headers: new Headers(init?.headers),
+        body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+      };
+      requests.push(request);
+      if (requests.length === 1) {
+        return Response.json({
+          choices: [{
+            message: {
+              content: null,
+              tool_calls: [{
+                id: "catalog-call-1",
+                type: "function",
+                function: {
+                  name: "search_catalog",
+                  arguments: JSON.stringify({
+                    query: "Washed Black Jacket",
+                    category: "JACKETS",
+                    color: "Washed Black",
+                  }),
+                },
+              }],
+            },
+          }],
+        });
+      }
+      return Response.json({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              intent: "price",
+              productQuery: "Washed Black Jacket",
+              category: "JACKETS",
+              color: "Washed Black",
+            }),
+          },
+        }],
+      });
+    });
+
+    const ai = createShopAi();
+    const slots = await ai!.extractSlots("Washed Black Jacket хэд вэ?", {}, [jacket]);
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0].url).toBe("https://api.x.ai/v1/chat/completions");
+    expect(requests[0].headers.get("authorization")).toBe("Bearer test-key");
+    expect(requests[0].body.model).toBe("grok-test-model");
+    expect(requests[0].body.tools).toMatchObject([{
+      type: "function",
+      function: {
+        name: "search_catalog",
+        parameters: {
+          properties: {
+            category: {
+              type: ["string", "null"],
+              enum: ["WATCHES", "CLOTHING", "FOOTWEAR", "JACKETS", "ACCESSORIES", null],
+            },
+          },
+        },
+      },
+    }]);
+
+    const messages = requests[1].body.messages as {
+      role: string;
+      content: string | null;
+      tool_call_id?: string;
+    }[];
+    expect(messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "tool"]);
+    const toolResult = messages[3];
+    expect(toolResult.tool_call_id).toBe("catalog-call-1");
+    expect(JSON.parse(toolResult.content ?? "[]")).toMatchObject([{
+      id: jacket.id,
+      name: jacket.name,
+      price: jacket.price,
+      stock: jacket.stock,
+    }]);
+    expect(slots).toMatchObject({
+      intent: "price",
+      productQuery: jacket.name,
+      category: "JACKETS",
+    });
+  });
+
+  it("grounds tool-skipped model selections against the loaded catalog", async () => {
+    vi.stubEnv("AI_PROVIDER", "grok");
+    vi.stubEnv("AI_API_KEY", "test-key");
+    vi.stubGlobal("fetch", async () => Response.json({
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            intent: "price",
+            productQuery: jacket.name,
+            category: "JACKETS",
+            color: "black",
+            size: "M",
+            quantity: 2,
+            normalizedText: "Washed Black Jacket хэд вэ?",
+          }),
+        },
+      }],
+    }));
+
+    const ai = createShopAi();
+    const grounded = await ai!.extractSlots("?", {}, [jacket]);
+    expect(grounded).toMatchObject({
+      productQuery: jacket.name,
+      category: "JACKETS",
+      color: "black",
+      size: "M",
+    });
+
+    const ungrounded = await ai!.extractSlots("?", {}, []);
+    expect(ungrounded).toMatchObject({
+      intent: "price",
+      productQuery: null,
+      category: null,
+      color: null,
+      size: null,
+      quantity: null,
+      normalizedText: null,
+    });
+
+    const turn = await runCustomerTurn({
+      text: "??",
+      draft: {},
+      catalog: [],
+      interpret: (_text, draft, catalog, turns) => ai!.extractSlots("??", draft, catalog, turns),
+      placeOrder: async () => {
+        throw new Error("An ungrounded model response must not place an order.");
+      },
+    });
+    expect(turn.reply).toContain("Би таамаглахгүй.");
+    expect(turn.reply).not.toContain(jacket.name);
+    expect(turn.reply).not.toMatch(/\d|₮/);
+    expect(turn.order).toBeNull();
+  });
+
+  it.each([
+    {
+      label: "invalid JSON",
+      response: () => new Response("{ invalid", { headers: { "Content-Type": "application/json" } }),
+      reason: "invalid_response",
+    },
+    { label: "null payload", response: () => Response.json(null), reason: "invalid_response" },
+    { label: "invalid choices", response: () => Response.json({ choices: {} }), reason: "invalid_response" },
+    { label: "empty choices", response: () => Response.json({ choices: [] }), reason: "empty_model_response" },
+    { label: "empty message", response: () => Response.json({ choices: [{ message: null }] }), reason: "empty_model_response" },
+    {
+      label: "empty content",
+      response: () => Response.json({ choices: [{ message: { content: "  " } }] }),
+      reason: "empty_model_response",
+    },
+  ])("classifies $label AI responses", async ({ response, reason }) => {
+    vi.stubEnv("AI_PROVIDER", "grok");
+    vi.stubEnv("AI_API_KEY", "test-key");
+    vi.stubGlobal("fetch", async () => response());
+
+    const ai = createShopAi();
+    let errorContext: ReturnType<typeof aiFailureLogContext> | null = null;
+    try {
+      await ai!.extractSlots("?", {}, [jacket]);
+    } catch (error) {
+      errorContext = aiFailureLogContext(error);
+    }
+    expect(errorContext?.reason).toBe(reason);
+  });
+
+  it("classifies a response-body timeout as a timeout", async () => {
+    vi.stubEnv("AI_PROVIDER", "grok");
+    vi.stubEnv("AI_API_KEY", "test-key");
+    const response = Response.json({});
+    vi.spyOn(response, "json").mockRejectedValue(
+      Object.assign(new Error("test-secret-key"), { name: "TimeoutError" }),
+    );
+    vi.stubGlobal("fetch", async () => response);
+
+    const ai = createShopAi();
+    let errorContext: ReturnType<typeof aiFailureLogContext> | null = null;
+    try {
+      await ai!.extractSlots("?", {}, [jacket]);
+    } catch (error) {
+      errorContext = aiFailureLogContext(error);
+    }
+    expect(errorContext?.reason).toBe("timeout");
+    expect(JSON.stringify(errorContext)).not.toContain("test-secret-key");
   });
 
   it("logs Grok timeout and model failures without exposing API secrets", async () => {

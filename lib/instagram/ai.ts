@@ -6,13 +6,23 @@ import type { ConversationTurn, Draft } from "@/lib/instagram/types";
 type ChatMessage = {
   role: "system" | "user" | "assistant" | "tool";
   content: string | null;
-  tool_calls?: {
-    id: string;
-    type: "function";
-    function: { name: string; arguments: string };
-  }[];
+  tool_calls?: ChatToolCall[];
   tool_call_id?: string;
 };
+
+type ChatToolCall = {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+};
+
+type SearchCatalogArgs = {
+  query?: string;
+  category?: string;
+  color?: string;
+};
+
+const CATALOG_CATEGORIES = ["WATCHES", "CLOTHING", "FOOTWEAR", "JACKETS", "ACCESSORIES"] as const;
 
 class AiProviderError extends Error {
   constructor(
@@ -54,8 +64,8 @@ const EXTRACT_TOOL = {
       properties: {
         query: { type: "string", description: "Product name words. Empty if unknown." },
         category: {
-          type: "string",
-          enum: ["WATCHES", "CLOTHING", "FOOTWEAR", "JACKETS", "ACCESSORIES", ""],
+          type: ["string", "null"],
+          enum: [...CATALOG_CATEGORIES, null],
         },
         color: { type: "string" },
       },
@@ -113,6 +123,130 @@ function aiConfig() {
   return { provider, apiKey, baseUrl, model };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isTimeoutError(error: unknown) {
+  return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+}
+
+function parseAssistantMessage(payload: unknown, provider: string, model: string): ChatMessage {
+  if (!isRecord(payload) || !Array.isArray(payload.choices)) {
+    throw new AiProviderError(provider, model, "invalid_response");
+  }
+  if (payload.choices.length === 0) {
+    throw new AiProviderError(provider, model, "empty_model_response");
+  }
+
+  const choice = payload.choices[0];
+  if (!isRecord(choice)) throw new AiProviderError(provider, model, "invalid_response");
+  if (choice.message === null || choice.message === undefined) {
+    throw new AiProviderError(provider, model, "empty_model_response");
+  }
+  if (!isRecord(choice.message)) throw new AiProviderError(provider, model, "invalid_response");
+
+  if (choice.message.role !== undefined && choice.message.role !== "assistant") {
+    throw new AiProviderError(provider, model, "invalid_response");
+  }
+  const rawContent = choice.message.content;
+  if (rawContent !== undefined && rawContent !== null && typeof rawContent !== "string") {
+    throw new AiProviderError(provider, model, "invalid_response");
+  }
+
+  let toolCalls: ChatToolCall[] | undefined;
+  if (choice.message.tool_calls !== undefined) {
+    if (!Array.isArray(choice.message.tool_calls)) {
+      throw new AiProviderError(provider, model, "invalid_response");
+    }
+    toolCalls = choice.message.tool_calls.map((call): ChatToolCall => {
+      if (!isRecord(call) || !isRecord(call.function)) {
+        throw new AiProviderError(provider, model, "invalid_response");
+      }
+      if (
+        typeof call.id !== "string" ||
+        !call.id.trim() ||
+        typeof call.function.name !== "string" ||
+        !call.function.name.trim() ||
+        typeof call.function.arguments !== "string" ||
+        call.type !== "function"
+      ) {
+        throw new AiProviderError(provider, model, "invalid_response");
+      }
+      return {
+        id: call.id,
+        type: "function",
+        function: { name: call.function.name, arguments: call.function.arguments },
+      };
+    });
+  }
+
+  const content = typeof rawContent === "string" ? rawContent : null;
+  if (!content?.trim() && !toolCalls?.length) {
+    throw new AiProviderError(provider, model, "empty_model_response");
+  }
+
+  return {
+    role: "assistant",
+    content,
+    ...(toolCalls ? { tool_calls: toolCalls } : {}),
+  };
+}
+
+function parseSearchCatalogArgs(value: string): SearchCatalogArgs | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+
+  const query = typeof parsed.query === "string" ? parsed.query.trim().slice(0, 120) : "";
+  const categoryValue = typeof parsed.category === "string" ? parsed.category.trim().toUpperCase() : "";
+  const category = CATALOG_CATEGORIES.find((candidate) => candidate === categoryValue) ?? "";
+  const color = typeof parsed.color === "string" ? parsed.color.trim().slice(0, 80) : "";
+  if (!query && !category && !color) return null;
+  return {
+    ...(query ? { query } : {}),
+    ...(category ? { category } : {}),
+    ...(color ? { color } : {}),
+  };
+}
+
+function groundModelSlots(slots: ModelSlots | null, catalog: BotProduct[]): ModelSlots | null {
+  if (!slots) return null;
+
+  if (catalog.length === 0) {
+    return {
+      ...slots,
+      productQuery: null,
+      category: null,
+      color: null,
+      size: null,
+      quantity: null,
+      normalizedText: null,
+    };
+  }
+
+  const query = slots.productQuery ?? null;
+  const category = slots.category ?? null;
+  const color = slots.color ?? null;
+  if (!query && !category && !color) return { ...slots, normalizedText: null };
+
+  const matches = searchCatalog(catalog, { query, category, color });
+  if (matches.length > 0) return slots;
+  return {
+    ...slots,
+    productQuery: null,
+    category: null,
+    color: null,
+    size: null,
+    quantity: null,
+    normalizedText: null,
+  };
+}
+
 async function complete(messages: ChatMessage[], tools?: unknown[]) {
   const config = aiConfig();
   if (!config) return null;
@@ -134,10 +268,7 @@ async function complete(messages: ChatMessage[], tools?: unknown[]) {
       signal: AbortSignal.timeout(8000),
     });
   } catch (error) {
-    const reason = error instanceof Error &&
-      (error.name === "TimeoutError" || error.name === "AbortError")
-      ? "timeout"
-      : "network_error";
+    const reason = isTimeoutError(error) ? "timeout" : "network_error";
     throw new AiProviderError(config.provider, config.model, reason);
   }
 
@@ -148,15 +279,18 @@ async function complete(messages: ChatMessage[], tools?: unknown[]) {
     throw new AiProviderError(config.provider, config.model, reason, response.status);
   }
 
-  let payload: { choices?: { message?: ChatMessage }[] };
+  let payload: unknown;
   try {
-    payload = await response.json() as { choices?: { message?: ChatMessage }[] };
-  } catch {
-    throw new AiProviderError(config.provider, config.model, "invalid_response");
+    payload = await response.json();
+  } catch (error) {
+    const reason = isTimeoutError(error)
+      ? "timeout"
+      : error instanceof SyntaxError
+        ? "invalid_response"
+        : "network_error";
+    throw new AiProviderError(config.provider, config.model, reason);
   }
-  const message = payload.choices?.[0]?.message;
-  if (!message) throw new AiProviderError(config.provider, config.model, "empty_model_response");
-  return message;
+  return parseAssistantMessage(payload, config.provider, config.model);
 }
 
 function parseJsonContent(content: string | null) {
@@ -192,7 +326,7 @@ export function createShopAi(catalogForTools?: BotProduct[]) {
         if (!message) return null;
         const calls = message.tool_calls ?? [];
         if (calls.length === 0) {
-          return parseModelSlots(parseJsonContent(message.content));
+          return groundModelSlots(parseModelSlots(parseJsonContent(message.content)), products);
         }
 
         messages.push({
@@ -201,13 +335,10 @@ export function createShopAi(catalogForTools?: BotProduct[]) {
           tool_calls: calls,
         });
         for (const call of calls) {
-          let args: { query?: string; category?: string; color?: string } = {};
-          try {
-            args = JSON.parse(call.function.arguments) as typeof args;
-          } catch {
-            args = {};
-          }
-          const result = call.function.name === "search_catalog"
+          const args = call.function.name === "search_catalog"
+            ? parseSearchCatalogArgs(call.function.arguments)
+            : null;
+          const result = args
             ? searchCatalog(products, args)
             : [];
           messages.push({
