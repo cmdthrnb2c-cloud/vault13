@@ -276,17 +276,42 @@ describe("the bot answers in Mongolian from the catalog", () => {
     expect(messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "tool"]);
     const toolResult = messages[3];
     expect(toolResult.tool_call_id).toBe("catalog-call-1");
-    expect(JSON.parse(toolResult.content ?? "[]")).toMatchObject([{
+    const catalogResults = JSON.parse(toolResult.content ?? "[]") as Record<string, unknown>[];
+    expect(catalogResults).toEqual([{
       id: jacket.id,
       name: jacket.name,
-      price: jacket.price,
-      stock: jacket.stock,
+      category: jacket.category,
+      variants: [{ color: "Washed Black", sizes: ["M", "L"] }],
     }]);
+    expect(catalogResults[0]).not.toHaveProperty("price");
+    expect(catalogResults[0]).not.toHaveProperty("stock");
+    expect(catalogResults[0]).not.toHaveProperty("images");
     expect(slots).toMatchObject({
       intent: "price",
       productQuery: jacket.name,
       category: "JACKETS",
     });
+  });
+
+  it("polishes only the grounded reply without sending conversation history", async () => {
+    vi.stubEnv("AI_PROVIDER", "grok");
+    vi.stubEnv("AI_API_KEY", "test-key");
+    let requestBody = "";
+    vi.stubGlobal("fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requestBody = String(init?.body ?? "");
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({ reply: "«Washed Black Jacket»-ийн үнэ 180,000₮." }) } }],
+      });
+    });
+
+    const ai = createShopAi();
+    const reply = "«Washed Black Jacket»-ийн үнэ 180,000₮.";
+    await ai!.polishReply(reply);
+
+    const request = JSON.parse(requestBody) as {
+      messages: { role: string; content: string }[];
+    };
+    expect(JSON.parse(request.messages[1].content)).toEqual({ reply });
   });
 
   it("grounds tool-skipped model selections against the loaded catalog", async () => {

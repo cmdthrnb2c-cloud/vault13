@@ -124,7 +124,7 @@ async function processIncoming(
         interpret: ai
           ? (value, currentDraft, products, turns) => ai.extractSlots(value, currentDraft, products, turns)
           : undefined,
-        polish: ai ? (reply, turns) => ai.polishReply(reply, turns) : undefined,
+        polish: ai ? (reply) => ai.polishReply(reply) : undefined,
       });
       reply = result.reply;
       images = result.images;
@@ -233,7 +233,7 @@ async function processComment(
         ? (value, currentDraft, products, turns) =>
             ai.extractSlots(value, currentDraft, products, turns)
         : undefined,
-      polish: ai ? (reply, turns) => ai.polishReply(reply, turns) : undefined,
+      polish: ai ? (reply) => ai.polishReply(reply) : undefined,
     });
     const publicReply = buildPublicCommentReply(result.reply, publicPricesEnabled());
     const publicSent = await sendPublicCommentReply(comment.commentId, publicReply);

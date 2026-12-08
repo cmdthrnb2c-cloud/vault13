@@ -759,7 +759,7 @@ function buildTurn(input: {
   const choosingDelivery = draft.awaiting === "delivery" && deliveryChoice(input.text) !== null;
   const matchedTopic = choosingDelivery ? null : asksFaq(input.text);
   const topic = matchedTopic === "movement" &&
-      slots.intent === "availability" &&
+      (slots.intent === "availability" || slots.intent === "price") &&
       Boolean(slots.productQuery)
     ? null
     : matchedTopic;
