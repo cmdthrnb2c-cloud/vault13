@@ -172,20 +172,31 @@ async function processIncoming(
       };
     }
 
-    await saveBotTurn(supabase, {
-      conversationId: claim.conversationId,
-      draft,
-      clearDraft,
-      customerName,
-      reply,
-      images,
-      intent,
-      needsFollowup: needsFollowup || !sent.ok || Boolean(handoff),
-      orderId,
-      sendStatus: sent.ok ? "sent" : "failed",
-      handoff,
-      metaMessageId: sent.ok ? sent.messageId : null,
-    });
+    try {
+      await saveBotTurn(supabase, {
+        conversationId: claim.conversationId,
+        draft,
+        clearDraft,
+        customerName,
+        reply,
+        images,
+        intent,
+        needsFollowup: needsFollowup || !sent.ok || Boolean(handoff),
+        orderId,
+        sendStatus: sent.ok ? "sent" : "failed",
+        handoff,
+        metaMessageId: sent.ok ? sent.messageId : null,
+      });
+    } catch (error) {
+      if (sent.ok) {
+        console.error(
+          "[instagram] reply was sent but the turn was not saved:",
+          error instanceof Error ? error.message : "unknown error"
+        );
+        return;
+      }
+      throw error;
+    }
   } catch (error) {
     await releaseClaim(supabase, message.mid);
     throw error;

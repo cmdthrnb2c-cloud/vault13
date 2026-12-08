@@ -182,6 +182,17 @@ export async function claimCustomerMessage(
   };
 }
 
+function isMissingProductColumn(error: { code?: string | null; message?: string | null } | null | undefined) {
+  if (!error) return false;
+  if (error.code === "42703" || error.code === "PGRST204") return true;
+  const message = (error.message ?? "").toLowerCase();
+  return message.includes("product_id") && (
+    message.includes("does not exist")
+    || message.includes("could not find")
+    || message.includes("schema cache")
+  );
+}
+
 export async function findOutgoingProductId(supabase: Client, metaMessageId: string) {
   const { data, error } = await supabase
     .from("ig_messages")
@@ -189,6 +200,7 @@ export async function findOutgoingProductId(supabase: Client, metaMessageId: str
     .eq("meta_message_id", metaMessageId)
     .eq("direction", "out")
     .maybeSingle();
+  if (error && isMissingProductColumn(error)) return null;
   if (error) throw error;
   const id = Number(data?.product_id);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
@@ -311,17 +323,23 @@ export async function saveBotTurn(
   if (error) throw error;
 
   const productId = input.draft.productId;
-  const { error: messageError } = await supabase.from("ig_messages").insert({
+  const row = {
     conversation_id: input.conversationId,
     meta_message_id: input.metaMessageId ?? null,
-    product_id: Number.isSafeInteger(productId) && (productId ?? 0) > 0 ? productId : null,
-    direction: "out",
-    sender: "bot",
+    direction: "out" as const,
+    sender: "bot" as const,
     body: input.reply,
     attachments: input.images.map((url) => ({ type: "image", url })),
     intent: input.intent,
     send_status: input.sendStatus,
+  };
+  let { error: messageError } = await supabase.from("ig_messages").insert({
+    ...row,
+    product_id: Number.isSafeInteger(productId) && (productId ?? 0) > 0 ? productId : null,
   });
+  if (messageError && isMissingProductColumn(messageError)) {
+    ({ error: messageError } = await supabase.from("ig_messages").insert(row));
+  }
   if (messageError) throw messageError;
 }
 
