@@ -7,7 +7,7 @@ import {
 } from "@/lib/instagram/catalog";
 import { mergeSlots, parseCustomerMessage, type IntentName, type ModelSlots, type Slots } from "@/lib/instagram/intent";
 import { aiFailureLogContext } from "@/lib/instagram/ai";
-import { aiReplyIsGrounded, sellerFactSheet } from "@/lib/instagram/faq";
+import { aiReplyRejection, paymentDetails, sellerFactSheet, type ReplyFacts } from "@/lib/instagram/faq";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { groundedReply, orderSavedReply, planTurn, type IgOrderRequest, type TurnPlan } from "@/lib/instagram/plan";
 import type { ConversationTurn, Draft } from "@/lib/instagram/types";
@@ -60,10 +60,31 @@ function discussedProducts(catalog: BotProduct[], draft: Draft, text: string) {
   return products;
 }
 
-function logAiFallback(stage: "intent" | "reply", error?: unknown, reason?: string) {
+function catalogFacts(catalog: BotProduct[]): ReplyFacts {
+  const prices: number[] = [];
+  const stocks: number[] = [];
+  for (const product of catalog) {
+    const price = linePrice(product);
+    if (price) prices.push(price);
+    stocks.push(product.stock);
+    for (const variant of product.variants) {
+      if (variant.price) prices.push(variant.price);
+      for (const size of variant.sizes) stocks.push(size.stock);
+    }
+  }
+  return {
+    prices,
+    stocks,
+    phones: ["97078707"],
+    accounts: [paymentDetails().number.replace(/\D/g, "")],
+  };
+}
+
+function logAiFallback(stage: "intent" | "reply", error?: unknown, reason?: string, detail?: string) {
   console.warn("[instagram] AI fallback", {
     stage,
     ...(error ? aiFailureLogContext(error) : { reason: reason ?? "no_usable_result" }),
+    ...(detail ? { detail } : {}),
   });
 }
 
@@ -277,6 +298,7 @@ export async function runCustomerTurn(input: {
     lastReply: input.lastReply,
     alreadyHandedOff: input.alreadyHandedOff,
     contextProductId: input.contextProductId,
+    deferFaq: Boolean(input.compose),
     slots,
   });
   let orderId: number | null = null;
@@ -325,12 +347,15 @@ export async function runCustomerTurn(input: {
     plan.reply &&
     !plan.skipSend &&
     !plan.order &&
+    !plan.handoff &&
+    plan.intent !== "handoff" &&
     plan.intent !== "confirm" &&
     plan.intent !== "decline" &&
     !input.draft.awaiting
   );
   if (modelMayWrite && input.compose) {
     const facts = sellerFactSheet(discussedProducts(input.catalog, input.draft, spoken));
+    const allowed = catalogFacts(input.catalog);
     const request = {
       customerText: spoken,
       turns: turns.slice(-10),
@@ -338,19 +363,19 @@ export async function runCustomerTurn(input: {
     };
     try {
       let written = await input.compose({ ...request, feedback: null });
-      if (!written || !aiReplyIsGrounded(facts, written)) {
+      let failure = written ? aiReplyRejection(written, allowed) : "empty";
+      if (failure) {
+        logAiFallback("reply", undefined, "rewrite_failed_fact_check", failure);
         written = await input.compose({
           ...request,
-          feedback: "Rejected. Use only numbers and claims that appear in the facts. Do not say a watch is original, waterproof, or never rusts.",
+          feedback: `Rejected ${failure}. A price must match the catalog, a stock count must match the database, and the phone must be 97078707. Ages, model numbers, and casual numbers are allowed.`,
         });
+        failure = written ? aiReplyRejection(written, allowed) : "empty";
       }
-      if (written && aiReplyIsGrounded(facts, written)) {
-        const reply = plan.reply.includes("биет дэлгүүргүй")
-          ? written.split("\n").filter((line) => line.trim() !== "Эзэн тантай холбогдоно.").join("\n").trim()
-          : written;
-        plan = { ...plan, reply };
-      } else {
-        logAiFallback("reply", undefined, "rewrite_failed_fact_check");
+      if (written && !failure) {
+        plan = { ...plan, reply: written.trim() };
+      } else if (failure && failure !== "empty") {
+        logAiFallback("reply", undefined, "rewrite_failed_fact_check", failure);
       }
     } catch (error) {
       logAiFallback("reply", error);

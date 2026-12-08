@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createShopAi } from "@/lib/instagram/ai";
 import type { BotProduct } from "@/lib/instagram/catalog";
-import { LOCATION_ANSWER, sellerFactSheet } from "@/lib/instagram/faq";
+import { aiReplyRejection, LOCATION_ANSWER, sellerFactSheet } from "@/lib/instagram/faq";
 import { planTurn } from "@/lib/instagram/plan";
 import { runCustomerTurn } from "@/lib/instagram/turn";
 
@@ -97,6 +97,88 @@ describe("owner follow-ups stay human", () => {
     expect(turn.reply).toContain("97078707");
     expect(turn.reply).not.toContain("олдсонгүй");
     expect(turn.reply).not.toContain("«эзэн»");
+  });
+});
+
+describe("a recommendation is answered as a whole message", () => {
+  const watches: BotProduct[] = [1, 2, 3, 4].map((id) => ({
+    ...omega,
+    id,
+    name: `WATCH ${id}`,
+    price: 250000 + id * 1000,
+    stock: id,
+  }));
+
+  it("does not send the location script when the customer also asks for a model", async () => {
+    const written = "23 настай офисын хүнд WATCH 1 251000₮ зүгээр шүү. Ямар хэв маяг таалагддаг вэ?";
+    const turn = await runCustomerTurn({
+      text: "Zaa bayrlalaa margaash holbgdy 23 nastai office in ajiltand ymr zagwar zugeer we",
+      draft: {},
+      catalog: watches,
+      placeOrder: async () => {
+        throw new Error("A recommendation must not place an order.");
+      },
+      compose: async () => written,
+    });
+    expect(turn.reply).toBe(written);
+    expect(turn.reply).not.toContain("биет дэлгүүргүй");
+  });
+
+  it("allows an age and does not dump the catalog when the fact check passes", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const written = "23 настай хүнд WATCH 2 252000₮ таарна. Ямар хэв маяг вэ?";
+    const turn = await runCustomerTurn({
+      text: "23n nastaj hund ymar zagwar tohiroh we",
+      draft: {},
+      catalog: watches,
+      placeOrder: async () => {
+        throw new Error("A recommendation must not place an order.");
+      },
+      compose: async () => written,
+    });
+    expect(turn.reply).toBe(written);
+    expect(turn.reply).not.toContain("WATCH 4");
+    expect(warn.mock.calls.flat().join(" ")).not.toContain("rewrite_failed_fact_check");
+  });
+
+  it("retries once naming the bad price, then suggests only a few real models", async () => {
+    const feedback: Array<string | null> = [];
+    const turn = await runCustomerTurn({
+      text: "23n nastaj hund ymar zagwar tohiroh we",
+      draft: {},
+      catalog: watches,
+      placeOrder: async () => {
+        throw new Error("A rejected reply must not place an order.");
+      },
+      compose: async (input) => {
+        feedback.push(input.feedback);
+        return "Энэ цаг 999999₮.";
+      },
+    });
+    expect(feedback).toHaveLength(2);
+    expect(feedback[1]).toContain("price:999999");
+    expect(turn.reply).toContain("WATCH 1");
+    expect(turn.reply).toContain("251,000");
+    expect(turn.reply).toContain("Ямар хэв маяг");
+    expect(turn.reply).not.toContain("WATCH 4");
+    expect(turn.reply).not.toContain("999999");
+    expect(turn.reply).not.toContain("биет дэлгүүргүй");
+  });
+
+  it("rejects only a wrong price, stock, phone, account, or forbidden claim", () => {
+    const allowed = {
+      prices: [350000],
+      stocks: [5],
+      phones: ["97078707"],
+      accounts: ["340005005048408917"],
+    };
+    expect(aiReplyRejection("23 настай, POWERMATIC 80 зүгээр.", allowed)).toBeNull();
+    expect(aiReplyRejection("Үнэ 350000₮, 5 ширхэг бэлэн. 97078707.", allowed)).toBeNull();
+    expect(aiReplyRejection("Үнэ 999999₮.", allowed)).toBe("price:999999");
+    expect(aiReplyRejection("12 ширхэг үлдсэн.", allowed)).toBe("stock:12");
+    expect(aiReplyRejection("Утас 99112233.", allowed)).toBe("phone:99112233");
+    expect(aiReplyRejection("Данс 1111222233334444.", allowed)).toBe("account:1111222233334444");
+    expect(aiReplyRejection("Албан ёсны оригинал.", allowed)).toBe("forbidden_claim");
   });
 });
 
