@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      POSTGRES_TEST_DATABASE_URL: postgresql://postgres@localhost:5432/postgres?sslmode=disable
+      PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: ESLint changed files
+        run: >-
+          git diff --name-only --diff-filter=ACMR -z
+          "$PR_BASE_SHA"...HEAD --
+          '*.js' '*.jsx' '*.ts' '*.tsx' '*.mjs' '*.cjs'
+          | xargs -0 -r npx eslint
+
+      - name: Next.js production build
+        run: npm run build
+
+      - name: Unit tests
+        run: npx vitest run --exclude tests/instagram-order.integration.test.ts
+
+      - name: Instagram webhook regression tests
+        run: >-
+          npx vitest run
+          tests/instagram-webhook.test.ts
+          tests/instagram-webhook-save.test.ts
+          tests/instagram-comments.test.ts
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends postgresql-client
+
+      - name: PostgreSQL order integration test
+        run: npx vitest run tests/instagram-order.integration.test.ts
