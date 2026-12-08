@@ -2,9 +2,11 @@ import { PREORDER_ARRIVAL_DAYS } from "@/lib/commerce";
 import { formatMnt } from "@/lib/instagram/money";
 import {
   availableColors,
+  colorKey,
   findProducts,
   isPurchasable,
   linePrice,
+  productHasColor,
   matchSize,
   matchVariant,
   normalizeText,
@@ -672,6 +674,7 @@ const NOT_A_PRODUCT_NAME = new Set([
   "усны", "гэсэн", "шүү", "дээ", "яг",
   "шуурхай", "энгийн", "компани", "хаана", "байдаг", "дэлгүүр", "очиж", "үзэж", "ирж", "авч",
   "буцааж", "буцаалт", "сольж", "лац", "бүрхүүл", "эзэн", "эзэнтэй", "хүн", "хэн",
+  "өнгийн", "өнгө", "гэдэг", "чамаас", "маргааш", "нээх", "хэдээс",
 ]);
 
 function isProductQuestion(intent: IntentName | undefined) {
@@ -690,8 +693,42 @@ function isNamedProductQuery(query: string | null, catalog: BotProduct[], intent
 
 function asksAboutOwner(text: string) {
   const normalized = normalizeText(normalizeCustomerText(text));
-  if (/хүнтэй|эзэнтэй|холбогдмоор|холбооч/.test(normalized)) return false;
-  return /(^| )эзэн( |$)|ямар эзэн|аль эзэн/.test(normalized);
+  if (/асуу|гэдэг|биш/.test(normalized)) return false;
+  return /ямар эзэн|аль эзэн|хэн эзэн|эзэн хэн/.test(normalized);
+}
+
+function asksWhenToVisit(text: string) {
+  const normalized = normalizeText(normalizeCustomerText(text));
+  return /маргааш|нээх|хэдээс|очиж үз|ирж үз/.test(normalized);
+}
+
+const COLOR_LABEL: Record<string, string> = {
+  black: "Хар",
+  white: "Цагаан",
+  blue: "Цэнхэр",
+  red: "Улаан",
+  green: "Ногоон",
+  grey: "Саарал",
+  brown: "Бор",
+  beige: "Шаргал",
+  gold: "Алт",
+  silver: "Мөнгө",
+  pink: "Ягаан",
+  navy: "Хар хөх",
+};
+
+function colorBrowseReply(catalog: BotProduct[], color: string) {
+  const key = colorKey(color);
+  const label = (key && COLOR_LABEL[key]) || color;
+  const watches = catalog.filter((product) =>
+    product.category.toUpperCase() === "WATCHES" && isPurchasable(product)
+  );
+  const matched = watches.filter((product) =>
+    productHasColor(product, color) ||
+    normalizeText(`${product.name} ${product.description}`).includes(normalizeText(color))
+  );
+  if (matched.length === 0) return `${label} өнгөөр тусдаа загвар тэмдэглээгүй. Нэрийг нь хэлбэл шалгана.`;
+  return shortProductList(matched, `${label} өнгийн бэлэн цаг:`);
 }
 
 function asksFaq(text: string) {
@@ -774,8 +811,22 @@ function buildTurn(input: {
 
   if (!draft.awaiting && asksAboutOwner(input.text)) {
     return {
-      ...shell("availability", draft),
+      ...shell("unknown", draft),
       reply: "Эзэнтэй 97078707 дугаараар холбогдож болно.",
+    };
+  }
+
+  if (!draft.awaiting && asksWhenToVisit(input.text)) {
+    return {
+      ...shell("unknown", draft),
+      reply: LOCATION_ANSWER,
+    };
+  }
+
+  if (!draft.awaiting && /гэдэг|асуу/.test(normalizeText(normalizeCustomerText(input.text)))) {
+    return {
+      ...shell("unknown", draft),
+      reply: "За, цагны нэр биш байж. Загвар, үнэ, эсвэл хүргэлт гээд асуугаарай.",
     };
   }
 
@@ -882,6 +933,18 @@ function buildTurn(input: {
     return reprompt(draft, slots.intent);
   }
 
+  if (
+    !draft.awaiting &&
+    slots.color &&
+    (slots.category === "WATCHES" || slots.intent === "availability" || slots.intent === "colors") &&
+    !isNamedProductQuery(slots.productQuery, input.catalog, slots.intent)
+  ) {
+    return {
+      ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
+      reply: colorBrowseReply(input.catalog, slots.color),
+    };
+  }
+
   const selection = selectProduct(input.catalog, slots, draft);
   if (selection.kind === "none") {
     if (isNamedProductQuery(slots.productQuery, input.catalog, slots.intent)) {
@@ -916,11 +979,17 @@ export function planTurn(input: {
 }): TurnPlan {
   const plan = buildTurn(input);
   let reply = dedupeLines(plan.reply.trim());
-  const locationAnswer = reply.includes("биет дэлгүүргүй");
+  const skipOwnerNote = reply.includes("биет дэлгүүргүй")
+    || reply.includes("олдсонгүй")
+    || reply.includes("97078707")
+    || reply.includes("өнгийн бэлэн цаг")
+    || reply.includes("тусдаа загвар")
+    || reply.includes("юугаар туслах")
+    || reply.includes("цагны нэр биш");
   if (
     input.alreadyHandedOff &&
     reply &&
-    !locationAnswer &&
+    !skipOwnerNote &&
     ["availability", "price", "colors", "sizes", "pictures"].includes(plan.intent) &&
     !reply.toLowerCase().includes(OWNER_NOTE.toLowerCase())
   ) {

@@ -336,7 +336,7 @@ describe("optional model polish stays grounded", () => {
     try {
       const ai = createShopAi();
       await expect(ai?.polishReply("Сайн байна уу.")).rejects.toThrow(/AI provider/);
-      expect(warn).toHaveBeenCalledWith("[instagram] AI request failed: 503");
+      expect(warn).toHaveBeenCalledWith("[instagram] AI request failed: 503 no");
     } finally {
       fetchMock.mockRestore();
       warn.mockRestore();
