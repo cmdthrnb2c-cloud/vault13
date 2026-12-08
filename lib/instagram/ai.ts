@@ -102,11 +102,26 @@ export const POLISH_SYSTEM = [
 
 export function extractionInput(text: string, draft: Draft, turns: ConversationTurn[]) {
   return {
-    message: text,
+    message: text.slice(0, 500),
     awaiting: draft.awaiting ?? null,
-    recentTurns: turns.slice(-6),
+    recentTurns: turns.slice(-10).map((turn) => ({
+      role: turn.role,
+      text: turn.text.slice(0, 300),
+    })),
   };
 }
+
+export const SELLER_SYSTEM = [
+  "You are the person who sells watches for VAULT13 on Instagram.",
+  "Write the customer reply yourself in Mongolian Cyrillic. Friendly, casual, and professional, short like a real seller.",
+  "Ask one natural follow-up question when it helps.",
+  "Use only the facts in the user message: owner policy and catalog rows. Never invent a price, stock count, date, phone, or account number.",
+  "Never say a watch is fully waterproof, never rusts, the glass never breaks, color never fades, it lasts forever, or it is an official original.",
+  "If they ask whether a watch is authentic or official, or they complain, say the owner will reply. Do not decide it yourself.",
+  "The location answer already tells them to call 97078707. Do not add «Эзэн тантай холбогдоно.»",
+  "A question like «ямар эзэн» is about who to call, not a product name. Tell them 97078707.",
+  "Return JSON only: {\"reply\":\"...\"}.",
+].join(" ");
 
 function aiConfig() {
   const provider = (process.env.AI_PROVIDER ?? "openai").trim().toLowerCase();
@@ -147,10 +162,7 @@ function parseAssistantMessage(payload: unknown, provider: string, model: string
   if (choice.message.role !== undefined && choice.message.role !== "assistant") {
     throw new AiProviderError(provider, model, "invalid_response");
   }
-  const rawContent = choice.message.content;
-  if (rawContent !== undefined && rawContent !== null && typeof rawContent !== "string") {
-    throw new AiProviderError(provider, model, "invalid_response");
-  }
+  const rawContent = messageText(choice.message.content);
 
   let toolCalls: ChatToolCall[] | undefined;
   if (choice.message.tool_calls !== undefined) {
@@ -179,7 +191,7 @@ function parseAssistantMessage(payload: unknown, provider: string, model: string
     });
   }
 
-  const content = typeof rawContent === "string" ? rawContent : null;
+  const content = rawContent;
   if (!content?.trim() && !toolCalls?.length) {
     throw new AiProviderError(provider, model, "empty_model_response");
   }
@@ -189,6 +201,17 @@ function parseAssistantMessage(payload: unknown, provider: string, model: string
     content,
     ...(toolCalls ? { tool_calls: toolCalls } : {}),
   };
+}
+
+function messageText(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value)) return null;
+  const text = value.flatMap((part) => {
+    if (typeof part === "string") return [part];
+    if (isRecord(part) && typeof part.text === "string") return [part.text];
+    return [];
+  }).join("");
+  return text || null;
 }
 
 function parseSearchCatalogArgs(value: string): SearchCatalogArgs | null {
@@ -245,7 +268,34 @@ function groundModelSlots(slots: ModelSlots | null, catalog: BotProduct[]): Mode
   };
 }
 
-async function complete(messages: ChatMessage[], tools?: unknown[]) {
+function logNoUsableResult(detail: string, content?: string) {
+  console.warn("[instagram] AI fallback", {
+    stage: "intent",
+    reason: "no_usable_result",
+    detail,
+    ...(content ? { content: content.slice(0, 200) } : {}),
+  });
+}
+
+function interpretModelContent(content: string | null, products: BotProduct[]) {
+  const text = (content ?? "").trim();
+  const preview = text.replace(/\s+/g, " ").slice(0, 200);
+  if (!text || !text.includes("{")) {
+    return { slots: null as ModelSlots | null, detail: "no_json_content" as const, preview };
+  }
+  const parsed = parseJsonContent(text);
+  const slots = parseModelSlots(parsed);
+  if (!parsed || !slots?.intent) {
+    return { slots: null, detail: "parse_failed" as const, preview };
+  }
+  const grounded = groundModelSlots(slots, products);
+  if (!grounded?.intent) {
+    return { slots: null, detail: "grounding_rejected" as const, preview };
+  }
+  return { slots: grounded, detail: "ok" as const, preview };
+}
+
+async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = false) {
   const config = aiConfig();
   if (!config) return null;
 
@@ -261,7 +311,9 @@ async function complete(messages: ChatMessage[], tools?: unknown[]) {
         model: config.model,
         temperature: 0,
         messages,
-        ...(tools ? { tools } : {}),
+        ...(jsonMode
+          ? { tool_choice: "none", response_format: { type: "json_object" } }
+          : tools ? { tools } : {}),
       }),
       signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     });
@@ -321,34 +373,72 @@ export function createShopAi(catalogForTools?: BotProduct[]) {
         { role: "user", content: JSON.stringify(extractionInput(text, draft, turns)) },
       ];
 
-      for (let step = 0; step < 3; step += 1) {
-        const message = await complete(messages, [EXTRACT_TOOL]);
+      const read = (message: ChatMessage | null) => {
         if (!message) return null;
-        const calls = message.tool_calls ?? [];
-        if (calls.length === 0) {
-          return groundModelSlots(parseModelSlots(parseJsonContent(message.content)), products);
-        }
+        if ((message.tool_calls ?? []).length > 0 && !message.content?.includes("{")) return "tool" as const;
+        return interpretModelContent(message.content, products);
+      };
 
-        messages.push({
-          role: "assistant",
-          content: message.content,
-          tool_calls: calls,
-        });
-        for (const call of calls) {
-          const args = call.function.name === "search_catalog"
-            ? parseSearchCatalogArgs(call.function.arguments)
-            : null;
-          const result = args
-            ? searchCatalog(products, args)
-            : [];
-          messages.push({
-            role: "tool",
-            tool_call_id: call.id,
-            content: JSON.stringify(result),
-          });
-        }
+      const first = await complete(messages, [EXTRACT_TOOL]);
+      if (!first) return null;
+      const calls = first.tool_calls ?? [];
+      if (calls.length === 0) {
+        const interpreted = interpretModelContent(first.content, products);
+        if (!interpreted.slots) logNoUsableResult(interpreted.detail, interpreted.preview);
+        return interpreted.slots;
       }
-      return null;
+
+      messages.push({
+        role: "assistant",
+        content: first.content,
+        tool_calls: calls,
+      });
+      for (const call of calls) {
+        const args = call.function.name === "search_catalog"
+          ? parseSearchCatalogArgs(call.function.arguments)
+          : null;
+        const result = args
+          ? searchCatalog(products, args)
+          : [];
+        messages.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: JSON.stringify(result),
+        });
+      }
+
+      const finalMessage = await complete(messages, undefined, true);
+      const finalRead = read(finalMessage);
+      if (finalRead === "tool" || !finalRead) {
+        logNoUsableResult("tools_loop_exhausted");
+        return null;
+      }
+      if (!finalRead.slots) logNoUsableResult(finalRead.detail, finalRead.preview);
+      return finalRead.slots;
+    },
+    async composeReply(input: {
+      customerText: string;
+      turns: ConversationTurn[];
+      facts: string;
+      feedback?: string | null;
+    }): Promise<string | null> {
+      const message = await complete([
+        { role: "system", content: SELLER_SYSTEM },
+        {
+          role: "user",
+          content: JSON.stringify({
+            customerText: input.customerText.slice(0, 500),
+            recentTurns: input.turns.slice(-10).map((turn) => ({
+              role: turn.role,
+              text: turn.text.slice(0, 300),
+            })),
+            facts: input.facts,
+            ...(input.feedback ? { feedback: input.feedback } : {}),
+          }),
+        },
+      ], undefined, true);
+      const parsed = parseJsonContent(message?.content ?? null) as { reply?: unknown } | null;
+      return typeof parsed?.reply === "string" ? parsed.reply.trim() : null;
     },
     async polishReply(reply: string): Promise<string | null> {
       const message = await complete([

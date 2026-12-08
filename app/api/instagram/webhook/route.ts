@@ -124,6 +124,9 @@ async function processIncoming(
         interpret: ai
           ? (value, currentDraft, products, turns) => ai.extractSlots(value, currentDraft, products, turns)
           : undefined,
+        compose: ai
+          ? (request) => ai.composeReply(request)
+          : undefined,
         polish: ai ? (reply) => ai.polishReply(reply) : undefined,
       });
       reply = result.reply;
@@ -232,6 +235,9 @@ async function processComment(
       interpret: ai
         ? (value, currentDraft, products, turns) =>
             ai.extractSlots(value, currentDraft, products, turns)
+        : undefined,
+      compose: ai
+        ? (request) => ai.composeReply(request)
         : undefined,
       polish: ai ? (reply) => ai.polishReply(reply) : undefined,
     });

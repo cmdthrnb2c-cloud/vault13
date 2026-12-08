@@ -1,11 +1,13 @@
 import {
   findProducts,
+  linePrice,
   matchSize,
   matchVariant,
   type BotProduct,
 } from "@/lib/instagram/catalog";
 import { mergeSlots, parseCustomerMessage, type IntentName, type ModelSlots, type Slots } from "@/lib/instagram/intent";
 import { aiFailureLogContext } from "@/lib/instagram/ai";
+import { aiReplyIsGrounded, sellerFactSheet } from "@/lib/instagram/faq";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { groundedReply, orderSavedReply, planTurn, type IgOrderRequest, type TurnPlan } from "@/lib/instagram/plan";
 import type { ConversationTurn, Draft } from "@/lib/instagram/types";
@@ -39,6 +41,24 @@ const MODEL_CONTROL_INTENTS = new Set<TurnPlan["intent"]>([
   "handoff",
 ]);
 const FAQ_INTENTS = new Set<TurnPlan["intent"]>(["warranty", "quality", "delivery", "water_resistance"]);
+
+function discussedProducts(catalog: BotProduct[], draft: Draft, text: string) {
+  const current = draft.productId
+    ? catalog.find((product) => product.id === draft.productId) ?? null
+    : null;
+  const matched = findProducts(catalog, { productQuery: text, category: null, color: null });
+  const seen = new Set<number>();
+  const products: { name: string; price: number; stock: number }[] = [];
+  for (const product of [current, ...matched]) {
+    if (!product || seen.has(product.id)) continue;
+    seen.add(product.id);
+    const price = linePrice(product) ?? 0;
+    if (price <= 0) continue;
+    products.push({ name: product.name, price, stock: product.stock });
+    if (products.length === 4) break;
+  }
+  return products;
+}
 
 function logAiFallback(stage: "intent" | "reply", error?: unknown, reason?: string) {
   console.warn("[instagram] AI fallback", {
@@ -192,6 +212,12 @@ export async function runCustomerTurn(input: {
     turns: ConversationTurn[],
   ) => Promise<ModelSlots | null>;
   polish?: (reply: string, turns: ConversationTurn[]) => Promise<string | null>;
+  compose?: (input: {
+    customerText: string;
+    turns: ConversationTurn[];
+    facts: string;
+    feedback: string | null;
+  }) => Promise<string | null>;
 }): Promise<TurnPlan & { orderId: number | null }> {
   const turns = input.recentTurns ?? [];
   const spoken = normalizeCustomerText(input.text);
@@ -294,7 +320,42 @@ export async function runCustomerTurn(input: {
     }
   }
 
-  if (
+  const modelMayWrite = Boolean(
+    input.compose &&
+    plan.reply &&
+    !plan.skipSend &&
+    !plan.order &&
+    plan.intent !== "confirm" &&
+    plan.intent !== "decline" &&
+    !input.draft.awaiting
+  );
+  if (modelMayWrite && input.compose) {
+    const facts = sellerFactSheet(discussedProducts(input.catalog, input.draft, spoken));
+    const request = {
+      customerText: spoken,
+      turns: turns.slice(-10),
+      facts,
+    };
+    try {
+      let written = await input.compose({ ...request, feedback: null });
+      if (!written || !aiReplyIsGrounded(facts, written)) {
+        written = await input.compose({
+          ...request,
+          feedback: "Rejected. Use only numbers and claims that appear in the facts. Do not say a watch is original, waterproof, or never rusts.",
+        });
+      }
+      if (written && aiReplyIsGrounded(facts, written)) {
+        const reply = plan.reply.includes("биет дэлгүүргүй")
+          ? written.split("\n").filter((line) => line.trim() !== "Эзэн тантай холбогдоно.").join("\n").trim()
+          : written;
+        plan = { ...plan, reply };
+      } else {
+        logAiFallback("reply", undefined, "rewrite_failed_fact_check");
+      }
+    } catch (error) {
+      logAiFallback("reply", error);
+    }
+  } else if (
     input.polish &&
     plan.reply &&
     !plan.skipSend &&

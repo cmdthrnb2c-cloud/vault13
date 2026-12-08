@@ -107,7 +107,7 @@ async function recentConversationTurns(supabase: Client, conversationId: number)
     .select("direction, body")
     .eq("conversation_id", conversationId)
     .order("id", { ascending: false })
-    .limit(6);
+    .limit(10);
   if (error) throw error;
   return (data ?? []).reverse().flatMap((row) => {
     const text = typeof row.body === "string" ? row.body.trim() : "";
