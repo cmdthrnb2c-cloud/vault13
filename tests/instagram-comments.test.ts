@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { BotProduct } from "@/lib/instagram/catalog";
 import {
   buildPublicCommentReply,
   isNoiseComment,
@@ -48,6 +49,20 @@ const payload = {
   }],
 };
 
+const tissot: BotProduct = {
+  id: 8,
+  name: "Tissot",
+  category: "WATCHES",
+  price: 300000,
+  image: "",
+  images: [],
+  description: "",
+  stock: 2,
+  availability: "IN_STOCK",
+  listingStatus: "available",
+  variants: [],
+};
+
 describe("Instagram comments", () => {
   it("reads comments, drops duplicates, and ignores our own account", () => {
     const comments = readInboundComments(payload);
@@ -70,20 +85,21 @@ describe("Instagram comments", () => {
     expect(isNoiseComment("@friend үнэ?")).toBe(false);
   });
 
-  it("keeps the public reply short and can hide the price", () => {
-    const full = planTurn({ text: "How much is the Tissot?", draft: {}, catalog: [] });
+  it("uses Supabase product facts and can hide the public price", () => {
+    const full = planTurn({ text: "How much is the Tissot?", draft: {}, catalog: [tissot] });
     expect(full.reply).toContain(formatMnt(300000));
-    expect(full.handoff?.reason).toBe("out_of_stock");
+    expect(full.handoff).toBeNull();
 
     const shown = buildPublicCommentReply(full.reply, true);
     expect(shown).toContain("Дэлгэрэнгүйг DM-ээр илгээлээ");
     expect(shown).toContain("₮");
     const hidden = buildPublicCommentReply(full.reply, publicPricesEnabled("false"));
     expect(hidden).not.toContain("₮");
-    expect(hidden).toContain("бэлэн байхгүй, захиалгаар ирнэ");
+    expect(hidden).toContain("Tissot");
 
     const unknown = planTurn({ text: "Do you have a Patek?", draft: {}, catalog: [] });
-    expect(unknown.handoff?.reason).toBe("unknown_product");
+    expect(unknown.handoff).toBeNull();
+    expect(unknown.reply).toContain("каталогоос олдсонгүй");
     expect(buildPublicCommentReply(unknown.reply, true)).not.toMatch(/\d/);
 
     expect(privateCommentBody("555", full.reply)).toEqual({

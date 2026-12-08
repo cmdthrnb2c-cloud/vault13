@@ -1,5 +1,4 @@
 import { formatMnt } from "@/lib/instagram/money";
-import { matchStoreFact, type StoreFact } from "@/lib/instagram/store-facts";
 
 export type HandoffReason = "out_of_stock" | "unknown_product" | "manual_order" | "human" | "unanswered";
 
@@ -8,42 +7,26 @@ export type Handoff = {
   summary: string;
 };
 
-const ORDER_PHRASE = "одоогоор бэлэн байхгүй, захиалгаар ирнэ";
-
 export function outOfStockReply(name: string, price: number | null, summary: string) {
   const priceText = price && price > 0 ? ` Үнэ ${formatMnt(price)}.` : "";
   return {
-    reply: `«${name}» ${ORDER_PHRASE}.${priceText} Хэзээ ирэхийг би хэлэхгүй. Эзэн тантай холбогдоно.`,
+    reply: `«${name}» одоогоор үлдэгдэлгүй байна.${priceText} Захиалгаар ирэх эсэхийг эзнээс тодруулъя.`,
     handoff: { reason: "out_of_stock" as const, summary },
   };
 }
 
 export function unknownProductReply(summary: string) {
   return {
-    reply: `За, энэ бараа ${ORDER_PHRASE}. Үнэ, ирэх хугацааг мэдэхгүй тул эзэн тантай холбогдоно.`,
-    handoff: { reason: "unknown_product" as const, summary },
+    reply: `«${summary}» одоогийн каталогоос олдсонгүй. Үнэ, үлдэгдэл, захиалгын боломжийг таамаглахгүй. Өөр нэрээр бичээд үзээрэй.`,
+    handoff: null,
   };
 }
 
-export function carriedFactReply(fact: StoreFact, intent: string) {
-  const summary = fact.name;
-  if (!fact.inStock) return outOfStockReply(fact.name, fact.price, summary);
-
-  const lines = [`«${fact.name}» бэлэн байна. Үнэ ${formatMnt(fact.price)}.`];
-  if (fact.compareAtPrice) lines.push(`Өмнөх үнэ ${formatMnt(fact.compareAtPrice)} байсан.`);
-  if (fact.note) lines.push(fact.note);
-  if (intent === "buy") {
-    lines.push("Энэ цаг одоогийн захиалгын хүснэгтэд байхгүй тул эзэн захиалгыг авна.");
-    return {
-      reply: lines.join("\n"),
-      handoff: { reason: "manual_order" as const, summary },
-    };
-  }
-  return { reply: lines.join("\n"), handoff: null };
-}
-
-export function factForQuery(query: string | null) {
-  return matchStoreFact(query);
+export function unknownProductPurchaseReply(summary: string) {
+  return {
+    reply: `«${summary}» одоогийн каталогоос олдсонгүй. Захиалгын боломжийг таамаглахгүй; хүсвэл эзнээс тодруулж өгье.`,
+    handoff: { reason: "unknown_product" as const, summary },
+  };
 }
 
 export function ownerHandoffText(input: {

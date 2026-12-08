@@ -40,7 +40,7 @@ export const GROUNDED_FACTS = [
 ].join(" ");
 
 const TOPICS: { id: FaqTopic; words: string[] }[] = [
-  { id: "water", words: ["усны", "ус хамгаалалт", "water", "resistance", "усан дотор"] },
+  { id: "water", words: ["усны", "ус хамгаалалт", "усанд", "water", "resistance", "усан дотор"] },
   { id: "movement", words: ["автомат", "кварц", "механизм", "automatic", "quartz", "батарей"] },
   { id: "quality", words: ["чанар", "чанартай", "чанарын", "quality", "материал", "материалатай", "904l"] },
   { id: "delivery", words: ["хүргэлт", "хүргэлттэй", "хүргэлтийн", "delivery", "shipping"] },
@@ -149,13 +149,18 @@ export function movementReply(product: BotProduct | null) {
 }
 
 export function waterReply(product: BotProduct | null) {
-  const meters = product?.description.match(/(\d+)\s*м/i);
+  const meters = product?.description.match(
+    /(?:усны хамгаалалт(?:тай)?[^.\n]{0,24}?(\d+)\s*м|(\d+)\s*м[^.\n]{0,24}?усны хамгаалалт)/i,
+  );
   if (product && meters) {
-    return { handoff: false, reply: `«${product.name}» ${meters[1]}м усны хамгаалалттай.` };
+    return { handoff: false, needsFollowup: false, reply: `«${product.name}» ${meters[1] ?? meters[2]}м усны хамгаалалттай.` };
   }
   return {
-    handoff: true,
-    reply: `Усны хамгаалалт загвар бүрт өөр. ${product ? `«${product.name}»-ийн тоо каталогт алга. ` : ""}Эзэн шалгаад хэлнэ.`,
+    handoff: false,
+    needsFollowup: !product,
+    reply: product
+      ? `«${product.name}»-ийн усны хамгаалалтын үзүүлэлт каталогт алга. Усанд зүүж болох эсэхийг баттай хэлэхгүй.`
+      : `Ямар загварын цаг вэ? Усны хамгаалалт загвар бүрт өөр тул загварын нэрийг хэлбэл шалгаж өгье.`,
   };
 }
 

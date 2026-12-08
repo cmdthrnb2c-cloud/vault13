@@ -26,18 +26,12 @@ const catalog: BotProduct[] = [
 
 function expectWatchMenu(reply: string) {
   expect(reply).toContain("Бэлэн цагнууд");
-  expect(reply).toContain("Rolex");
-  expect(reply).toContain(formatMnt(250000));
-  expect(reply).toContain("Omega");
-  expect(reply).toContain(formatMnt(350000));
-  expect(reply).toContain("TOMI");
-  expect(reply).toContain(formatMnt(128000));
   expect(reply).toContain("Seiko 5");
   expect(reply).toContain(formatMnt(180000));
-  expect(reply).toContain("Бас 1 загвар байна.");
   expect(reply).toContain("Нэрийг нь хэлбэл дэлгэрүүлнэ.");
   expect(reply.length).toBeLessThan(400);
-  expect(reply).not.toMatch(/сахиус|бөгж|бугуйвч|Tissot/);
+  expect(reply).not.toMatch(/сахиус|бөгж|бугуйвч|Tissot|Rolex|Omega|TOMI/);
+  expect(reply).not.toMatch(/250,000|350,000|128,000/);
   expect(reply).not.toContain("захиалгаар ирнэ");
 }
 
@@ -112,14 +106,14 @@ describe("which watches are in stock", () => {
   it("answers a named watch and a delivery question from Latin", () => {
     const rolex = planTurn({ text: "rolex hed ve", draft: {}, catalog });
     expect(rolex.reply).toContain("Rolex");
-    expect(rolex.reply).toContain(formatMnt(250000));
-    expect(rolex.reply).toContain("бэлэн");
+    expect(rolex.reply).toContain("каталогоос олдсонгүй");
+    expect(rolex.reply).not.toContain(formatMnt(250000));
     expect(rolex.reply).not.toMatch(/сахиус|Seiko/);
     expect(rolex.handoff).toBeNull();
 
     const omega = planTurn({ text: "omega bgaa yu", draft: {}, catalog });
-    expect(omega.reply).toContain(formatMnt(350000));
-    expect(omega.reply).toContain("бэлэн");
+    expect(omega.reply).toContain("каталогоос олдсонгүй");
+    expect(omega.reply).not.toContain(formatMnt(350000));
     expect(omega.handoff).toBeNull();
 
     const delivery = planTurn({ text: "hurgelt bga yu", draft: {}, catalog });
@@ -133,10 +127,10 @@ describe("which watches are in stock", () => {
     expect(delivery.handoff).toBeNull();
   });
 
-  it("still hands off a brand the store does not carry", () => {
+  it("does not invent availability or hand off for a brand absent from the catalog", () => {
     const asked = planTurn({ text: "patek bgaa yu", draft: {}, catalog });
-    expect(asked.reply).toContain("бэлэн байхгүй, захиалгаар ирнэ");
-    expect(asked.reply).not.toMatch(/\d/);
-    expect(asked.handoff?.reason).toBe("unknown_product");
+    expect(asked.reply).toContain("каталогоос олдсонгүй");
+    expect(asked.reply).not.toMatch(/\d|₮|эзэн тантай холбогдоно/i);
+    expect(asked.handoff).toBeNull();
   });
 });

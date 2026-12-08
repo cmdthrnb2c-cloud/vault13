@@ -85,7 +85,7 @@ describe("the live Omega follow-up", () => {
 });
 
 describe("questions without an approved answer", () => {
-  it("answers material and movement from the approved facts, and hands warranty to the owner", () => {
+  it("answers material and movement from approved facts without inventing warranty terms", () => {
     expect(FAQ.find((entry) => entry.id === "warranty")?.answer).toBeNull();
     expect(FAQ.find((entry) => entry.id === "payment")?.answer).toBeTruthy();
     expect(FAQ.find((entry) => entry.id === "delivery")?.answer).toContain("үнэгүй");
@@ -122,18 +122,20 @@ describe("questions without an approved answer", () => {
       draft: { productId: 11 },
       catalog: [{ ...omega, id: 11, description: "Дайвер цаг." }],
     });
-    expect(unknownWater.reply).toContain("Эзэн шалгаад хэлнэ");
-    expect(unknownWater.handoff?.reason).toBe("unanswered");
+    expect(unknownWater.reply).toContain("усны хамгаалалтын үзүүлэлт каталогт алга");
+    expect(unknownWater.reply).not.toMatch(/эзэн|холбогдоно/i);
+    expect(unknownWater.handoff).toBeNull();
 
     const warranty = planTurn({ text: "баталгаа байна уу", draft: { productId: omega.id }, catalog: [omega] });
-    expect(warranty.reply).toBe("Энийг эзэн тодорхой хэлж өгнө, удахгүй холбогдоно.");
-    expect(warranty.handoff?.reason).toBe("unanswered");
+    expect(warranty.reply).toBe("Баталгааны нөхцөл, хугацааны баталгаатай мэдээлэл одоогоор алга.");
+    expect(warranty.handoff).toBeNull();
   });
 
-  it("still hands off a brand the shop does not carry", () => {
+  it("does not invent availability or hand off for a brand absent from the catalog", () => {
     const asked = planTurn({ text: "patek bgaa yu", draft: {}, catalog: [omega] });
-    expect(asked.reply).toContain("захиалгаар ирнэ");
-    expect(asked.handoff?.reason).toBe("unknown_product");
+    expect(asked.reply).toContain("каталогоос олдсонгүй");
+    expect(asked.reply).not.toMatch(/захиалгаар ирнэ|эзэн тантай холбогдоно/i);
+    expect(asked.handoff).toBeNull();
   });
 });
 

@@ -1,4 +1,5 @@
 import { normalizeAvailability, parsePrice } from "@/lib/commerce";
+import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { matchStoreFact, type StoreFact } from "@/lib/instagram/store-facts";
 
 export type BotSize = { size: string; stock: number };
@@ -188,9 +189,7 @@ function tokensAlign(queryToken: string, nameToken: string) {
   return queryToken.length >= 3 && nameToken.startsWith(queryToken);
 }
 
-function scoreName(name: string, query: string) {
-  const normalizedName = normalizeText(name);
-  const normalizedQuery = normalizeText(query);
+function scoreNormalizedName(normalizedName: string, normalizedQuery: string) {
   if (!normalizedQuery) return 0;
   if (normalizedName === normalizedQuery) return 100;
 
@@ -210,6 +209,22 @@ function scoreName(name: string, query: string) {
   return hits.length;
 }
 
+function catalogTextForms(value: string) {
+  return [...new Set([
+    normalizeText(value),
+    normalizeText(normalizeCustomerText(value)),
+  ].filter(Boolean))];
+}
+
+function scoreName(name: string, query: string) {
+  return Math.max(
+    ...catalogTextForms(name).flatMap((nameForm) =>
+      catalogTextForms(query).map((queryForm) => scoreNormalizedName(nameForm, queryForm))
+    ),
+    0,
+  );
+}
+
 export function productMatchesFact(product: BotProduct, fact: Pick<StoreFact, "aliases">) {
   const tokens = new Set(textTokens(product.name));
   return fact.aliases.some((alias) => {
@@ -219,17 +234,31 @@ export function productMatchesFact(product: BotProduct, fact: Pick<StoreFact, "a
 }
 
 function rankByName(pool: BotProduct[], query: string) {
-  const scored = pool
-    .map((product) => ({ product, score: scoreName(product.name, query) }))
-    .filter((entry) => entry.score > 0)
-    .sort((left, right) => right.score - left.score || left.product.id - right.product.id);
+  const rank = (searchText: (product: BotProduct) => string) => {
+    const scored = pool
+      .map((product) => ({ product, score: scoreName(searchText(product), query) }))
+      .filter((entry) => entry.score > 0)
+      .sort((left, right) => right.score - left.score || left.product.id - right.product.id);
 
-  if (scored.length === 0) return [];
-  const top = scored[0].score;
-  return scored
-    .filter((entry) => entry.score === top || entry.score >= top - 1)
-    .slice(0, 8)
-    .map((entry) => entry.product);
+    if (scored.length === 0) return [];
+    const top = scored[0].score;
+    return scored
+      .filter((entry) => entry.score === top || entry.score >= top - 1)
+      .slice(0, 8)
+      .map((entry) => entry.product);
+  };
+
+  const named = rank((product) => product.name);
+  if (named.length > 0) return named;
+
+  return rank((product) => {
+    const details = `${product.name} ${product.description}`;
+    return /автомат/i.test(details)
+      ? `${details} automatic`
+      : /automatic/i.test(details)
+        ? `${details} автомат`
+        : details;
+  });
 }
 
 export function findProducts(
@@ -247,6 +276,17 @@ export function findProducts(
 
   if (!slots.productQuery) {
     return (slots.color ? byColor : byCategory).slice(0, 8);
+  }
+
+  const queryForms = catalogTextForms(slots.productQuery);
+  const exactNames = byCategory.filter((product) =>
+    catalogTextForms(product.name).some((nameForm) => queryForms.includes(nameForm))
+  );
+  if (exactNames.length > 0) {
+    const exactColorMatches = slots.color
+      ? exactNames.filter((product) => productHasColor(product, slots.color!))
+      : [];
+    return (exactColorMatches.length > 0 ? exactColorMatches : exactNames).slice(0, 8);
   }
 
   const fact = matchStoreFact(slots.productQuery);
@@ -278,21 +318,14 @@ export function searchCatalog(
     productQuery: args.query?.trim() || null,
     category: args.category?.trim().toUpperCase() || null,
     color: args.color?.trim() || null,
-  }).map((product) => ({
+  }).slice(0, 4).map((product) => ({
     id: product.id,
     name: product.name,
     category: product.category,
-    price: linePrice(product),
-    listingStatus: product.listingStatus,
-    purchasable: isPurchasable(product),
-    colors: availableColors(product),
-    sizes: product.variants.map((variant) => ({
+    variants: product.variants.map((variant) => ({
       color: variant.color,
-      availability: variant.availability,
-      sizes: variant.sizes,
+      sizes: variant.sizes.map((size) => size.size),
     })),
-    stock: product.stock,
-    images: productImages(product),
   }));
 }
 

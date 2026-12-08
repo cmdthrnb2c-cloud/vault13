@@ -100,27 +100,32 @@ function expectWatch(reply: string, name: string, price: number) {
   expect(reply).not.toMatch(unrelated);
 }
 
+function expectMissingCatalogProduct(reply: string, name: string) {
+  expect(reply).toMatch(/[А-Яа-яӨөҮү]/);
+  expect(reply).toContain(name);
+  expect(reply).toContain("каталогоос олдсонгүй");
+  expect(reply).not.toMatch(/\d{1,3}(?:[,.]\d{3})+\s*₮|₮|бэлэн|дууссан|захиалгаар/i);
+}
+
 describe("watch questions stay on the asked watch", () => {
-  it("answers Rolex, Omega, and TOMI from the confirmed list when the catalog only has other goods", () => {
+  it("does not invent price or inventory for confirmed aliases missing from the catalog", () => {
     const rolexReply = planTurn({ text: "Rolex байгаа юу?", draft: {}, catalog: decoys });
-    expectWatch(rolexReply.reply, "Rolex", 250000);
+    expectMissingCatalogProduct(rolexReply.reply, "Rolex");
     expect(rolexReply.handoff).toBeNull();
 
     const omegaReply = planTurn({ text: "Omega хэд вэ?", draft: {}, catalog: decoys });
-    expectWatch(omegaReply.reply, "Omega Seamaster Diver 300", 350000);
+    expectMissingCatalogProduct(omegaReply.reply, "Omega Seamaster Diver 300");
     expect(omegaReply.handoff).toBeNull();
 
     const tomi = planTurn({ text: "TOMI хэд вэ?", draft: {}, catalog: decoys });
-    expectWatch(tomi.reply, "TOMI", 128000);
-    expect(tomi.reply).toContain("10м");
+    expectMissingCatalogProduct(tomi.reply, "TOMI");
     expect(tomi.handoff).toBeNull();
 
     const cyrillic = planTurn({ text: "ролекс байгаа юу?", draft: {}, catalog: decoys });
-    expectWatch(cyrillic.reply, "Rolex", 250000);
+    expectMissingCatalogProduct(cyrillic.reply, "Rolex");
 
     const casio = planTurn({ text: "Casio price", draft: {}, catalog: decoys });
-    expectWatch(casio.reply, "Casio", 109000);
-    expect(casio.reply).toContain(formatMnt(149000));
+    expectMissingCatalogProduct(casio.reply, "Casio");
   });
 
   it("uses the catalog row for that watch, including its description and photo", () => {
@@ -228,14 +233,10 @@ describe("watch questions stay on the asked watch", () => {
     expect(detail.length).toBeLessThanOrEqual(150);
   });
 
-  it("says Tissot is out of stock and does not offer another product", () => {
+  it("does not guess Tissot inventory when no Supabase row exists", () => {
     const asked = planTurn({ text: "Tissot байгаа юу?", draft: {}, catalog: decoys });
-    expect(asked.reply).toContain("Tissot");
-    expect(asked.reply).toContain("бэлэн байхгүй, захиалгаар ирнэ");
-    expect(asked.reply).toContain(formatMnt(300000));
-    expect(asked.reply).not.toMatch(/хоног|өдөр/);
-    expect(asked.reply).not.toMatch(unrelated);
-    expect(asked.handoff?.reason).toBe("out_of_stock");
+    expectMissingCatalogProduct(asked.reply, "Tissot");
+    expect(asked.handoff).toBeNull();
 
     const soldOut = product({
       id: 4,
@@ -247,32 +248,32 @@ describe("watch questions stay on the asked watch", () => {
     });
     const fromRow = planTurn({ text: "Tissot хэд вэ?", draft: {}, catalog: [...decoys, soldOut] });
     expect(fromRow.reply).toContain("TISSOT PRX");
-    expect(fromRow.reply).toContain("бэлэн байхгүй, захиалгаар ирнэ");
+    expect(fromRow.reply).toContain("одоогоор үлдэгдэлгүй байна");
     expect(fromRow.reply).toContain(formatMnt(300000));
     expect(fromRow.reply).not.toMatch(unrelated);
     expect(fromRow.handoff?.reason).toBe("out_of_stock");
   });
 
-  it("hands an unknown brand to the owner instead of suggesting accessories", () => {
+  it("does not hand off an unknown brand or suggest an unverified order", () => {
     const asked = planTurn({ text: "Do you have a Patek?", draft: {}, catalog: decoys });
-    expect(asked.reply).toContain("бэлэн байхгүй, захиалгаар ирнэ");
-    expect(asked.reply).not.toMatch(/\d/);
-    expect(asked.reply).not.toContain("₮");
+    expect(asked.reply).toContain("каталогоос олдсонгүй");
+    expect(asked.reply).not.toMatch(/\d|₮|эзэн тантай холбогдоно/i);
     expect(asked.reply).not.toMatch(unrelated);
-    expect(asked.handoff).toEqual({ reason: "unknown_product", summary: expect.any(String) });
+    expect(asked.handoff).toBeNull();
   });
 
-  it("keeps the same answer for a public comment and its private reply", () => {
+  it("does not add a price to a public comment when the catalog row is missing", () => {
     const full = planTurn({ text: "Omega хэд вэ?", draft: {}, catalog: decoys });
     const pub = buildPublicCommentReply(full.reply, true);
-    expect(pub).toContain(formatMnt(350000));
+    expect(pub).not.toContain("₮");
+    expect(pub).toContain("каталогоос олдсонгүй");
     expect(pub).toContain("Дэлгэрэнгүйг DM-ээр илгээлээ");
     expect(pub).not.toMatch(unrelated);
     expect(privateCommentBody("555", full.reply).message.text).toBe(full.reply);
 
     const hidden = buildPublicCommentReply(full.reply, false);
     expect(hidden).not.toContain("₮");
-    expect(hidden).toContain("бэлэн");
+    expect(hidden).toContain("каталогоос олдсонгүй");
     expect(hidden).not.toMatch(unrelated);
   });
 });
