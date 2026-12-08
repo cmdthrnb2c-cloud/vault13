@@ -8,6 +8,10 @@ export type IntentName =
   | "colors"
   | "sizes"
   | "pictures"
+  | "warranty"
+  | "quality"
+  | "delivery"
+  | "water_resistance"
   | "buy"
   | "confirm"
   | "decline"
@@ -56,6 +60,8 @@ const STOPWORDS = new Set([
   "сайн", "байна", "уу", "мэнд", "зураг", "явуул", "явуулаарай", "үнэ", "хэд", "хэдэн",
   "вэ", "байгаа", "юу", "размер", "размера", "өнгө", "авъя", "авья", "захиалга", "захиалах",
   "би", "энэ", "бараа", "байна", "бэ", "шийд", "ширхэг", "ш", "please",
+  "танай", "хэр", "чанартай", "чанар", "баталгаатай", "баталгаат", "баталгааны", "баталгаа",
+  "хугацаа", "хүргэлт", "хүргэлтийн", "хүргэж", "хүргэх", "усанд", "усны", "зүүж", "болох",
 ]);
 
 const SIZE_WORDS: Record<string, string> = {
@@ -72,6 +78,29 @@ const SIZE_WORDS: Record<string, string> = {
   xl: "XL",
   xxl: "XXL",
   os: "OS",
+};
+
+const MONGOLIAN_LATIN_COLORS: Record<string, string> = {
+  har: "black",
+  khar: "black",
+  tsagaan: "white",
+  tsenher: "blue",
+  huh: "blue",
+  khuh: "blue",
+  ulaan: "red",
+  nogoon: "green",
+  saaral: "grey",
+  bor: "brown",
+  sharbal: "beige",
+  alt: "gold",
+  mongo: "silver",
+  ygaan: "pink",
+};
+
+const MONGOLIAN_LATIN_SIZES: Record<string, string> = {
+  jijig: "S",
+  dund: "M",
+  tom: "L",
 };
 
 function emptySlots(): Slots {
@@ -140,11 +169,12 @@ function extractQuantity(text: string, awaitingQuantity: boolean) {
   return value >= 1 && value <= 99 ? value : null;
 }
 
-function extractQuery(text: string, slots: Pick<Slots, "category" | "size">) {
+function extractQuery(text: string, slots: Pick<Slots, "category" | "color" | "size">) {
   const categoryWords = new Set(CATEGORIES.flatMap((entry) => entry.words));
   const kept = normalizeText(text).split(" ").filter(Boolean).filter((token) => {
     if (STOPWORDS.has(token)) return false;
     if (categoryWords.has(token)) return false;
+    if (slots.color && colorKey(token)) return false;
     if (SIZE_WORDS[token]) return false;
     if (slots.size && token === slots.size.toLowerCase()) return false;
     if (/^\d+$/.test(token)) return false;
@@ -196,6 +226,22 @@ function hasColorQuestion(text: string) {
   return hasToken(text, "өнгө") || hasToken(text, "color") || hasToken(text, "colors");
 }
 
+function hasWarrantyQuestion(text: string) {
+  return /(баталгаат|баталгаатай|баталгааны|баталгаа|warranty|guarantee)/.test(text);
+}
+
+function hasQualityQuestion(text: string) {
+  return /(чанар|чанартай|quality|durable|найдвартай)/.test(text);
+}
+
+function hasDeliveryQuestion(text: string) {
+  return /(хүргэлт|хүргэж|хүргэх|delivery|shipping)/.test(text);
+}
+
+function hasWaterResistanceQuestion(text: string) {
+  return /(усанд|усны хамгаал|water resistant|waterproof|swimming)/.test(text);
+}
+
 function looksLikeName(text: string) {
   const trimmed = text.trim();
   return trimmed.length >= 2 &&
@@ -233,7 +279,11 @@ export function parseCustomerMessage(text: string, draft: Draft | null = null): 
     return slots;
   }
 
-  if (hasBuy(normalized)) slots.intent = "buy";
+  if (hasWarrantyQuestion(normalized)) slots.intent = "warranty";
+  else if (hasQualityQuestion(normalized)) slots.intent = "quality";
+  else if (hasDeliveryQuestion(normalized)) slots.intent = "delivery";
+  else if (hasWaterResistanceQuestion(normalized)) slots.intent = "water_resistance";
+  else if (hasBuy(normalized)) slots.intent = "buy";
   else if (hasPictures(normalized)) slots.intent = "pictures";
   else if (hasSizes(normalized) && !(draft?.awaiting === "size" && slots.size)) slots.intent = "sizes";
   else if (hasPrice(normalized)) slots.intent = "price";
@@ -265,7 +315,8 @@ export function parseCustomerMessage(text: string, draft: Draft | null = null): 
 
 export function allowedIntents(value: unknown): IntentName | null {
   const intents: IntentName[] = [
-    "greet", "price", "availability", "colors", "sizes", "pictures", "buy", "confirm", "decline", "handoff", "unknown",
+    "greet", "price", "availability", "colors", "sizes", "pictures", "warranty", "quality",
+    "delivery", "water_resistance", "buy", "confirm", "decline", "handoff", "unknown",
   ];
   return typeof value === "string" && intents.includes(value as IntentName)
     ? value as IntentName
@@ -276,27 +327,39 @@ export function parseModelSlots(value: unknown): Partial<Slots> | null {
   const record = value && typeof value === "object" ? value as Record<string, unknown> : null;
   if (!record) return null;
   const intent = allowedIntents(record.intent);
-  const quantity = Number(record.quantity);
+  const rawQuantity = record.quantity;
+  const quantity = typeof rawQuantity === "number"
+    ? rawQuantity
+    : typeof rawQuantity === "string" && /^\d{1,2}$/.test(rawQuantity.trim())
+      ? Number(rawQuantity)
+      : Number.NaN;
   const category = typeof record.category === "string" ? record.category.toUpperCase() : null;
+  const rawColor = typeof record.color === "string" ? record.color.trim() : "";
+  const normalizedColor = normalizeText(rawColor);
+  const rawSize = typeof record.size === "string" ? record.size.trim() : "";
+  const normalizedSize = normalizeText(rawSize);
   return {
     ...(intent ? { intent } : {}),
     productQuery: typeof record.productQuery === "string" && record.productQuery.trim()
-      ? record.productQuery.trim()
+      ? record.productQuery.trim().slice(0, 120)
       : null,
     category: category && ["WATCHES", "CLOTHING", "FOOTWEAR", "JACKETS", "ACCESSORIES"].includes(category)
       ? category
       : null,
-    color: typeof record.color === "string" && record.color.trim() ? record.color.trim() : null,
-    size: typeof record.size === "string" && record.size.trim() ? record.size.trim() : null,
+    color: rawColor
+      ? (colorKey(normalizedColor) ?? MONGOLIAN_LATIN_COLORS[normalizedColor] ?? rawColor.slice(0, 80))
+      : null,
+    size: rawSize
+      ? (SIZE_WORDS[normalizedSize] ?? MONGOLIAN_LATIN_SIZES[normalizedSize] ?? rawSize.slice(0, 40))
+      : null,
     quantity: Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= 99 ? quantity : null,
   };
 }
 
 export function mergeSlots(deterministic: Slots, model: Partial<Slots> | null): Slots {
-  if (!model || deterministic.intent !== "unknown") return deterministic;
+  if (!model) return deterministic;
   return {
     ...deterministic,
-    intent: model.intent ?? deterministic.intent,
     productQuery: deterministic.productQuery ?? model.productQuery ?? null,
     category: deterministic.category ?? model.category ?? null,
     color: deterministic.color ?? model.color ?? null,

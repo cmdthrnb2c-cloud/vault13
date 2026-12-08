@@ -195,7 +195,15 @@ function scoreName(name: string, query: string) {
 
 function rankByName(pool: BotProduct[], query: string) {
   const scored = pool
-    .map((product) => ({ product, score: scoreName(product.name, query) }))
+    .map((product) => {
+      const details = `${product.name} ${product.description}`;
+      const searchText = /автомат/i.test(details)
+        ? `${details} automatic`
+        : /automatic/i.test(details)
+          ? `${details} автомат`
+          : details;
+      return { product, score: scoreName(searchText, query) };
+    })
     .filter((entry) => entry.score > 0)
     .sort((left, right) => right.score - left.score || left.product.id - right.product.id);
 

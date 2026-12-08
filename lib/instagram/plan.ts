@@ -13,12 +13,13 @@ import {
   type BotVariant,
 } from "@/lib/instagram/catalog";
 import {
-  carriedFactReply,
-  factForQuery,
   outOfStockReply,
   unknownProductReply,
+  unknownProductPurchaseReply,
   type Handoff,
 } from "@/lib/instagram/handoff";
+import { storeFaqReply, waterResistanceReply } from "@/lib/instagram/faq";
+import { matchStoreFact } from "@/lib/instagram/store-facts";
 import { parseCustomerMessage, type IntentName, type Slots } from "@/lib/instagram/intent";
 import type { Draft } from "@/lib/instagram/types";
 
@@ -54,7 +55,11 @@ type Selection =
   | { kind: "many"; products: BotProduct[] }
   | { kind: "one"; product: BotProduct };
 
-const QUESTION_INTENTS = new Set<IntentName>(["greet", "price", "availability", "colors", "sizes", "pictures"]);
+const QUESTION_INTENTS = new Set<IntentName>([
+  "greet", "price", "availability", "colors", "sizes", "pictures",
+  "warranty", "quality", "delivery", "water_resistance",
+]);
+const FAQ_INTENTS = new Set<IntentName>(["warranty", "quality", "delivery", "water_resistance"]);
 
 export function instagramIdempotencyKey(draftId: string) {
   return `ig-draft:${draftId}`;
@@ -75,11 +80,14 @@ export function replyKeepsFacts(source: string, polished: string) {
   if (sourceHasCyrillic && !/[А-Яа-яЁёӨөҮү]/.test(next)) return false;
 
   const sourceNumbers = new Set(source.match(/\d+/g) ?? []);
-  const polishedNumbers = next.match(/\d+/g) ?? [];
+  const polishedNumbers: string[] = next.match(/\d+/g) ?? [];
   if (polishedNumbers.some((value) => !sourceNumbers.has(value))) return false;
+  if ([...sourceNumbers].some((value) => !polishedNumbers.includes(value))) return false;
 
   const urls = next.match(/https?:\/\/\S+/gi) ?? [];
-  return urls.every((url) => source.includes(url));
+  const sourceUrls = source.match(/https?:\/\/\S+/gi) ?? [];
+  return sourceUrls.every((url) => next.includes(url)) &&
+    urls.every((url) => source.includes(url));
 }
 
 function shell(intent: IntentName, draft: Draft): TurnPlan {
@@ -173,10 +181,10 @@ function soldOutReply(product: BotProduct, draft: Draft, intent: IntentName): Tu
 
 function unknownReply(slots: Slots) {
   if (slots.color && !slots.productQuery) {
-    return `Уучлаарай, «${slots.color}» өнгөтэй бараа каталогоос олдсонгүй. Өөр өнгө эсвэл барааны нэр хэлээрэй. Мэдэхгүй бол эзэн тодруулна.`;
+  return `Уучлаарай, «${slots.color}» өнгөтэй бараа каталогоос олдсонгүй. Өөр өнгө эсвэл барааны нэр хэлээрэй.`;
   }
   if (slots.category) {
-    return "Уучлаарай, энэ ангиллын бараа одоогоор каталогт алга. Би байхгүй барааны үнэ, үлдэгдэл хэлэхгүй. Эзэн нэмээд холбогдож болно.";
+  return "Уучлаарай, энэ ангиллын бараа одоогоор каталогт алга. Би байхгүй барааны үнэ, үлдэгдэл таамаглахгүй.";
   }
   return "Уучлаарай, тийм бараа одоогийн каталогоос олдсонгүй. Нэрээ өөрөөр бичээд үзээрэй, эсвэл цаг, хувцас, гутал, хүрэм, аксессуар гэж хэлээрэй. Би таамаглахгүй.";
 }
@@ -226,6 +234,39 @@ function describeProduct(product: BotProduct, slots: Slots) {
   return { followup: false, text: lines.join("\n") };
 }
 
+function answerStoreQuestion(slots: Slots, selection: Selection, draft: Draft): TurnPlan {
+  const product = selection.kind === "one" ? selection.product : null;
+  const isPreorder = product?.availability === "PREORDER";
+
+  if (slots.intent === "water_resistance") {
+    const description = product?.description ?? "";
+    const verifiedDetail = description.match(/[^.!?]*(?:усны хамгаалалт|water[- ]?resistan(?:t|ce)|waterproof)[^.!?]*/i)?.[0]?.trim()
+      ?? (product ? matchStoreFact(product.name)?.note ?? null : null);
+    return {
+      ...shell(slots.intent, draft),
+      needsFollowup: !product || !verifiedDetail,
+      reply: waterResistanceReply({
+        productName: product?.name,
+        verifiedDetail,
+      }),
+    };
+  }
+
+  const specificReply = product?.description && slots.intent === "warranty" &&
+      /(баталгаат|баталгаатай|баталгаа|warranty|guarantee)/i.test(product.description)
+    ? `«${product.name}»-ийн мэдээлэлд: ${product.description}`
+    : product?.description && slots.intent === "quality"
+      ? `«${product.name}»-ийн каталогийн мэдээлэл: ${product.description}. Чанарын талаар үүнээс илүү баталгаагүй амлалт өгөхгүй.`
+      : null;
+  const reply = specificReply ?? storeFaqReply(slots.intent, isPreorder) ??
+    "Уучлаарай, энэ мэдээлэл одоогоор баталгаатай эх сурвалжид алга.";
+  return {
+    ...shell(slots.intent, draft),
+    needsFollowup: !specificReply && slots.intent !== "delivery",
+    reply,
+  };
+}
+
 function answerQuestion(
   catalog: BotProduct[],
   slots: Slots,
@@ -240,23 +281,12 @@ function answerQuestion(
   }
 
   if (selection.kind === "none") {
-    const fact = factForQuery(slots.productQuery);
-    if (fact) {
-      const answered = carriedFactReply(fact, slots.intent);
-      return {
-        ...shell(slots.intent, draft),
-        needsFollowup: answered.handoff !== null,
-        reply: answered.reply,
-        handoff: answered.handoff,
-      };
-    }
     if (slots.productQuery) {
       const asked = unknownProductReply(slots.productQuery);
       return {
         ...shell(slots.intent, draft),
-        needsFollowup: true,
+        needsFollowup: false,
         reply: asked.reply,
-        handoff: asked.handoff,
       };
     }
     if (slots.category || slots.color) {
@@ -557,7 +587,8 @@ export function planTurn(input: {
     input.catalog.length === 0 &&
     !slots.productQuery &&
     slots.intent !== "greet" &&
-    slots.intent !== "handoff"
+    slots.intent !== "handoff" &&
+    !FAQ_INTENTS.has(slots.intent)
   ) {
     return {
       ...shell(slots.intent, draft),
@@ -607,22 +638,17 @@ export function planTurn(input: {
   }
 
   const selection = selectProduct(input.catalog, slots, draft);
+  if (FAQ_INTENTS.has(slots.intent)) {
+    return answerStoreQuestion(slots, selection, draft);
+  }
   if (selection.kind === "none") {
-    const fact = factForQuery(slots.productQuery);
-    if (fact) {
-      const answered = carriedFactReply(fact, slots.intent);
-      return {
-        ...shell(slots.intent, draft),
-        needsFollowup: answered.handoff !== null,
-        reply: answered.reply,
-        handoff: answered.handoff,
-      };
-    }
     if (slots.productQuery) {
-      const asked = unknownProductReply(slots.productQuery);
+      const asked = slots.intent === "buy"
+        ? unknownProductPurchaseReply(slots.productQuery)
+        : unknownProductReply(slots.productQuery);
       return {
         ...shell(slots.intent, draft),
-        needsFollowup: true,
+        needsFollowup: slots.intent === "buy",
         reply: asked.reply,
         handoff: asked.handoff,
       };

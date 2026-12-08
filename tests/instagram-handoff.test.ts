@@ -10,8 +10,6 @@ import {
 import { planTurn } from "@/lib/instagram/plan";
 import { STORE_FACTS } from "@/lib/instagram/store-facts";
 
-const phrase = "одоогоор бэлэн байхгүй, захиалгаар ирнэ";
-
 const dbRolex: BotProduct = {
   id: 4,
   name: "Rolex GMT",
@@ -26,46 +24,50 @@ const dbRolex: BotProduct = {
   variants: [],
 };
 
+const dbTissot: BotProduct = {
+  ...dbRolex,
+  name: "Tissot",
+  stock: 0,
+};
+
 describe("owner stock and price facts", () => {
-  it("keeps the confirmed watch list easy to read", () => {
-    expect(STORE_FACTS.find((item) => item.id === "tissot")).toMatchObject({ price: 300000, inStock: false });
-    expect(STORE_FACTS.filter((item) => item.id !== "tissot").every((item) => item.inStock)).toBe(true);
+  it("keeps product aliases separate from Supabase price and stock", () => {
+    expect(STORE_FACTS.find((item) => item.id === "tissot")?.aliases).toContain("tissot");
+    expect(STORE_FACTS.find((item) => item.id === "tomi")?.note).toContain("10м");
+    expect(STORE_FACTS[0]).not.toHaveProperty("price");
+    expect(STORE_FACTS[0]).not.toHaveProperty("inStock");
   });
 
-  it("uses a fact when the watch is not in Supabase, and the database when it is", () => {
-    const tissot = planTurn({ text: "How much is the Tissot?", draft: {}, catalog: [] });
-    expect(tissot.reply).toContain(phrase);
-    expect(tissot.reply).toContain(formatMnt(300000));
-    expect(tissot.reply).not.toMatch(/хоног|өдөр/);
-    expect(tissot.handoff?.reason).toBe("out_of_stock");
+  it("does not use static facts for a missing Supabase product", () => {
+    const missing = planTurn({ text: "How much is the Tissot?", draft: {}, catalog: [] });
+    expect(missing.reply).toContain("каталогоос олдсонгүй");
+    expect(missing.reply).not.toMatch(/\d|₮|эзэн/i);
+    expect(missing.handoff).toBeNull();
+  });
 
-    const rolex = planTurn({ text: "Price of the Rolex?", draft: {}, catalog: [] });
-    expect(rolex.reply).toContain(formatMnt(250000));
-    expect(rolex.reply).toContain("бэлэн");
-    expect(rolex.handoff).toBeNull();
-
-    const omega = planTurn({ text: "Omega Seamaster?", draft: {}, catalog: [] });
-    expect(omega.reply).toContain(formatMnt(350000));
-    const tomi = planTurn({ text: "TOMI үнэ", draft: {}, catalog: [] });
-    expect(tomi.reply).toContain(formatMnt(128000));
-    expect(tomi.reply).toContain("10м");
-    const casio = planTurn({ text: "Casio price", draft: {}, catalog: [] });
-    expect(casio.reply).toContain(formatMnt(109000));
-    expect(casio.reply).toContain(formatMnt(149000));
-
+  it("uses current database price and stock when the product is present", () => {
     const fromDatabase = planTurn({ text: "How much is the Rolex?", draft: {}, catalog: [dbRolex] });
     expect(fromDatabase.reply).toContain(formatMnt(200000));
     expect(fromDatabase.reply).toContain("3");
-    expect(fromDatabase.reply).not.toContain(formatMnt(250000));
     expect(fromDatabase.handoff).toBeNull();
   });
 
-  it("hands off a product the store does not carry and does not invent a price", () => {
+  it("answers availability without promising a preorder or handing off", () => {
     const asked = planTurn({ text: "Do you have a Ferrari watch?", draft: {}, catalog: [dbRolex] });
-    expect(asked.reply).toContain("бэлэн байхгүй, захиалгаар ирнэ");
-    expect(asked.reply).not.toMatch(/\d/);
-    expect(asked.reply).not.toContain("₮");
-    expect(asked.handoff).toEqual({ reason: "unknown_product", summary: expect.any(String) });
+    expect(asked.reply).toContain("каталогоос олдсонгүй");
+    expect(asked.reply).not.toMatch(/\d|₮|захиалгаар ирнэ|эзэн/i);
+    expect(asked.handoff).toBeNull();
+
+    const purchase = planTurn({ text: "I want to buy a Ferrari watch", draft: {}, catalog: [dbRolex] });
+    expect(purchase.reply).toContain("эзнээс тодруулж өгье");
+    expect(purchase.handoff?.reason).toBe("unknown_product");
+  });
+
+  it("hands off a known out-of-stock product without claiming preorder availability", () => {
+    const asked = planTurn({ text: "Do you have Tissot?", draft: {}, catalog: [dbTissot] });
+    expect(asked.reply).toContain("одоогоор үлдэгдэлгүй");
+    expect(asked.reply).not.toContain("захиалгаар ирнэ");
+    expect(asked.handoff?.reason).toBe("out_of_stock");
   });
 });
 

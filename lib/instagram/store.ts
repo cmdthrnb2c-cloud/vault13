@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { linePrice, matchVariant, toBotCatalog } from "@/lib/instagram/catalog";
 import type { InboundInstagramMessage } from "@/lib/instagram/payload";
 import type { IgOrderRequest } from "@/lib/instagram/plan";
-import type { PlaceResult } from "@/lib/instagram/turn";
+import type { ConversationMessage, PlaceResult } from "@/lib/instagram/turn";
 import type { Draft } from "@/lib/instagram/types";
 
 type Client = SupabaseClient;
@@ -59,6 +59,33 @@ export async function loadCatalog(supabase: Client) {
   const { data, error } = await supabase.from("products").select("*").order("id", { ascending: true });
   if (error) throw error;
   return toBotCatalog(data);
+}
+
+export async function loadRecentMessages(
+  supabase: Client,
+  conversationId: number
+): Promise<ConversationMessage[]> {
+  const { data, error } = await supabase
+    .from("ig_messages")
+    .select("sender, body")
+    .eq("conversation_id", conversationId)
+    .order("id", { ascending: false })
+    .limit(12);
+  if (error) throw error;
+
+  return (data ?? [])
+    .filter((message): message is {
+      sender: ConversationMessage["sender"];
+      body: string;
+    } =>
+      (message.sender === "customer" || message.sender === "bot" || message.sender === "admin") &&
+      typeof message.body === "string"
+    )
+    .map((message) => ({
+      sender: message.sender,
+      body: message.body,
+    }))
+    .reverse();
 }
 
 export type ClaimedConversation = {

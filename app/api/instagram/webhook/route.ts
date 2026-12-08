@@ -22,6 +22,7 @@ import {
   handoffCommentAuthor,
   loadBotPaused,
   loadCatalog,
+  loadRecentMessages,
   placeInstagramOrder,
   releaseClaim,
   saveBotTurn,
@@ -103,18 +104,25 @@ async function processIncoming(
 
     if (text) {
       const catalog = await loadCatalog(supabase);
+      const history = await loadRecentMessages(supabase, claim.conversationId);
       const ai = createShopAi();
       const result = await runCustomerTurn({
         text,
         draft: claim.draft,
         catalog,
+        history,
+        interpretEveryTurn: true,
         recentOrderId: claim.recentOrderId,
         placeOrder: (order) => placeInstagramOrder(supabase, {
           conversationId: claim.conversationId,
           order,
         }),
         interpret: ai
-          ? (value, currentDraft, products) => ai.extractSlots(value, currentDraft, products)
+          ? (value, currentDraft, products, conversation) =>
+              ai.extractSlots(value, currentDraft, products, conversation)
+          : undefined,
+        polish: ai
+          ? (value, reply, intent) => ai.polishReply(value, reply, intent)
           : undefined,
       });
       reply = result.reply;
@@ -198,6 +206,7 @@ async function processComment(
 
   try {
     const catalog = await loadCatalog(supabase);
+    const ai = createShopAi();
     const result = await runCustomerTurn({
       text: comment.text,
       draft: {},
@@ -206,6 +215,12 @@ async function processComment(
         ok: false,
         error: "Сэтгэгдлээс захиалга нээхгүй. Дэлгэрэнгүйг хувийн захидлаар үргэлжлүүлнэ.",
       }),
+      interpret: ai
+        ? (value, currentDraft, products) => ai.extractSlots(value, currentDraft, products)
+        : undefined,
+      polish: ai
+        ? (value, reply, intent) => ai.polishReply(value, reply, intent)
+        : undefined,
     });
     const publicReply = buildPublicCommentReply(result.reply, publicPricesEnabled());
     const publicSent = await sendPublicCommentReply(comment.commentId, publicReply);
