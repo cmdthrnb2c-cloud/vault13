@@ -1,4 +1,4 @@
-import { STORE_FACTS } from "@/lib/instagram/store-facts";
+import { FALLBACK_PRICES, STORE_FACTS } from "@/lib/instagram/store-facts";
 
 // Whole-word exceptions. A character map turns "bgaa" into "бгаа" and "huntei" into "хунтэй".
 const WORD_MAP: Record<string, string> = {
@@ -128,6 +128,7 @@ const PRESERVE = new Set([
   "black", "white", "blue", "red", "green", "grey", "gray", "brown", "beige", "cream", "gold",
   "silver", "pink", "navy", "xs", "s", "m", "l", "xl", "xxl", "os",
   ...STORE_FACTS.flatMap((fact) => fact.aliases.filter((alias) => /^[a-z0-9]+$/i.test(alias))),
+  ...FALLBACK_PRICES.flatMap((item) => item.aliases.map((alias) => alias.text).filter((alias) => /^[a-z0-9]+$/i.test(alias))),
 ]);
 
 const DIGRAPHS: [string, string][] = [

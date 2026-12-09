@@ -22,7 +22,7 @@ import {
   unknownProductPurchaseReply,
   type Handoff,
 } from "@/lib/instagram/handoff";
-import { matchStoreFact } from "@/lib/instagram/store-facts";
+import { matchFallbackPrice, matchStoreFact } from "@/lib/instagram/store-facts";
 import {
   chatPaymentLine,
   deliveryChoice,
@@ -145,8 +145,12 @@ const DETAIL_MAX = 150;
 const REPLY_MAX = 400;
 const MODEL_INVITE = "Нэрийг нь хэлбэл дэлгэрүүлнэ.";
 
+function offeredPrice(product: BotProduct, color?: string | null) {
+  return linePrice(product, color) ?? matchFallbackPrice(product.name)?.price ?? null;
+}
+
 function productLine(product: BotProduct) {
-  const price = linePrice(product);
+  const price = offeredPrice(product);
   const priceText = price ? formatMnt(price) : "үнэ системд алга";
   const state = isPurchasable(product) ? "бэлэн" : "дууссан";
   return `- ${product.name} — ${priceText} (${state})`;
@@ -253,11 +257,16 @@ function selectProduct(catalog: BotProduct[], slots: Slots, draft: Draft): Selec
 }
 
 function soldOutReply(product: BotProduct, draft: Draft, intent: IntentName): TurnPlan {
-  const asked = outOfStockReply(product.name, linePrice(product), product.name);
+  const catalogPrice = linePrice(product);
+  const fallback = catalogPrice ? null : matchFallbackPrice(product.name);
+  const asked = outOfStockReply(product.name, catalogPrice ?? fallback?.price ?? null, product.name);
+  const compare = fallback?.compareAtPrice
+    ? `\nХямдралын өмнөх үнэ ${formatMnt(fallback.compareAtPrice)}.`
+    : "";
   return {
     ...shell(intent, { ...draft, productId: product.id }),
     needsFollowup: true,
-    reply: asked.reply,
+    reply: `${asked.reply}${compare}`,
     handoff: asked.handoff,
   };
 }
@@ -276,7 +285,9 @@ function unknownReply(slots: Slots) {
 }
 
 function describeProduct(product: BotProduct, slots: Slots) {
-  const price = linePrice(product, slots.color);
+  const catalogPrice = linePrice(product, slots.color);
+  const fallback = catalogPrice ? null : matchFallbackPrice(product.name);
+  const price = catalogPrice ?? fallback?.price ?? null;
   if (!price) {
     return {
       followup: true,
@@ -285,6 +296,7 @@ function describeProduct(product: BotProduct, slots: Slots) {
   }
 
   const lines = [`«${product.name}»-ийн үнэ ${formatMnt(price)}.`];
+  if (fallback?.compareAtPrice) lines.push(`Хямдралын өмнөх үнэ ${formatMnt(fallback.compareAtPrice)}.`);
   if (product.variants.length > 0) {
     const matched = slots.color ? matchVariant(product, slots.color) : null;
     if (slots.color && !matched) {
@@ -352,7 +364,7 @@ function answerQuestion(
       };
     }
     if (slots.intent === "pictures" || slots.intent === "sizes" || slots.intent === "price" || slots.intent === "availability" || slots.intent === "colors") {
-      const preview = catalog.filter((product) => linePrice(product));
+      const preview = catalog.filter((product) => offeredPrice(product));
       return {
         ...shell(slots.intent, draft),
         needsFollowup: preview.length === 0,
@@ -391,7 +403,7 @@ function answerQuestion(
   }
 
   if (slots.intent === "sizes" && product.variants.length === 0) {
-    const price = linePrice(product);
+    const price = offeredPrice(product);
     return {
       ...shell(slots.intent, nextDraft),
       reply: price
@@ -483,7 +495,7 @@ function advanceCheckout(
     };
   }
   if (selection.kind === "none") {
-    const preview = catalog.filter((product) => isPurchasable(product) && linePrice(product));
+    const preview = catalog.filter((product) => isPurchasable(product) && offeredPrice(product));
     return {
       ...shell(slots.intent, { ...draft, awaiting: "product" }),
       needsFollowup: preview.length === 0,
@@ -498,6 +510,14 @@ function advanceCheckout(
 
   const price = linePrice(product, slots.color ?? draft.color);
   if (!price) {
+    if (matchFallbackPrice(product.name)) {
+      const described = describeProduct(product, slots);
+      return {
+        ...shell(slots.intent, { ...draft, productId: product.id }),
+        needsFollowup: described.followup,
+        reply: described.text,
+      };
+    }
     return {
       ...shell(slots.intent, { ...draft, productId: product.id }),
       needsFollowup: true,
@@ -684,7 +704,7 @@ function isProductQuestion(intent: IntentName | undefined) {
 
 function isNamedProductQuery(query: string | null, catalog: BotProduct[], intent?: IntentName) {
   if (!query?.trim()) return false;
-  if (matchStoreFact(query)) return true;
+  if (matchStoreFact(query) || matchFallbackPrice(query)) return true;
   const tokens = textTokens(query).filter((token) => !NOT_A_PRODUCT_NAME.has(token) && token.length > 1);
   if (tokens.length === 0) return false;
   if (findProducts(catalog, { productQuery: tokens.join(" "), category: null, color: null }).length > 0) return true;
@@ -709,7 +729,7 @@ function isRecommendation(text: string) {
 
 function suggestFew(catalog: BotProduct[]) {
   const inStock = catalog.filter((product) =>
-    product.category.toUpperCase() === "WATCHES" && isPurchasable(product) && linePrice(product)
+    product.category.toUpperCase() === "WATCHES" && isPurchasable(product) && offeredPrice(product)
   );
   const shown = inStock.slice(0, 3);
   if (shown.length === 0) return "Ямар хэв маяг таалагддаг вэ? Нэрийг нь хэлбэл үнэ, үлдэгдлийг хэлнэ.";
@@ -756,7 +776,7 @@ function isCorrection(text: string) {
 
 function correctionReply(product: BotProduct | null) {
   if (!product) return "Уучлаарай, аль цагийг хэлснийг сайн ойлгосонгүй. Нэрийг нь хэлээрэй.";
-  const price = linePrice(product);
+  const price = offeredPrice(product);
   const priceText = price ? `, ${formatMnt(price)}` : "";
   if (isPurchasable(product)) return `Уучлаарай, «${product.name}» бэлэн байгаа${priceText}.`;
   return `Уучлаарай, «${product.name}» одоо дууссан${priceText}.`;
@@ -970,6 +990,16 @@ function buildTurn(input: {
   const selection = selectProduct(input.catalog, slots, draft);
   if (selection.kind === "none") {
     if (isNamedProductQuery(slots.productQuery, input.catalog, slots.intent)) {
+      const fallback = matchFallbackPrice([slots.productQuery, input.text].filter(Boolean).join(" "));
+      if (fallback) {
+        const lines = [`«${fallback.label}» бэлэн байна. Үнэ ${formatMnt(fallback.price)}.`];
+        if (fallback.compareAtPrice) lines.push(`Хямдралын өмнөх үнэ ${formatMnt(fallback.compareAtPrice)}.`);
+        return {
+          ...shell(slots.intent, draft),
+          needsFollowup: false,
+          reply: lines.join("\n"),
+        };
+      }
       const fact = matchStoreFact(slots.productQuery);
       const asked = slots.intent === "buy"
         ? unknownProductPurchaseReply(fact?.name ?? slots.productQuery ?? "")

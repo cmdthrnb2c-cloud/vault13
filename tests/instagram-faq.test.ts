@@ -138,11 +138,13 @@ describe("Instagram FAQ and catalog responses", () => {
     expect(result.handoff).toBeNull();
   });
 
-  it("does not use hard-coded stock or price when Supabase has no product row", () => {
+  it("uses the approved fallback price when Supabase has no product row", () => {
     const result = planTurn({ text: "Omega Seamaster хэд вэ?", draft: {}, catalog: [] });
 
-    expect(result.reply).toContain("каталогоос олдсонгүй");
-    expect(result.reply).not.toMatch(/\d{1,3}(?:[,.]\d{3})+\s*₮|₮|эзэн/i);
+    expect(result.reply).toContain("Omega Seamaster 300");
+    expect(result.reply).toContain(formatMnt(350000));
+    expect(result.reply).toContain("бэлэн");
+    expect(result.reply).not.toContain("каталогоос олдсонгүй");
     expect(result.handoff).toBeNull();
   });
 });
