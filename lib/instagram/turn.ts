@@ -8,6 +8,8 @@ import {
 import { mergeSlots, parseCustomerMessage, type IntentName, type ModelSlots, type Slots } from "@/lib/instagram/intent";
 import { aiFailureLogContext } from "@/lib/instagram/ai";
 import { aiReplyRejection, paymentDetails, sellerFactSheet, type ReplyFacts } from "@/lib/instagram/faq";
+import { formatMnt } from "@/lib/instagram/money";
+import { matchFallbackPrice, type MatchedFallback } from "@/lib/instagram/store-facts";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { groundedReply, orderSavedReply, planTurn, type IgOrderRequest, type TurnPlan } from "@/lib/instagram/plan";
 import type { ConversationTurn, Draft } from "@/lib/instagram/types";
@@ -52,7 +54,7 @@ function discussedProducts(catalog: BotProduct[], draft: Draft, text: string) {
   for (const product of [current, ...matched]) {
     if (!product || seen.has(product.id)) continue;
     seen.add(product.id);
-    const price = linePrice(product) ?? 0;
+    const price = linePrice(product) ?? matchFallbackPrice(product.name)?.price ?? 0;
     if (price <= 0) continue;
     products.push({ name: product.name, price, stock: product.stock });
     if (products.length === 4) break;
@@ -78,6 +80,20 @@ function catalogFacts(catalog: BotProduct[]): ReplyFacts {
     phones: ["97078707"],
     accounts: [paymentDetails().number.replace(/\D/g, "")],
   };
+}
+
+function questionFallback(catalog: BotProduct[], text: string): MatchedFallback | null {
+  const fallback = matchFallbackPrice(text);
+  if (!fallback) return null;
+  const matches = findProducts(catalog, { productQuery: text, category: null, color: null });
+  if (matches.some((product) => linePrice(product))) return null;
+  return fallback;
+}
+
+function replyHasAmount(text: string, amount: number) {
+  return text.includes(String(amount))
+    || text.includes(formatMnt(amount))
+    || text.includes(amount.toLocaleString("en-US"));
 }
 
 function logAiFallback(stage: "intent" | "reply", error?: unknown, reason?: string, detail?: string) {
@@ -354,23 +370,53 @@ export async function runCustomerTurn(input: {
     !input.draft.awaiting
   );
   if (modelMayWrite && input.compose) {
-    const facts = sellerFactSheet(discussedProducts(input.catalog, input.draft, spoken));
+    const discussed = discussedProducts(input.catalog, input.draft, spoken);
+    const askedFallback = questionFallback(input.catalog, spoken);
+    let facts = sellerFactSheet(discussed);
+    if (
+      askedFallback &&
+      !discussed.some((item) => matchFallbackPrice(item.name)?.id === askedFallback.id)
+    ) {
+      facts += `\n«${askedFallback.label}» үнэ ${askedFallback.price} (${formatMnt(askedFallback.price)}), бэлэн.`;
+    }
+    if (askedFallback?.compareAtPrice) {
+      facts += `\nХямдралын өмнөх үнэ ${askedFallback.compareAtPrice} (${formatMnt(askedFallback.compareAtPrice)}).`;
+    }
     const allowed = catalogFacts(input.catalog);
+    for (const item of discussed) {
+      if (!allowed.prices.includes(item.price)) allowed.prices.push(item.price);
+    }
+    if (askedFallback) {
+      if (!allowed.prices.includes(askedFallback.price)) allowed.prices.push(askedFallback.price);
+      if (askedFallback.compareAtPrice && !allowed.prices.includes(askedFallback.compareAtPrice)) {
+        allowed.prices.push(askedFallback.compareAtPrice);
+      }
+    }
+    const protectedAmounts = askedFallback
+      ? [askedFallback.price, askedFallback.compareAtPrice].filter((amount): amount is number =>
+        typeof amount === "number" && plan.reply.includes(formatMnt(amount))
+      )
+      : [];
     const request = {
       customerText: spoken,
       turns: turns.slice(-10),
       facts,
     };
+    const rejection = (written: string | null) => {
+      if (!written) return "empty";
+      const dropped = protectedAmounts.find((amount) => !replyHasAmount(written, amount));
+      return aiReplyRejection(written, allowed) ?? (dropped ? `price:${dropped}` : null);
+    };
     try {
       let written = await input.compose({ ...request, feedback: null });
-      let failure = written ? aiReplyRejection(written, allowed) : "empty";
+      let failure = rejection(written);
       if (failure) {
         logAiFallback("reply", undefined, "rewrite_failed_fact_check", failure);
         written = await input.compose({
           ...request,
           feedback: `Rejected ${failure}. A price must match the catalog, a stock count must match the database, and the phone must be 97078707. Ages, model numbers, and casual numbers are allowed.`,
         });
-        failure = written ? aiReplyRejection(written, allowed) : "empty";
+        failure = rejection(written);
       }
       if (written && !failure) {
         plan = { ...plan, reply: written.trim() };

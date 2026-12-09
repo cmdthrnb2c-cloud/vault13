@@ -106,14 +106,17 @@ describe("which watches are in stock", () => {
   it("answers a named watch and a delivery question from Latin", () => {
     const rolex = planTurn({ text: "rolex hed ve", draft: {}, catalog });
     expect(rolex.reply).toContain("Rolex");
-    expect(rolex.reply).toContain("каталогоос олдсонгүй");
-    expect(rolex.reply).not.toContain(formatMnt(250000));
+    expect(rolex.reply).toContain(formatMnt(250000));
+    expect(rolex.reply).toContain("бэлэн");
+    expect(rolex.reply).not.toContain("каталогоос олдсонгүй");
     expect(rolex.reply).not.toMatch(/сахиус|Seiko/);
     expect(rolex.handoff).toBeNull();
 
     const omega = planTurn({ text: "omega bgaa yu", draft: {}, catalog });
-    expect(omega.reply).toContain("каталогоос олдсонгүй");
-    expect(omega.reply).not.toContain(formatMnt(350000));
+    expect(omega.reply).toContain("Omega Seamaster 300");
+    expect(omega.reply).toContain(formatMnt(350000));
+    expect(omega.reply).toContain("бэлэн");
+    expect(omega.reply).not.toContain("каталогоос олдсонгүй");
     expect(omega.handoff).toBeNull();
 
     const delivery = planTurn({ text: "hurgelt bga yu", draft: {}, catalog });

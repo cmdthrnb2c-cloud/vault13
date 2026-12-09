@@ -38,16 +38,19 @@ describe("owner stock and price facts", () => {
     expect(STORE_FACTS[0]).not.toHaveProperty("inStock");
   });
 
-  it("does not use static facts for a missing Supabase product", () => {
+  it("uses the approved fallback when Supabase has no row for that watch", () => {
     const missing = planTurn({ text: "How much is the Tissot?", draft: {}, catalog: [] });
-    expect(missing.reply).toContain("каталогоос олдсонгүй");
-    expect(missing.reply).not.toMatch(/\d|₮|эзэн/i);
+    expect(missing.reply).toContain("Tissot PRX Powermatic 80");
+    expect(missing.reply).toContain(formatMnt(300000));
+    expect(missing.reply).toContain("бэлэн");
+    expect(missing.reply).not.toContain("каталогоос олдсонгүй");
     expect(missing.handoff).toBeNull();
   });
 
   it("uses current database price and stock when the product is present", () => {
     const fromDatabase = planTurn({ text: "How much is the Rolex?", draft: {}, catalog: [dbRolex] });
     expect(fromDatabase.reply).toContain(formatMnt(200000));
+    expect(fromDatabase.reply).not.toContain(formatMnt(250000));
     expect(fromDatabase.reply).toContain("3");
     expect(fromDatabase.handoff).toBeNull();
   });

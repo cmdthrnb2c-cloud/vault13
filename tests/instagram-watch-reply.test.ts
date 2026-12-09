@@ -100,32 +100,36 @@ function expectWatch(reply: string, name: string, price: number) {
   expect(reply).not.toMatch(unrelated);
 }
 
-function expectMissingCatalogProduct(reply: string, name: string) {
+function expectFallbackWatch(reply: string, name: string, price: number) {
   expect(reply).toMatch(/[А-Яа-яӨөҮү]/);
   expect(reply).toContain(name);
-  expect(reply).toContain("каталогоос олдсонгүй");
-  expect(reply).not.toMatch(/\d{1,3}(?:[,.]\d{3})+\s*₮|₮|бэлэн|дууссан|захиалгаар/i);
+  expect(reply).toContain(formatMnt(price));
+  expect(reply).toContain("бэлэн");
+  expect(reply).not.toContain("каталогоос олдсонгүй");
+  expect(reply).not.toMatch(unrelated);
 }
 
 describe("watch questions stay on the asked watch", () => {
-  it("does not invent price or inventory for confirmed aliases missing from the catalog", () => {
+  it("uses the approved fallback when a known watch is missing from the catalog", () => {
     const rolexReply = planTurn({ text: "Rolex байгаа юу?", draft: {}, catalog: decoys });
-    expectMissingCatalogProduct(rolexReply.reply, "Rolex");
+    expectFallbackWatch(rolexReply.reply, "Rolex", 250000);
     expect(rolexReply.handoff).toBeNull();
 
     const omegaReply = planTurn({ text: "Omega хэд вэ?", draft: {}, catalog: decoys });
-    expectMissingCatalogProduct(omegaReply.reply, "Omega Seamaster Diver 300");
+    expectFallbackWatch(omegaReply.reply, "Omega Seamaster 300", 350000);
     expect(omegaReply.handoff).toBeNull();
 
     const tomi = planTurn({ text: "TOMI хэд вэ?", draft: {}, catalog: decoys });
-    expectMissingCatalogProduct(tomi.reply, "TOMI");
+    expectFallbackWatch(tomi.reply, "TOMI", 128000);
     expect(tomi.handoff).toBeNull();
 
     const cyrillic = planTurn({ text: "ролекс байгаа юу?", draft: {}, catalog: decoys });
-    expectMissingCatalogProduct(cyrillic.reply, "Rolex");
+    expectFallbackWatch(cyrillic.reply, "Rolex", 250000);
 
     const casio = planTurn({ text: "Casio price", draft: {}, catalog: decoys });
-    expectMissingCatalogProduct(casio.reply, "Casio");
+    expectFallbackWatch(casio.reply, "Casio", 109000);
+    expect(casio.reply).toContain(formatMnt(149000));
+    expect(casio.reply).toContain("Хямдралын өмнөх үнэ");
   });
 
   it("uses the catalog row for that watch, including its description and photo", () => {
@@ -233,9 +237,9 @@ describe("watch questions stay on the asked watch", () => {
     expect(detail.length).toBeLessThanOrEqual(150);
   });
 
-  it("does not guess Tissot inventory when no Supabase row exists", () => {
+  it("uses the Tissot fallback when no Supabase row exists, and the row when it does", () => {
     const asked = planTurn({ text: "Tissot байгаа юу?", draft: {}, catalog: decoys });
-    expectMissingCatalogProduct(asked.reply, "Tissot");
+    expectFallbackWatch(asked.reply, "Tissot PRX Powermatic 80", 300000);
     expect(asked.handoff).toBeNull();
 
     const soldOut = product({
@@ -262,18 +266,18 @@ describe("watch questions stay on the asked watch", () => {
     expect(asked.handoff).toBeNull();
   });
 
-  it("does not add a price to a public comment when the catalog row is missing", () => {
+  it("can show the fallback price on a public comment when the catalog row is missing", () => {
     const full = planTurn({ text: "Omega хэд вэ?", draft: {}, catalog: decoys });
+    expectFallbackWatch(full.reply, "Omega Seamaster 300", 350000);
     const pub = buildPublicCommentReply(full.reply, true);
-    expect(pub).not.toContain("₮");
-    expect(pub).toContain("каталогоос олдсонгүй");
+    expect(pub).toContain("₮");
     expect(pub).toContain("Дэлгэрэнгүйг DM-ээр илгээлээ");
     expect(pub).not.toMatch(unrelated);
     expect(privateCommentBody("555", full.reply).message.text).toBe(full.reply);
 
     const hidden = buildPublicCommentReply(full.reply, false);
     expect(hidden).not.toContain("₮");
-    expect(hidden).toContain("каталогоос олдсонгүй");
+    expect(hidden).toContain("Omega");
     expect(hidden).not.toMatch(unrelated);
   });
 });
