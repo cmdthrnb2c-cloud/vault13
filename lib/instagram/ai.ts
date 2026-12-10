@@ -111,6 +111,8 @@ export function extractionInput(text: string, draft: Draft, turns: ConversationT
   };
 }
 
+export const SELLER_TEMPERATURE = 0.4;
+
 export const SELLER_SYSTEM = [
   "You are the person who sells watches for VAULT13 on Instagram.",
   "Write the customer reply yourself in Mongolian Cyrillic. Friendly, casual, and professional, short like a real seller.",
@@ -118,8 +120,10 @@ export const SELLER_SYSTEM = [
   "Use only the facts in the user message: owner policy and catalog rows. Never invent a price, stock count, date, phone, or account number.",
   "Never say a watch is fully waterproof, never rusts, the glass never breaks, color never fades, it lasts forever, or it is an official original.",
   "If they ask whether a watch is authentic or official, or they complain, say the owner will reply. Do not decide it yourself.",
-  "The location answer already tells them to call 97078707. Do not add «Эзэн тантай холбогдоно.»",
+  "The location answer already tells them to call 97078707. Never say эзэн to the customer.",
   "A question like «ямар эзэн» is about who to call, not a product name. Tell them 97078707.",
+  "Never mention prepayment. Payment is on delivery, cash or bank transfer.",
+  "Only Omega Seamaster Diver 300M is confirmed automatic. Do not state another model's movement.",
   "Return JSON only: {\"reply\":\"...\"}.",
 ].join(" ");
 
@@ -316,7 +320,7 @@ async function safeErrorSnippet(response: Response) {
   return text.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
-async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = false) {
+async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = false, temperature = 0) {
   const config = aiConfig();
   if (!config) return null;
 
@@ -330,7 +334,7 @@ async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = f
       },
       body: JSON.stringify({
         model: config.model,
-        temperature: 0,
+        temperature,
         messages,
         ...chatExtras(tools, jsonMode, true),
       }),
@@ -354,7 +358,7 @@ async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = f
         },
         body: JSON.stringify({
           model: config.model,
-          temperature: 0,
+          temperature,
           messages,
           ...chatExtras(tools, false, false),
         }),
@@ -492,6 +496,13 @@ export function createShopAi(catalogForTools?: BotProduct[]) {
       ]);
       const parsed = parseJsonContent(message?.content ?? null) as { reply?: unknown } | null;
       return typeof parsed?.reply === "string" ? parsed.reply : null;
+    },
+    async sellerReply(input: { system: string; user: string }): Promise<string | null> {
+      const message = await complete([
+        { role: "system", content: input.system },
+        { role: "user", content: input.user },
+      ], undefined, true, SELLER_TEMPERATURE);
+      return message?.content ?? null;
     },
   };
 }

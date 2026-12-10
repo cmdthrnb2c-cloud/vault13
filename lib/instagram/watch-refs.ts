@@ -36,12 +36,12 @@ export const WATCH_REFS: WatchRefPhoto[] = [
   {
     file: "rolex-datejust-gold.jpg",
     modelIds: ["rolex-datejust-gold"],
-    note: "Rolex Datejust Gold. Gold or two-tone, fluted bezel, Jubilee bracelet.",
+    note: "Rolex Datejust, also called Rolex Gold. Gold or two-tone, fluted bezel, Jubilee bracelet.",
   },
   {
     file: "omega-seamaster-black.jpg",
     modelIds: ["omega-seamaster-300-black"],
-    note: "Omega Seamaster 300, black dial and black dive bezel.",
+    note: "Omega Seamaster Diver 300M, black dial and black dive bezel.",
   },
   {
     file: "tissot-prx-blue.jpg",

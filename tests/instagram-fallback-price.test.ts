@@ -105,8 +105,10 @@ describe("owner-approved fallback prices", () => {
 
   it("quotes a missing Rolex without opening an order", () => {
     const turn = planTurn({ text: "I want to buy a Rolex", draft: {}, catalog: [] });
+    expect(turn.reply).toContain("Rolex");
     expect(turn.reply).toContain(formatMnt(250000));
-    expect(turn.reply).toContain("бэлэн");
+    expect(turn.reply).toContain("Хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй");
+    expect(turn.reply).not.toMatch(/хэдэн ширхэг|таны нэр|урьдчилгаа/i);
     expect(turn.order).toBeNull();
     expect(turn.handoff).toBeNull();
   });

@@ -14,17 +14,17 @@ export type FaqTopic =
   | "payment"
   | "location";
 
-export const DELIVERY_ANSWER = "Энгийн хүргэлт: Улаанбаатар дотор үнэгүй, захиалсан өдөртөө, компаниар, урьдчилгаатай. Шуурхай хүргэлт: эзэн өөрөө, 15,000₮, 30 минутаас 2 цаг, хүргэсний дараа төлнө. Орон нутгийн унаанд тавьж явуулна.";
+export const DELIVERY_ANSWER = "Хот дотор хүргэлт үнэгүй, захиалсан өдөртөө очно. Орон нутагт унаагаар явуулна, тээврийн хөлсийг та төлнө.";
 
 export const LOCATION_ANSWER = "Манайх одоогоор биет дэлгүүргүй. Та 5-р сургуулийн замын урд ирээд үзэж болно. Ирэхээсээ өмнө 97078707 дугаарт холбогдоорой.";
 
 export const WARRANTY_ANSWER = "Механизм дээр 1 жил, батарей дээр 1 жилийн баталгаатай. Лац, оосорны хамгаалалтын бүрхүүл нь хэвээрээ бол 7 хоногийн дотор буцааж эсвэл сольж болно. Авсан тохиолдолд буцаалт байхгүй.";
 
-export const OWNER_WILL_ANSWER = "Энийг эзэн тодорхой хэлж өгнө, удахгүй холбогдоно.";
+export const OWNER_WILL_ANSWER = "Би таныг ажилтантай холболоо, хариу өгтөл түр хүлээнэ үү.";
 
 export const GENTLE_ASK = "Аль загварыг сонирхож байна?";
 
-export const QUALITY_GENERAL = "Манай цагнууд 904L зэвэрдэггүй ган их биетэй, Sapphire шилтэй. Шил нь өдөр тутмын хэрэглээ, зурааст маш тэсвэртэй, материалын хувьд ч чанартай.\n\nМөн Automatic болон Quartz механизмтай загварууд бий. Өдөр тутамдаа зүүхэд үзэмжтэй, чанартай сонголт болно.\n\nТа механик цаг сонирхож байна уу, эсвэл энгийн зайтай цаг сонирхож байна уу?";
+export const QUALITY_GENERAL = "Манай цагнууд 904L зэвэрдэггүй ган их биетэй, Sapphire шилтэй.";
 
 const WATCH_QUALITY = "904L зэвэрдэггүй ган их биетэй, Sapphire шилтэй. Шил нь өдөр тутмын хэрэглээ, зурааст маш тэсвэртэй, материалын хувьд ч чанартай.";
 
@@ -45,7 +45,8 @@ export const GROUNDED_FACTS = [
   PRODUCT_FACTS.water,
   "904L зэвэрдэггүй ган is only the steel's name. Never say it never rusts, the glass never breaks, color never fades, it lasts forever, or that a watch is an official original or authentic.",
   "The only warranty is 1 year on the movement and 1 year on the battery. A return or exchange is only within 7 days, and only if the seal and the strap's protective cover are still intact. No return after they are removed. Do not state any other warranty length, repair term, or number.",
-  "Regular delivery by the company requires prepayment to the bank account. Express delivery is paid after delivery, with no prepayment. There is no physical shop. Customers may look in front of School 5's road and must call 97078707 before coming. Authenticity has no approved answer.",
+  "Only Omega Seamaster Diver 300M is confirmed automatic. Do not state the movement of any other model.",
+  "City delivery is free and arrives the same day. Countryside orders go by vehicle and the customer pays the transport fee. Never quote a delivery fee. Payment is on delivery, cash or bank transfer. Never mention prepayment. There is no physical shop. Customers may look in front of School 5's road and must call 97078707 before coming. Authenticity has no approved answer. Never say эзэн to the customer.",
 ].join(" ");
 
 const TOPICS: { id: FaqTopic; words: string[] }[] = [
@@ -62,7 +63,7 @@ const TOPICS: { id: FaqTopic; words: string[] }[] = [
 export const DEFAULT_PAYMENT_ACCOUNT_NUMBER = "340005005048408917";
 export const DEFAULT_PAYMENT_ACCOUNT_NAME = "Мөнх-Очир Санж";
 export const DEFAULT_PAYMENT_BANK_NAME = "Хаан банк";
-export const WEBSITE_QPAY_URL = "https://vault13-six.vercel.app/watches";
+export const WEBSITE_QPAY_URL = "https://vault13-production.up.railway.app/watches";
 
 export function paymentDetails() {
   return {
@@ -74,11 +75,11 @@ export function paymentDetails() {
 
 export function chatPaymentLine() {
   const { number, name, bank } = paymentDetails();
-  return `Энгийн хүргэлтэд урьдчилгаа: ${bank}, данс ${number}, ${name}.`;
+  return `Хүргэлт дээр төлнө, бэлнээр эсвэл дансаар. ${bank}, данс ${number}, ${name}.`;
 }
 
 export function expressPaymentLine() {
-  return "Шуурхай хүргэлтийг хүргэсний дараа төлнө.";
+  return "Хүргэлт дээр төлнө, бэлнээр эсвэл дансаар.";
 }
 
 export function deliveryChoice(text: string): "regular" | "express" | null {
@@ -90,7 +91,8 @@ export function deliveryChoice(text: string): "regular" | "express" | null {
 }
 
 export function paymentReply() {
-  return `Сайтаас захиалбал QPay-ээр төлнө: ${WEBSITE_QPAY_URL}. Чатаас ${chatPaymentLine()} ${expressPaymentLine()}`;
+  const { number, name, bank } = paymentDetails();
+  return `Хүргэлт дээр төлнө, бэлнээр эсвэл дансаар. ${bank}, данс ${number}, ${name}. Сайтаас QPay: ${WEBSITE_QPAY_URL}.`;
 }
 
 export function sellerFactSheet(products: { name: string; price: number; stock: number }[]) {
@@ -204,22 +206,21 @@ export function qualityReply(product: BotProduct | null) {
   if (product.category.toUpperCase() !== "WATCHES") {
     return `«${product.name}» захиалах уу, хүргэлтээр авах уу?`;
   }
-  const kind = movementOf(product);
-  const movement = kind === "automatic" ? " Автомат механизмтай." : kind === "quartz" ? " Кварц механизмтай." : "";
-  return `«${product.name}» ${WATCH_QUALITY}${movement} Захиалах уу, хүргэлтээр авах уу?`;
+  return `«${product.name}» ${WATCH_QUALITY}`;
+}
+
+export function isOmegaWatch(name: string | null | undefined) {
+  return /omega|seamaster|омега|симастер|diver|дайвер/i.test(name ?? "");
 }
 
 export function movementReply(product: BotProduct | null) {
-  const kind = movementOf(product);
-  if (product && kind === "automatic") {
-    return `«${product.name}» автомат. Бугуйн хөдөлгөөнөөр цэнэглэгддэг, батарейгүй. Зүүхгүй удаан байвал зогсож болно.`;
+  if (product && isOmegaWatch(product.name)) {
+    return {
+      reply: `«${product.name}» автомат. Бугуйн хөдөлгөөнөөр цэнэглэгддэг, батарейгүй.`,
+      handoff: false,
+    };
   }
-  if (product && kind === "quartz") {
-    return `«${product.name}» кварц. Батарейгаар ажилладаг, ихэвчлэн нарийвчлалтай. Батарейг солино.`;
-  }
-  const both = "Автомат цаг бугуйн хөдөлгөөнөөр цэнэглэгддэг, батарейгүй. Кварц цаг батарейгаар ажилладаг, ихэвчлэн нарийвчлалтай.";
-  if (product) return `${both} «${product.name}»-ийн механизм каталогт алга тул алийг нь гэж хэлэхгүй.`;
-  return `${both}\n${GENTLE_ASK}`;
+  return { reply: OWNER_WILL_ANSWER, handoff: true };
 }
 
 export function waterReply(product: BotProduct | null) {

@@ -131,7 +131,8 @@ describe("the bot answers in Mongolian from the catalog", () => {
     });
     expect(first.reply).toContain(formatMnt(180000));
     expect(first.reply).toContain("#41");
-    expect(first.reply).toContain("урьдчилгаа");
+    expect(first.reply).toContain("Хүргэлт дээр төлнө");
+    expect(first.reply).not.toContain("урьдчилгаа");
     expect(first.reply).not.toContain("хүргэсний дараа");
     expect(retry.reply).toContain("Дахиж үлдэгдэл хасаагүй");
     expect(interpretations).toBe(0);

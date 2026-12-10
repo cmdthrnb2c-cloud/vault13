@@ -7,10 +7,12 @@ export type Handoff = {
   summary: string;
 };
 
+export const STAFF_HANDOFF = "Би таныг ажилтантай холболоо, хариу өгтөл түр хүлээнэ үү.";
+
 export function outOfStockReply(name: string, price: number | null, summary: string) {
   const priceText = price && price > 0 ? ` Үнэ ${formatMnt(price)}.` : "";
   return {
-    reply: `«${name}» одоогоор үлдэгдэлгүй байна.${priceText} Захиалгаар ирэх эсэхийг эзнээс тодруулъя.`,
+    reply: `«${name}» одоогоор үлдэгдэлгүй байна.${priceText} ${STAFF_HANDOFF}`,
     handoff: { reason: "out_of_stock" as const, summary },
   };
 }
@@ -26,12 +28,12 @@ export function preorderStaffReply(name: string | null) {
   const lead = name?.trim()
     ? `${name.trim()} захиалгаар авчирч өгөх боломжтой.`
     : "Захиалгаар авчирч өгөх боломжтой.";
-  return `${lead} Би таныг ажилтантай холболоо, хариу өгтөл түр хүлээнэ үү.`;
+  return `${lead} ${STAFF_HANDOFF}`;
 }
 
 export function unknownProductPurchaseReply(summary: string) {
   return {
-    reply: `«${summary}» одоогийн каталогоос олдсонгүй. Захиалгын боломжийг таамаглахгүй; хүсвэл эзнээс тодруулж өгье.`,
+    reply: `«${summary}» одоогийн каталогоос олдсонгүй. Захиалгын боломжийг таамаглахгүй. ${STAFF_HANDOFF}`,
     handoff: { reason: "unknown_product" as const, summary },
   };
 }
@@ -46,9 +48,9 @@ export function ownerHandoffText(input: {
   const why = {
     out_of_stock: "Дэлгүүрт байгаа бараа дууссан. Захиалгаар авах тухай асуусан.",
     unknown_product: "Каталогт байхгүй бараа асуусан. Үнэ, хугацаа хэлээгүй.",
-    manual_order: "Бэлэн цаг асуусан ч захиалгыг системд шууд үүсгэх барааны мөр алга.",
+    manual_order: "Бэлэн цагийн захиалга. Хаяг, утас ирсэн тул ажилтан руу шилжүүлэв.",
     human: "Хэрэглэгч хүнээр холбогдохыг хүссэн.",
-    unanswered: "Баталгаа, жинхэнэ эсэх зэрэг асуултад бэлэн хариу алга. Эзэн хэлнэ.",
+    unanswered: "Баталгаа, жинхэнэ эсэх зэрэг асуултад бэлэн хариу алга. Ажилтан хэлнэ.",
   }[input.reason];
 
   return [
@@ -74,6 +76,13 @@ export function adminConversationUrl(conversationId: number) {
 export function adminInstagramUrl() {
   const base = siteBase();
   return base ? `${base}/admin/instagram` : "/admin/instagram";
+}
+
+export function handoffQuestion(handoff: Handoff, fallback: string) {
+  if (handoff.reason === "manual_order" && handoff.summary.trim()) {
+    return handoff.summary.trim().slice(0, 300);
+  }
+  return fallback.slice(0, 300);
 }
 
 export function humanAgentEnabled() {

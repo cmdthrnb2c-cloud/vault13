@@ -116,7 +116,7 @@ describe("watch questions stay on the asked watch", () => {
     expect(rolexReply.handoff).toBeNull();
 
     const omegaReply = planTurn({ text: "Omega хэд вэ?", draft: {}, catalog: decoys });
-    expectFallbackWatch(omegaReply.reply, "Omega Seamaster 300", 350000);
+    expectFallbackWatch(omegaReply.reply, "Omega Seamaster Diver 300M", 350000);
     expect(omegaReply.handoff).toBeNull();
 
     const tomi = planTurn({ text: "TOMI хэд вэ?", draft: {}, catalog: decoys });
@@ -268,7 +268,7 @@ describe("watch questions stay on the asked watch", () => {
 
   it("can show the fallback price on a public comment when the catalog row is missing", () => {
     const full = planTurn({ text: "Omega хэд вэ?", draft: {}, catalog: decoys });
-    expectFallbackWatch(full.reply, "Omega Seamaster 300", 350000);
+    expectFallbackWatch(full.reply, "Omega Seamaster Diver 300M", 350000);
     const pub = buildPublicCommentReply(full.reply, true);
     expect(pub).toContain("₮");
     expect(pub).toContain("Дэлгэрэнгүйг DM-ээр илгээлээ");

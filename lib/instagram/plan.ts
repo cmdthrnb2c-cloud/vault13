@@ -19,6 +19,7 @@ import {
 import {
   outOfStockReply,
   preorderStaffReply,
+  STAFF_HANDOFF,
   unknownProductReply,
   unknownProductPurchaseReply,
   type Handoff,
@@ -51,9 +52,9 @@ import {
   qualityReply,
   waterReply,
 } from "@/lib/instagram/faq";
-import { parseCustomerMessage, type IntentName, type Slots } from "@/lib/instagram/intent";
-import { normalizeCustomerText } from "@/lib/instagram/latin";
-import type { Draft } from "@/lib/instagram/types";
+import { extractPhone, parseCustomerMessage, type IntentName, type Slots } from "@/lib/instagram/intent";
+import { customerWroteLatin, normalizeCustomerText } from "@/lib/instagram/latin";
+import type { Draft, WatchChoice } from "@/lib/instagram/types";
 
 export type IgOrderItem = {
   id: number;
@@ -306,7 +307,7 @@ function describeProduct(product: BotProduct, slots: Slots) {
   if (!price) {
     return {
       followup: true,
-      text: `«${product.name}»-ийн үнэ системд ороогүй байна. Би үнэ зохиохгүй. Эзэн тодруулаад хэлнэ.`,
+      text: `«${product.name}»-ийн үнэ системд ороогүй байна. Би үнэ зохиохгүй.`,
     };
   }
 
@@ -407,7 +408,7 @@ function answerQuestion(
       return {
         ...shell(slots.intent, nextDraft),
         needsFollowup: true,
-        reply: `«${product.name}»-ийн нийтийн зураг одоогоор системд алга. Би зураг зохиохгүй. Эзэн явуулж өгнө.`,
+        reply: `«${product.name}»-ийн нийтийн зураг одоогоор системд алга. Би зураг зохиохгүй.`,
       };
     }
     return {
@@ -450,7 +451,7 @@ function answerQuestion(
 
   const described = describeProduct(product, slots);
   return {
-    ...shell(slots.intent, nextDraft),
+    ...shell(slots.intent, rememberWatch(nextDraft, product, slots, "")),
     needsFollowup: described.followup,
     reply: described.text,
     images: slots.productQuery ? productImages(product, slots.color) : [],
@@ -472,7 +473,7 @@ function orderSummary(product: BotProduct, draft: Draft, price: number) {
   lines.push(`Хаяг: ${draft.address}`);
   lines.push(draft.delivery === "express"
     ? "Хүргэлт: шуурхай, хүргэсний дараа төлнө."
-    : "Хүргэлт: энгийн, урьдчилгаатай.");
+    : "Хүргэлт: энгийн, хот дотор үнэгүй.");
   lines.push("");
   lines.push("Зөв бол «тийм» гэж бичээрэй. Болих бол «үгүй».");
   return lines.join("\n");
@@ -487,7 +488,7 @@ function reprompt(draft: Draft, intent: IntentName): TurnPlan {
     name: "Таны нэрийг бичээрэй.",
     phone: "Утасны дугаараа 8 оронгоор бичээрэй.",
     address: "Хүргэлтийн хаягаа бичээрэй.",
-    delivery: "Хүргэлт: 1 энгийн (урьдчилгаатай), 2 шуурхай (хүргэсний дараа төлнө). Аль нь вэ?",
+    delivery: "Хүргэлт: 1 энгийн, 2 шуурхай. Аль нь вэ?",
     confirm: "Захиалга зөв бол «тийм», болих бол «үгүй» гэж бичээрэй.",
   };
   return {
@@ -536,7 +537,7 @@ function advanceCheckout(
     return {
       ...shell(slots.intent, { ...draft, productId: product.id }),
       needsFollowup: true,
-      reply: `«${product.name}»-ийн үнэ системд ороогүй тул захиалга нээхгүй. Эзэн үнийг нь оруулаад холбогдоно.`,
+      reply: `«${product.name}»-ийн үнэ системд ороогүй тул захиалга нээхгүй.`,
     };
   }
 
@@ -647,7 +648,7 @@ function advanceCheckout(
   if (!chosen) {
     return {
       ...shell(slots.intent, { ...next, awaiting: "delivery" }),
-      reply: "Хүргэлт: 1 энгийн (урьдчилгаатай), 2 шуурхай (хүргэсний дараа төлнө). Аль нь вэ?",
+      reply: "Хүргэлт: 1 энгийн, 2 шуурхай. Аль нь вэ?",
     };
   }
   next = { ...next, delivery: chosen, awaiting: "confirm" };
@@ -675,15 +676,14 @@ function advanceCheckout(
       customerAddress: next.address!,
       notes: next.delivery === "express"
         ? "Instagram chatbot. Шуурхай хүргэлт, хүргэсний дараа төлнө."
-        : "Instagram chatbot. Энгийн хүргэлт, урьдчилгаатай.",
+        : "Instagram chatbot. Энгийн хүргэлт, хот дотор үнэгүй.",
       items: [item],
     },
     reply: "Захиалгыг бүртгэж байна.",
   };
 }
 
-const HUMAN_REPLY = "За, би эзэнд дамжууллаа. Тантай удахгүй холбогдоно.";
-const OWNER_NOTE = "Эзэн тантай холбогдоно.";
+const HUMAN_REPLY = STAFF_HANDOFF;
 
 function rowInStock(product: BotProduct) {
   if (product.listingStatus === "sold_out" || product.availability === "PREORDER") return false;
@@ -772,9 +772,186 @@ function catalogWatchOffer(model: InStockWatch, catalog: BotProduct[]) {
   return { price: null, soldOut: false };
 }
 
-function variantChoiceReply(names: string[]) {
-  if (names.length === 2) return `«${names[0]}» уу, «${names[1]}» уу?`;
-  return `${names.map((name) => `«${name}»`).join(", ")} — аль нь вэ?`;
+type WatchOffer = WatchChoice & { productId?: number };
+
+export const ORDER_ADDRESS_CYRILLIC =
+  "Хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй. Хүргэлт захиалсан өдөрт тань очно.";
+export const ORDER_THANKS_CYRILLIC = "Баярлалаа, захиалгыг тань бүртгэлээ.";
+
+function replyScriptFor(text: string, draft: Draft): "latin" | "cyrillic" {
+  if (/[А-Яа-яЁёӨөҮү]/.test(text)) return "cyrillic";
+  if (customerWroteLatin(text)) return "latin";
+  return draft.replyScript ?? "cyrillic";
+}
+
+function attachOffer(draft: Draft, offers: WatchOffer[], text?: string): Draft {
+  const first = offers[0];
+  if (!first) return draft;
+  const replyScript = text ? replyScriptFor(text, draft) : draft.replyScript;
+  return {
+    ...draft,
+    ...(replyScript ? { replyScript } : {}),
+    watchLabel: offers.map((offer) => offer.label).join(", "),
+    watchPrice: first.price,
+    watchChoices: offers.map(({ label, price }) => ({ label, price })),
+    ...(offers.length === 1 && offers[0].productId ? { productId: offers[0].productId } : {}),
+  };
+}
+
+function storedOffers(draft: Draft): WatchOffer[] {
+  if (draft.watchChoices?.length) {
+    return draft.watchChoices.map((choice) => ({
+      ...choice,
+      ...(draft.watchChoices?.length === 1 && draft.productId ? { productId: draft.productId } : {}),
+    }));
+  }
+  if (draft.watchLabel && draft.watchPrice) {
+    return [{
+      label: draft.watchLabel,
+      price: draft.watchPrice,
+      ...(draft.productId ? { productId: draft.productId } : {}),
+    }];
+  }
+  return [];
+}
+
+function stockedForModel(model: InStockWatch, catalog: BotProduct[]) {
+  const family = catalog.filter((product) =>
+    rowInStock(product) && coversWatchMarkers(productBlob(product), [model.family])
+  );
+  const specific = model.specific.length === 0
+    ? family
+    : family.filter((product) => coversWatchMarkers(productBlob(product), [model.specific]));
+  return specific.length > 0 ? specific : family.length === 1 ? family : [];
+}
+
+function offerForModel(model: InStockWatch, catalog: BotProduct[]): WatchOffer | null {
+  const priced = catalogWatchOffer(model, catalog);
+  if (priced.soldOut) return null;
+  const pool = stockedForModel(model, catalog);
+  const product = pool.length === 1 ? pool[0] : null;
+  return {
+    label: model.name,
+    price: priced.price ?? model.price,
+    ...(product ? { productId: product.id } : {}),
+  };
+}
+
+function familyOffers(text: string, catalog: BotProduct[]): WatchOffer[] {
+  const blob = `${text} ${normalizeCustomerText(text)}`;
+  const hits = IN_STOCK_WATCHES.filter((model) => coversWatchMarkers(blob, [model.family]));
+  if (hits.length === 0) return [];
+  const specific = hits.filter((model) =>
+    model.specific.length > 0 && coversWatchMarkers(blob, [model.specific])
+  );
+  const chosen = specific.length > 0 ? specific : hits;
+  return chosen.flatMap((model) => {
+    const offer = offerForModel(model, catalog);
+    return offer ? [offer] : [];
+  });
+}
+
+function offersToRemember(text: string, catalog: BotProduct[], fallback: { label: string; price: number } | null) {
+  const named = familyOffers(text, catalog);
+  if (named.length === 1 || named.length === 2) return named;
+  if (fallback) return [{ label: fallback.label, price: fallback.price }];
+  return [];
+}
+
+function isWatchProduct(product: BotProduct) {
+  return product.category.toUpperCase() === "WATCHES";
+}
+
+function orderLine(offers: WatchOffer[]) {
+  const models = offers.map((offer) => `${offer.label} — ${formatMnt(offer.price)}`).join(", ");
+  return `${models}. ${ORDER_ADDRESS_CYRILLIC}`;
+}
+
+function watchOrderPlan(offers: WatchOffer[], text: string, draft: Draft): TurnPlan {
+  const next = attachOffer({ ...draft, quantity: 1, awaiting: "details" }, offers, text);
+  return { ...shell("buy", next), reply: orderLine(offers) };
+}
+
+function watchOrderOffers(
+  text: string,
+  draft: Draft,
+  catalog: BotProduct[],
+  slots: Slots,
+): WatchOffer[] | null {
+  const named = familyOffers(text, catalog);
+  if (named.length === 1 || named.length === 2) return named;
+  if (named.length > 2) {
+    const fallback = matchFallbackPrice(text);
+    if (fallback) return [{ label: fallback.label, price: fallback.price }];
+  }
+  if (slots.intent !== "buy" && slots.intent !== "confirm") return null;
+  const stored = storedOffers(draft);
+  if (slots.intent === "confirm" && stored.length > 0) return stored;
+  const fallback = matchFallbackPrice(text);
+  if (fallback) return [{ label: fallback.label, price: fallback.price }];
+  const selection = selectProduct(catalog, slots, draft);
+  if (selection.kind === "one" && isWatchProduct(selection.product) && isPurchasable(selection.product)) {
+    const price = offeredPrice(selection.product, slots.color ?? draft.color);
+    if (price) return [{ label: selection.product.name, price, productId: selection.product.id }];
+  }
+  if (stored.length > 0 && !slots.productQuery) return stored;
+  return null;
+}
+
+function rememberWatch(draft: Draft, product: BotProduct, slots: Slots, text: string) {
+  if (draft.awaiting && draft.awaiting !== "product") return draft;
+  if (!isWatchProduct(product) || !isPurchasable(product)) return draft;
+  const price = offeredPrice(product, slots.color);
+  if (!price) return draft;
+  return attachOffer(draft, [{ label: product.name, price, productId: product.id }], text);
+}
+
+const NOT_AN_ADDRESS = /^(тийм|тиймээ|за|za|yes|ok|okay|авья|авъя|захиалъя|захиална|1|нэг)$/;
+
+function readContact(text: string, draft: Draft) {
+  const phone = extractPhone(text) ?? draft.phone ?? null;
+  const rest = text.replace(/(?:\+?\s*976[\s-]?)?\d{8}/g, " ").replace(/\s+/g, " ").trim();
+  const normalized = normalizeText(normalizeCustomerText(rest));
+  const addressLike = rest.length >= 4
+    && /[A-Za-zА-Яа-яЁёӨөҮү]/.test(rest)
+    && !NOT_AN_ADDRESS.test(normalized);
+  const address = addressLike ? rest : draft.address ?? null;
+  return { phone, address };
+}
+
+function askContact(phone: string | null, address: string | null) {
+  if (phone && !address) return "Хүргүүлэх хаягаа үлдээгээрэй.";
+  if (address && !phone) return "Утасны дугаараа үлдээгээрэй.";
+  return "Хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.";
+}
+
+function orderNote(offers: WatchOffer[], phone: string, address: string) {
+  const models = offers.map((offer) => `${offer.label} — ${formatMnt(offer.price)}`).join(", ");
+  return `${models}. Тоо 1. Утас ${phone}. Хаяг ${address}.`.slice(0, 300);
+}
+
+function collectWatchDetails(text: string, draft: Draft): TurnPlan {
+  const contact = readContact(text, draft);
+  const next: Draft = {
+    ...draft,
+    ...(contact.phone ? { phone: contact.phone } : {}),
+    ...(contact.address ? { address: contact.address } : {}),
+    awaiting: "details",
+    quantity: draft.quantity ?? 1,
+  };
+  if (contact.phone && contact.address) {
+    const offers = storedOffers(draft);
+    return {
+      ...shell("handoff", { ...next, awaiting: undefined }),
+      needsFollowup: true,
+      reply: ORDER_THANKS_CYRILLIC,
+      handoff: {
+        reason: "manual_order",
+        summary: orderNote(offers, contact.phone, contact.address),
+      },
+    };
+  }
+  return { ...shell("buy", next), reply: askContact(contact.phone, contact.address) };
 }
 
 export function planWatchPhoto(input: {
@@ -804,15 +981,24 @@ export function planWatchPhoto(input: {
       };
     }
     const price = offer.price ?? model.price;
-    const lines = [`«${model.name}» бэлэн байна. Үнэ ${formatMnt(price)}.`];
-    if (model.compareAtPrice && price === model.price) {
-      lines.push(`Хямдралын өмнөх үнэ ${formatMnt(model.compareAtPrice)}.`);
-    }
-    return { ...shell("price", input.draft), reply: lines.join("\n") };
+    const identified = offerForModel(model, input.catalog) ?? { label: model.name, price };
+    return {
+      ...shell("price", attachOffer(input.draft, [identified])),
+      reply: `${identified.label} — ${formatMnt(identified.price)}`,
+    };
   }
 
   if (candidateNames.length >= 2 && confidence >= WATCH_VISION_CANDIDATE_MIN) {
-    return { ...shell("unknown", input.draft), reply: variantChoiceReply(candidateNames) };
+    const offers = (input.match?.candidates ?? []).flatMap((id) => {
+      const watch = IN_STOCK_WATCHES.find((item) => item.id === id);
+      if (!watch) return [];
+      const identified = offerForModel(watch, input.catalog);
+      return identified ? [identified] : [];
+    });
+    if (offers.length >= 2) {
+      const line = offers.map((item) => `${item.label} — ${formatMnt(item.price)}`).join(", ");
+      return { ...shell("price", attachOffer(input.draft, offers)), reply: line };
+    }
   }
 
   if (confident && input.match?.otherWatch) {
@@ -959,12 +1145,16 @@ function buildTurn(input: {
   slots?: Slots;
   contextProductId?: number | null;
   deferFaq?: boolean;
+  originalText?: string;
 }): TurnPlan {
   const slots = input.slots ?? parseCustomerMessage(input.text, input.draft);
+  const rawText = input.originalText ?? input.text;
   const draft = {
     ...input.draft,
     ...(input.contextProductId ? { productId: input.contextProductId } : {}),
   };
+
+  if (draft.awaiting === "details") return collectWatchDetails(rawText, draft);
 
   if (
     input.catalog.length === 0 &&
@@ -977,7 +1167,7 @@ function buildTurn(input: {
     return {
       ...shell(slots.intent, draft),
       needsFollowup: true,
-      reply: "Каталог одоогоор хоосон байна. Эзэн бараагаа нэмсний дараа үнэ, үлдэгдлийг хэлнэ. Би таамаглахгүй.",
+      reply: "Каталог одоогоор хоосон байна. Би таамаглахгүй.",
     };
   }
 
@@ -1000,7 +1190,7 @@ function buildTurn(input: {
   if (!input.deferFaq && !draft.awaiting && asksAboutOwner(input.text)) {
     return {
       ...shell("unknown", draft),
-      reply: "Эзэнтэй 97078707 дугаараар холбогдож болно.",
+      reply: "97078707 дугаараар холбогдож болно.",
     };
   }
 
@@ -1057,9 +1247,12 @@ function buildTurn(input: {
     };
   }
   if (topic === "movement" && !input.deferFaq) {
+    const movement = movementReply(current);
     return {
       ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
-      reply: movementReply(current),
+      needsFollowup: movement.handoff,
+      reply: movement.reply,
+      handoff: movement.handoff ? { reason: "unanswered", summary: input.text.slice(0, 300) } : null,
     };
   }
   if (topic === "water" && !input.deferFaq) {
@@ -1113,6 +1306,8 @@ function buildTurn(input: {
         reply: `Энэ захиалга аль хэдийн бүртгэгдсэн. Дугаар #${input.recentOrderId}. Дахиж үлдэгдэл хасаагүй.`,
       };
     }
+    const offered = storedOffers(draft);
+    if (offered.length > 0) return watchOrderPlan(offered, rawText, draft);
     return {
       ...shell("confirm", draft),
       reply: "За. Юу сонирхож байна? Үнэ, өнгө, размер, зураг, эсвэл захиалга гээд бичээрэй.",
@@ -1150,8 +1345,10 @@ function buildTurn(input: {
       if (fallback) {
         const lines = [`«${fallback.label}» бэлэн байна. Үнэ ${formatMnt(fallback.price)}.`];
         if (fallback.compareAtPrice) lines.push(`Хямдралын өмнөх үнэ ${formatMnt(fallback.compareAtPrice)}.`);
+        const offers = offersToRemember(input.text, input.catalog, fallback);
+        if (slots.intent === "buy" && offers.length > 0) return watchOrderPlan(offers, rawText, draft);
         return {
-          ...shell(slots.intent, draft),
+          ...shell(slots.intent, attachOffer(draft, offers, rawText)),
           needsFollowup: false,
           reply: lines.join("\n"),
         };
@@ -1169,7 +1366,13 @@ function buildTurn(input: {
     }
   }
   const checkout = slots.intent === "buy" || (Boolean(draft.awaiting) && !QUESTION_INTENTS.has(slots.intent));
-  if (checkout) return advanceCheckout(input.catalog, slots, draft, selection, input.text);
+  if (checkout) {
+    const offers = watchOrderOffers(input.text, draft, input.catalog, slots);
+    if (offers && offers.length > 0 && (slots.intent === "buy" || !draft.awaiting || draft.awaiting === "product")) {
+      return watchOrderPlan(offers, rawText, draft);
+    }
+    return advanceCheckout(input.catalog, slots, draft, selection, input.text);
+  }
   return answerQuestion(input.catalog, slots, draft, selection);
 }
 
@@ -1185,25 +1388,10 @@ export function planTurn(input: {
   alreadyHandedOff?: boolean;
   contextProductId?: number | null;
   deferFaq?: boolean;
+  originalText?: string;
 }): TurnPlan {
-  const plan = buildTurn(input);
-  let reply = dedupeLines(plan.reply.trim());
-  const skipOwnerNote = reply.includes("биет дэлгүүргүй")
-    || reply.includes("олдсонгүй")
-    || reply.includes("97078707")
-    || reply.includes("өнгийн бэлэн цаг")
-    || reply.includes("тусдаа загвар")
-    || reply.includes("юугаар туслах")
-    || reply.includes("цагны нэр биш");
-  if (
-    input.alreadyHandedOff &&
-    reply &&
-    !skipOwnerNote &&
-    ["availability", "price", "colors", "sizes", "pictures"].includes(plan.intent) &&
-    !reply.toLowerCase().includes(OWNER_NOTE.toLowerCase())
-  ) {
-    reply = dedupeLines(`${reply}\n${OWNER_NOTE}`);
-  }
+  const plan = buildTurn({ ...input, originalText: input.originalText ?? input.text });
+  const reply = dedupeLines(plan.reply.trim());
   if (reply && input.lastReply && reply === input.lastReply.trim()) {
     return { ...plan, reply: "", images: [], order: null, handoff: null, skipSend: true };
   }

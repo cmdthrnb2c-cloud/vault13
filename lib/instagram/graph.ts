@@ -133,7 +133,7 @@ export async function sendInstagramReply(input: {
     if (!imageResult.ok) {
       await postMessage(instagramTextBody(
         input.recipientId,
-        "Зургийг явуулж чадсангүй. Эзэн тантай холбогдоод явуулна.",
+        "Зургийг явуулж чадсангүй. Би таныг ажилтантай холболоо, хариу өгтөл түр хүлээнэ үү.",
         input.humanAgent
       ));
       return { ok: true as const, messageId: textResult.messageId ?? null, imageError: imageResult.error };
