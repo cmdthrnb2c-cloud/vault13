@@ -1,4 +1,4 @@
-import { createShopAi } from "@/lib/instagram/ai";
+import { aiFailureLogContext, createShopAi } from "@/lib/instagram/ai";
 import {
   sendInstagramReply,
   sendOwnerHandoff,
@@ -27,7 +27,9 @@ import {
   releaseClaim,
   saveBotTurn,
 } from "@/lib/instagram/store";
+import { PHOTO_CLARIFY_REPLY, planWatchPhoto } from "@/lib/instagram/plan";
 import { runCustomerTurn } from "@/lib/instagram/turn";
+import { createWatchVision } from "@/lib/instagram/vision";
 import { botMayReply } from "@/lib/instagram/window";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
 
@@ -92,6 +94,10 @@ async function processIncoming(
 
   try {
     const text = message.text.trim();
+    const imageUrl = message.attachments.find((item) =>
+      item.type === "image" && /^https:\/\/\S+$/i.test(item.url)
+    )?.url ?? "";
+    const draftBusy = Boolean(claim.draft.awaiting && claim.draft.awaiting !== "product");
     let reply = IMAGE_ONLY_REPLY;
     let images: string[] = [];
     let intent = "pictures";
@@ -101,8 +107,34 @@ async function processIncoming(
     let orderId: number | null = null;
     let customerName: string | null = claim.draft.customerName ?? null;
     let resultHandoff: Handoff | null = null;
+    let handled = false;
 
-    if (text) {
+    if (imageUrl && !draftBusy) {
+      const catalog = await loadCatalog(supabase);
+      const vision = createWatchVision();
+      let match = null;
+      if (vision) {
+        try {
+          match = await vision.identify(imageUrl);
+        } catch (error) {
+          console.warn("[instagram] vision failed", aiFailureLogContext(error));
+        }
+      }
+      const photo = planWatchPhoto({ match, catalog, draft: claim.draft });
+      const deferToText = Boolean(text) && photo.reply === PHOTO_CLARIFY_REPLY && !photo.handoff;
+      if (!deferToText) {
+        reply = photo.reply;
+        images = photo.images;
+        intent = photo.intent;
+        draft = photo.draft;
+        clearDraft = photo.clearDraft;
+        needsFollowup = photo.needsFollowup;
+        resultHandoff = photo.handoff;
+        handled = true;
+      }
+    }
+
+    if (!handled && text) {
       const catalog = await loadCatalog(supabase);
       const repliedProductId = message.replyToMid
         ? await findOutgoingProductId(supabase, message.replyToMid)
@@ -155,10 +187,11 @@ async function processIncoming(
       notifyError: string | null;
     } | null = null;
 
-    if (text && resultHandoff) {
+    if (resultHandoff) {
+      const question = [text, imageUrl ? "Зураг" : ""].filter(Boolean).join("\n").slice(0, 300);
       const notice = ownerHandoffText({
         customerLabel: customerName ? `${customerName} (${message.senderId})` : message.senderId,
-        question: text.slice(0, 300),
+        question,
         reason: resultHandoff.reason,
         adminUrl: adminConversationUrl(claim.conversationId),
       });
@@ -169,7 +202,7 @@ async function processIncoming(
       const noticeStatus = handoffNotifyStatus(ownerSent);
       handoff = {
         reason: resultHandoff.reason,
-        question: text.slice(0, 300),
+        question,
         notifyStatus: noticeStatus.notifyStatus,
         notifyError: noticeStatus.notifyError,
       };
