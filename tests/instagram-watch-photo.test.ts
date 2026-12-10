@@ -3,7 +3,9 @@ import type { BotProduct } from "@/lib/instagram/catalog";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { formatMnt } from "@/lib/instagram/money";
 import { PHOTO_CLARIFY_REPLY, planTurn, planWatchPhoto } from "@/lib/instagram/plan";
+import { IN_STOCK_WATCHES } from "@/lib/instagram/store-facts";
 import { createWatchVision, modelAcceptsImages, parseWatchVision } from "@/lib/instagram/vision";
+import { WATCH_REFS } from "@/lib/instagram/watch-refs";
 
 function watch(partial: Pick<BotProduct, "id" | "name" | "price"> & Partial<BotProduct>): BotProduct {
   return {
@@ -104,6 +106,7 @@ describe("watch photos", () => {
   it("accepts image input on gpt-4o-mini and not on grok-3-mini", () => {
     expect(modelAcceptsImages("gpt-4o-mini")).toBe(true);
     expect(modelAcceptsImages("grok-2-vision-1212")).toBe(true);
+    expect(modelAcceptsImages("grok-4.7")).toBe(true);
     expect(modelAcceptsImages("grok-3-mini")).toBe(false);
   });
 
@@ -163,23 +166,61 @@ describe("watch photos", () => {
     expect(turn.handoff?.reason).toBe("unknown_product");
   });
 
-  it("sends the image URL and in-stock list to a vision model", async () => {
+  it("asks the customer to choose when two in-stock variants are equally likely", () => {
+    const turn = planWatchPhoto({
+      match: {
+        modelId: null,
+        confidence: 0.64,
+        otherWatch: false,
+        otherName: null,
+        candidates: ["rolex-submariner-black", "rolex-submariner-green"],
+      },
+      catalog: [],
+      draft: {},
+    });
+    expect(turn.reply).toBe("«Rolex Submariner Black» уу, «Rolex Submariner Green» уу?");
+    expect(turn.reply).not.toBe(PHOTO_CLARIFY_REPLY);
+    expect(turn.reply).not.toContain("₮");
+    expect(turn.reply).not.toContain("эзэн");
+    expect(turn.handoff).toBeNull();
+    expect(turn.order).toBeNull();
+  });
+
+  it("maps every reference photo onto an in-stock model", () => {
+    const ids = new Set(IN_STOCK_WATCHES.map((watch) => watch.id));
+    expect(WATCH_REFS).toHaveLength(23);
+    for (const ref of WATCH_REFS) {
+      expect(ref.modelIds.length).toBeGreaterThan(0);
+      for (const id of ref.modelIds) expect(ids.has(id)).toBe(true);
+    }
+    for (const watch of IN_STOCK_WATCHES) {
+      expect(WATCH_REFS.some((ref) => ref.modelIds.includes(watch.id))).toBe(true);
+    }
+  });
+
+  it("sends the customer photo and that brand's reference image URLs", async () => {
     vi.stubEnv("AI_PROVIDER", "openai");
     vi.stubEnv("AI_MODEL", "gpt-4o-mini");
     vi.stubEnv("AI_API_KEY", "test-key");
+    vi.stubEnv("WATCH_REF_BASE_URL", "https://shop.example");
     const imageUrl = "https://cdn.example.com/customer-watch.jpg";
-    let requestBody = "";
+    const bodies: string[] = [];
     vi.stubGlobal("fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
-      requestBody = String(init?.body ?? "");
+      const body = String(init?.body ?? "");
+      bodies.push(body);
+      const brandStep = !body.includes("/watch-refs/");
       return Response.json({
         choices: [{
           message: {
-            content: JSON.stringify({
-              modelId: "rolex-submariner-green",
-              confidence: 0.93,
-              otherWatch: false,
-              otherName: null,
-            }),
+            content: JSON.stringify(brandStep
+              ? { brand: "rolex", confidence: 0.9, otherWatch: false, otherName: null }
+              : {
+                modelId: "rolex-submariner-black",
+                confidence: 0.86,
+                candidates: [],
+                otherWatch: false,
+                otherName: null,
+              }),
           },
         }],
       });
@@ -187,17 +228,21 @@ describe("watch photos", () => {
 
     const vision = createWatchVision();
     const match = await vision!.identify(imageUrl);
-    const body = JSON.parse(requestBody) as {
-      model: string;
-      messages: { role: string; content: unknown }[];
-    };
-    expect(body.model).toBe("gpt-4o-mini");
-    expect(JSON.stringify(body.messages)).toContain(imageUrl);
-    expect(JSON.stringify(body.messages)).toContain("Rolex Submariner Green");
-    expect(JSON.stringify(body.messages)).toContain("image_url");
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toContain(imageUrl);
+    expect(bodies[0]).not.toContain("/watch-refs/");
+    const compared = bodies[1] ?? "";
+    expect(compared).toContain(imageUrl);
+    expect(compared).toContain("https://shop.example/watch-refs/rolex-submariner-black.jpg");
+    expect(compared).toContain("https://shop.example/watch-refs/rolex-submariner-green.jpg");
+    expect(compared).toContain("https://shop.example/watch-refs/rolex-gmt-master-ii-pepsi.jpg");
+    expect(compared).toContain("rolex-submariner-black");
+    expect(compared).not.toContain("tissot-prx-blue.jpg");
+    expect(compared).not.toContain("tomi-orange-dial.jpg");
     const turn = planWatchPhoto({ match, catalog: [], draft: {} });
-    expect(turn.reply.startsWith("«Rolex Submariner Green»")).toBe(true);
+    expect(turn.reply.startsWith("«Rolex Submariner Black»")).toBe(true);
     expect(turn.reply).toContain(formatMnt(250000));
+    expect(turn.handoff).toBeNull();
   });
 
   it("requires a vision model env when the chat model cannot see images", async () => {
