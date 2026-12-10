@@ -7,7 +7,13 @@ export type DraftStep =
   | "phone"
   | "address"
   | "delivery"
-  | "confirm";
+  | "confirm"
+  | "details";
+
+export type WatchChoice = {
+  label: string;
+  price: number;
+};
 
 export type ConversationTurn = {
   role: "customer" | "bot";
@@ -25,6 +31,10 @@ export type Draft = {
   address?: string;
   delivery?: "regular" | "express";
   awaiting?: DraftStep;
+  watchLabel?: string;
+  watchPrice?: number;
+  watchChoices?: WatchChoice[];
+  replyScript?: "latin" | "cyrillic";
 };
 
 export function blankDraft(): Draft {

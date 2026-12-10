@@ -308,6 +308,7 @@ export async function runCustomerTurn(input: {
 
   let plan = planTurn({
     text: spoken,
+    originalText: input.text,
     draft: input.draft,
     catalog: input.catalog,
     recentOrderId: input.recentOrderId,
@@ -365,8 +366,10 @@ export async function runCustomerTurn(input: {
     !plan.order &&
     !plan.handoff &&
     plan.intent !== "handoff" &&
+    plan.intent !== "buy" &&
     plan.intent !== "confirm" &&
     plan.intent !== "decline" &&
+    plan.draft.awaiting !== "details" &&
     !input.draft.awaiting
   );
   if (modelMayWrite && input.compose) {

@@ -5,7 +5,7 @@ import {
   sendPrivateCommentReply,
   sendPublicCommentReply,
 } from "@/lib/instagram/graph";
-import { adminConversationUrl, adminInstagramUrl, handoffNotifyStatus, ownerHandoffText, type Handoff } from "@/lib/instagram/handoff";
+import { adminConversationUrl, adminInstagramUrl, handoffNotifyStatus, handoffQuestion, ownerHandoffText, type Handoff } from "@/lib/instagram/handoff";
 import {
   buildPublicCommentReply,
   isNoiseComment,
@@ -188,7 +188,10 @@ async function processIncoming(
     } | null = null;
 
     if (resultHandoff) {
-      const question = [text, imageUrl ? "Зураг" : ""].filter(Boolean).join("\n").slice(0, 300);
+      const question = handoffQuestion(
+        resultHandoff,
+        [text, imageUrl ? "Зураг" : ""].filter(Boolean).join("\n"),
+      );
       const notice = ownerHandoffText({
         customerLabel: customerName ? `${customerName} (${message.senderId})` : message.senderId,
         question,
@@ -282,7 +285,7 @@ async function processComment(
     if (result.handoff) {
       const notice = ownerHandoffText({
         customerLabel: comment.username ? `@${comment.username} (${comment.fromId})` : comment.fromId,
-        question: comment.text.slice(0, 300),
+        question: handoffQuestion(result.handoff, comment.text),
         reason: result.handoff.reason,
         adminUrl: adminInstagramUrl(),
         postUrl: comment.permalink,

@@ -47,6 +47,15 @@ const WORD_MAP: Record<string, string> = {
   boloh: "болох",
   avya: "авья",
   aviya: "авья",
+  awy: "авья",
+  awya: "авья",
+  awii: "авья",
+  tiim: "тийм",
+  tiime: "тийм",
+  tiimee: "тиймээ",
+  zahialy: "захиалъя",
+  zahialna: "захиална",
+  zahialii: "захиалъя",
   chanar: "чанар",
   chanartai: "чанартай",
   material: "материал",
@@ -187,6 +196,11 @@ function mapToken(token: string) {
   if (PRESERVE.has(key)) return key;
   if (/^[a-z]+$/.test(key)) return transliterate(key);
   return token;
+}
+
+export function customerWroteLatin(value: string) {
+  if (/[А-Яа-яЁёӨөҮү]/.test(value)) return false;
+  return /[А-Яа-яЁёӨөҮү]/.test(normalizeCustomerText(value));
 }
 
 export function normalizeCustomerText(value: string) {

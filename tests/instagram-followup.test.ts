@@ -74,9 +74,13 @@ describe("the live Omega follow-up", () => {
     expect(photo.reply).toContain("OMEGA SEAMASTER");
 
     const buy = planTurn({ text: "avya", draft: first.draft, catalog: [omega] });
-    expect(buy.reply).toContain("Хэдэн ширхэг");
+    expect(buy.reply).toContain("OMEGA SEAMASTER");
+    expect(buy.reply).toContain(formatMnt(350000));
+    expect(buy.reply).toContain("Хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй");
+    expect(buy.reply).not.toMatch(/хэдэн ширхэг|таны нэр|урьдчилгаа|механизм/i);
     expect(buy.reply).not.toContain("захиалгаар ирнэ");
     expect(buy.draft.productId).toBe(omega.id);
+    expect(buy.draft.awaiting).toBe("details");
 
     const delivery = planTurn({ text: "hurgelt", draft: first.draft, catalog: [omega] });
     expect(delivery.reply).toContain("Улаанбаатар дотор үнэгүй");
@@ -244,9 +248,10 @@ describe("payment", () => {
   });
 
   it("tells an express chat order to pay after delivery and does not ask for prepayment", async () => {
+    const scarf: BotProduct = { ...omega, id: 8, name: "Шарф", category: "ACCESSORIES" };
     let draft: Draft = {};
-    for (const text of ["omega avya", "1", "Болд", "99112233", "БЗД 5-р хороо", "shuurhai"]) {
-      const step = planTurn({ text, draft, catalog: [omega] });
+    for (const text of ["авья", "1", "Болд", "99112233", "БЗД 5-р хороо", "shuurhai"]) {
+      const step = planTurn({ text, draft, catalog: [scarf] });
       expect(step.order).toBeNull();
       draft = step.draft;
     }
@@ -256,7 +261,7 @@ describe("payment", () => {
     const placed = await runCustomerTurn({
       text: "тийм",
       draft,
-      catalog: [omega],
+      catalog: [scarf],
       placeOrder: async (order) => {
         expect(order.notes).toContain("хүргэсний дараа");
         return { ok: true, id: 13, total: 350000, duplicate: false };

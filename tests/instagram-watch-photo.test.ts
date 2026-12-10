@@ -116,9 +116,8 @@ describe("watch photos", () => {
       catalog: [],
       draft: {},
     });
-    expect(turn.reply.startsWith("«Rolex Submariner Green»")).toBe(true);
-    expect(turn.reply).toContain(formatMnt(250000));
-    expect(turn.reply).toContain("бэлэн");
+    expect(turn.reply).toBe(`Rolex Submariner Green — ${formatMnt(250000)}`);
+    expect(turn.reply).not.toMatch(/механизм|өнгө|бэлэн/);
     expect(turn.handoff).toBeNull();
     expect(turn.order).toBeNull();
   });
@@ -130,8 +129,7 @@ describe("watch photos", () => {
       catalog: [green],
       draft: {},
     });
-    expect(turn.reply.startsWith("«Rolex Submariner Green»")).toBe(true);
-    expect(turn.reply).toContain(formatMnt(180000));
+    expect(turn.reply).toBe(`Rolex Submariner Green — ${formatMnt(180000)}`);
     expect(turn.reply).not.toContain(formatMnt(250000));
     expect(turn.handoff).toBeNull();
   });
@@ -178,9 +176,11 @@ describe("watch photos", () => {
       catalog: [],
       draft: {},
     });
-    expect(turn.reply).toBe("«Rolex Submariner Black» уу, «Rolex Submariner Green» уу?");
+    expect(turn.reply).toContain("Rolex Submariner Black");
+    expect(turn.reply).toContain("Rolex Submariner Green");
+    expect(turn.reply).toContain(formatMnt(250000));
+    expect(turn.reply).not.toMatch(/\?|уу,/);
     expect(turn.reply).not.toBe(PHOTO_CLARIFY_REPLY);
-    expect(turn.reply).not.toContain("₮");
     expect(turn.reply).not.toContain("эзэн");
     expect(turn.handoff).toBeNull();
     expect(turn.order).toBeNull();
@@ -240,8 +240,7 @@ describe("watch photos", () => {
     expect(compared).not.toContain("tissot-prx-blue.jpg");
     expect(compared).not.toContain("tomi-orange-dial.jpg");
     const turn = planWatchPhoto({ match, catalog: [], draft: {} });
-    expect(turn.reply.startsWith("«Rolex Submariner Black»")).toBe(true);
-    expect(turn.reply).toContain(formatMnt(250000));
+    expect(turn.reply).toBe(`Rolex Submariner Black — ${formatMnt(250000)}`);
     expect(turn.handoff).toBeNull();
   });
 

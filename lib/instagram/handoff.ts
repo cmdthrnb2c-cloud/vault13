@@ -46,7 +46,7 @@ export function ownerHandoffText(input: {
   const why = {
     out_of_stock: "Дэлгүүрт байгаа бараа дууссан. Захиалгаар авах тухай асуусан.",
     unknown_product: "Каталогт байхгүй бараа асуусан. Үнэ, хугацаа хэлээгүй.",
-    manual_order: "Бэлэн цаг асуусан ч захиалгыг системд шууд үүсгэх барааны мөр алга.",
+    manual_order: "Бэлэн цагийн захиалга. Хаяг, утас ирсэн тул ажилтан руу шилжүүлэв.",
     human: "Хэрэглэгч хүнээр холбогдохыг хүссэн.",
     unanswered: "Баталгаа, жинхэнэ эсэх зэрэг асуултад бэлэн хариу алга. Эзэн хэлнэ.",
   }[input.reason];
@@ -74,6 +74,13 @@ export function adminConversationUrl(conversationId: number) {
 export function adminInstagramUrl() {
   const base = siteBase();
   return base ? `${base}/admin/instagram` : "/admin/instagram";
+}
+
+export function handoffQuestion(handoff: Handoff, fallback: string) {
+  if (handoff.reason === "manual_order" && handoff.summary.trim()) {
+    return handoff.summary.trim().slice(0, 300);
+  }
+  return fallback.slice(0, 300);
 }
 
 export function humanAgentEnabled() {
