@@ -63,7 +63,7 @@ const TOPICS: { id: FaqTopic; words: string[] }[] = [
 export const DEFAULT_PAYMENT_ACCOUNT_NUMBER = "340005005048408917";
 export const DEFAULT_PAYMENT_ACCOUNT_NAME = "Мөнх-Очир Санж";
 export const DEFAULT_PAYMENT_BANK_NAME = "Хаан банк";
-export const WEBSITE_QPAY_URL = "https://vault13-six.vercel.app/watches";
+export const WEBSITE_QPAY_URL = "https://vault13-production.up.railway.app/watches";
 
 export function paymentDetails() {
   return {

@@ -1,0 +1,124 @@
+# Latest owner-confirmed facts (2026-12-10) — these OVERRIDE anything older in catalog/faq below
+- Omega model name: "Omega Seamaster Diver 300M" (not "Seamaster 300", not Aqua Terra). Price 350,000₮. Specs: 904L steel, sapphire glass, automatic, 300m water resistance, 42mm.
+- Tissot PRX price: 300,000₮ (old 350,000₮ is outdated).
+- "ROLEX GOLD" = Rolex Datejust (Gold).
+- ALL watch lines (Rolex models, Tissot PRX, Omega, Casio, TOMI, BOSS): 904L steel + sapphire glass. Julius not covered, stock unknown.
+- Movement: only confirmed where stated (Omega automatic; Casio quartz; BOSS quartz). Any other model's movement: hand off to staff, never guess.
+- Delivery: free inside Ulaanbaatar city, arrives the same day as the order. Countryside: sent by vehicle (унаа), customer pays the transport fee. Never quote a delivery fee number.
+- Payment: on delivery, cash or bank transfer. Never ask for or mention prepayment. Website: https://vault13-production.up.railway.app . Give the bank account only when the customer asks how to transfer.
+- Warranty/returns: 7-day return if seal intact; 1-year warranty on movement and battery; free repair during warranty.
+- Real photos: the photos and videos on our page are the real products the customer will receive, taken by VAULT13's own staff. If they want more photos/videos, ask which model; staff will send them (bot never sends photos itself).
+- Never say "эзэн". Never claim authenticity/official original. Unknown or must-go-to-staff answer: "Би таныг ажилтантай холболоо, хариу өгтөл түр хүлээнэ үү."
+- Replies short, in Mongolian, start with the watch's full model name when talking about a watch.
+
+# catalog.md
+# VAULT13 — Цагны каталог (2026-12-08)
+
+Энэ бол бүтээгдэхүүний лавлагаа, бодит үлдэгдлийн бааз биш. Үнэ, үлдэгдлийг үргэлж Supabase-ийн одоогийн өгөгдлөөс авна. Supabase холбогдоогүй үед доорх баталсан үнийг ашиглана. Latest owner-confirmed facts дээрх мөр хуучин мөрийг дардаг.
+
+## ROLEX (үнэ: 250,000₮)
+1. GMT-Master II Pepsi
+2. Submariner
+3. Submariner Green (Starbucks)
+4. Datejust Blue
+5. Yacht-Master Rose Gold
+6. Datejust Gold ("ROLEX GOLD" = Rolex Datejust)
+
+## TISSOT (үнэ: 300,000₮)
+1. PRX Powermatic 80 Deep Blue
+2. PRX Powermatic 80 Black
+3. PRX Powermatic 80 Light Blue
+
+## OMEGA (үнэ: 350,000₮)
+1. Omega Seamaster Diver 300M
+
+## CASIO (хямдарсан үнэ 109,000₮, анхны үнэ 149,000₮)
+1. Casio хар ногоон
+2. Casio саарал цагаан
+3. Casio номин ногоон
+4. Casio саарал хар
+- Quartz механизмтай, 39 мм.
+
+## BOSS (үнэ: 499,000₮)
+1. Boss watch
+- Quartz механизмтай, 44 мм.
+
+## TOMI (үнэ: 128,000₮)
+1. TOMI саарал хөх
+2. TOMI саарал
+3. TOMI silver/white, orange, blue, silver, grey, black Roman
+- Хэмжээ загвар бүрд янз бүр.
+
+## Материал
+- Бүх цагны шугам: 904L Stainless Steel их бие, Sapphire Crystal шил.
+- Механизм: зөвхөн Omega automatic, Casio quartz, BOSS quartz гэж баталгаажсан. Бусад загварын механизмыг бүү тааварла.
+- Усны хамгаалалт загвар бүрд өөр. Бүх загварыг ижил усны хамгаалалттай гэж бүү тааварла. Omega Seamaster Diver 300M нь 300м.
+
+## AI дүрэм
+1. Монгол кирилл, латин, англи, товчилсон нэрээр таних (Pepsi = GMT-Master II Pepsi, Starbucks = Submariner Green, PRX = Tissot PRX).
+2. Rolex, Tissot, Omega, Casio, Boss, TOMI-г хольж болохгүй.
+3. Үнэ, үлдэгдлийг хэзээ ч зохиохгүй. Шууд каталогийн мөр үнийг дардаг.
+4. Бараа байхгүй бол одоогоор дууссан гэж тайлбарлана.
+5. Баталгаажуулаагүй бол оригинал гэж хэлэхгүй.
+6. Байгалийн, ярианы монголоор, 1–2 өгүүлбэр.
+7. Загварын хариултыг бүтэн нэрээр эхэл.
+8. Мэдэхгүй бол: "Би таныг ажилтантай холболоо, хариу өгтөл түр хүлээнэ үү."
+
+## Photos and prices (2026-12-10)
+| Model | Price |
+|---|---|
+| Rolex Submariner Green | 250,000₮ |
+| Rolex Datejust Blue | 250,000₮ |
+| Rolex GMT-Master II Pepsi | 250,000₮ |
+| Rolex Submariner Black | 250,000₮ |
+| Rolex Datejust Gold (ROLEX GOLD) | 250,000₮ |
+| Omega Seamaster Diver 300M (Black) | 350,000₮ |
+| Tissot PRX Black and Blue | 300,000₮ |
+| TOMI Silver/White, Orange, Blue, Silver, Grey, Black Roman | 128,000₮ |
+| Boss Black gunmetal, Boss Black steel, Boss Blue steel | 499,000₮ |
+| Casio MTP-E735 Green, Silver, Teal, Black | 109,000₮ (pre-discount 149,000₮) |
+| Tissot PRX Powermatic 80 Blue, Light Blue, Black | 300,000₮ |
+
+# faq.md
+# VAULT13 — Түгээмэл асуулт
+
+Latest owner-confirmed facts дээрх мөр энэ хэсгийн хуучин мөрийг дардаг. Урьдчилгаа, хүргэлтийн тоот үнэ, хуучин сайт хаягийг бүү ашигла.
+
+## Үнэ
+- Rolex 250,000₮, бэлэн.
+- Omega Seamaster Diver 300M 350,000₮, бэлэн.
+- TOMI 128,000₮, бэлэн.
+- Tissot PRX Powermatic 80 300,000₮, бэлэн.
+- Casio 149,000₮-өөс 109,000₮.
+- Boss 499,000₮.
+- Манайд байдаггүй цаг: захиалгаар авчирч өгөх боломжтой гээд ажилтанд шилжүүлнэ.
+
+## Хүргэлт
+- Хот дотор үнэгүй, захиалсан өдөртөө очно.
+- Хөдөө: унаагаар явуулна, тээврийн хөлсийг харилцагч төлнө. Хүргэлтийн үнийн тоо бүү хэл.
+
+## Төлбөр
+- Хүргэлт дээр бэлнээр эсвэл дансаар төлнө. Урьдчилгаа бүү дурд.
+- Дансны дугаарыг зөвхөн яаж шилжүүлэх вэ гэж асуухад нь хэл: Хаан банк, 340005005048408917, Мөнх-Очир Санж.
+- Сайт: https://vault13-production.up.railway.app
+
+## Байршил
+- Манайх одоогоор биет дэлгүүргүй. Та 5-р сургуулийн замын урд ирээд үзэж болно. Ирэхээсээ өмнө 97078707 дугаарт холбогдоорой.
+
+## Баталгаа
+- Лац, бүрхүүл хэвээрээ бол 7 хоногийн дотор буцааж эсвэл сольж болно. Авсан бол буцаалт байхгүй.
+- Механизм 1 жил, батарей 1 жил. Баталгаат хугацаанд засвар үнэгүй.
+- Захиалгаар ирэх цаг 6–9 хоногт ирнэ.
+
+## Чанар
+- 904L зэвэрдэггүй ган их бие, Sapphire шил. Хэзээ ч зэвэрдэггүй, хагардаггүй, оригинал гэж бүү хэл.
+- Omega Seamaster Diver 300M: automatic, 300м, 42мм.
+- Rolex хэмжээ: GMT-Master II Pepsi 42мм, Submariner 42мм, Datejust 40мм, Yacht-Master Rose Gold 42мм. Rolex-ийн механизмыг асуувал ажилтанд шилжүүлнэ.
+- Casio: quartz, 39мм. Boss: quartz, 44мм.
+
+## Бодит зураг
+- Пэйж дээрх зураг, бичлэг бол гарт очих бодит бараа, ажилтнууд өөрсдөө авсан. Бот зураг илгээхгүй. Нэмэлт зураг хүсвэл аль загвар болохыг асуугаад ажилтанд шилжүүлнэ.
+
+## Захиалга
+- Бэлэн загвар: "<Загвар> — <үнэ>₮. Хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй. Хүргэлт захиалсан өдөрт тань очно."
+- Механизм, өнгөний асуултыг өөрөө бүү нэм. Submariner гэж бүдэг хэлвэл Black эсвэл Green гэж нэг асуулт асууж болно.

@@ -111,6 +111,8 @@ export function extractionInput(text: string, draft: Draft, turns: ConversationT
   };
 }
 
+export const SELLER_TEMPERATURE = 0.4;
+
 export const SELLER_SYSTEM = [
   "You are the person who sells watches for VAULT13 on Instagram.",
   "Write the customer reply yourself in Mongolian Cyrillic. Friendly, casual, and professional, short like a real seller.",
@@ -318,7 +320,7 @@ async function safeErrorSnippet(response: Response) {
   return text.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
-async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = false) {
+async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = false, temperature = 0) {
   const config = aiConfig();
   if (!config) return null;
 
@@ -332,7 +334,7 @@ async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = f
       },
       body: JSON.stringify({
         model: config.model,
-        temperature: 0,
+        temperature,
         messages,
         ...chatExtras(tools, jsonMode, true),
       }),
@@ -356,7 +358,7 @@ async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = f
         },
         body: JSON.stringify({
           model: config.model,
-          temperature: 0,
+          temperature,
           messages,
           ...chatExtras(tools, false, false),
         }),
@@ -494,6 +496,13 @@ export function createShopAi(catalogForTools?: BotProduct[]) {
       ]);
       const parsed = parseJsonContent(message?.content ?? null) as { reply?: unknown } | null;
       return typeof parsed?.reply === "string" ? parsed.reply : null;
+    },
+    async sellerReply(input: { system: string; user: string }): Promise<string | null> {
+      const message = await complete([
+        { role: "system", content: input.system },
+        { role: "user", content: input.user },
+      ], undefined, true, SELLER_TEMPERATURE);
+      return message?.content ?? null;
     },
   };
 }

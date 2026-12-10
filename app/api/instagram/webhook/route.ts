@@ -18,25 +18,35 @@ import { verifyMetaSignature, verifyToken } from "@/lib/instagram/signature";
 import {
   claimComment,
   claimCustomerMessage,
-  findOutgoingProductId,
   finishComment,
   handoffCommentAuthor,
   loadBotPaused,
   loadCatalog,
-  placeInstagramOrder,
   releaseClaim,
   saveBotTurn,
 } from "@/lib/instagram/store";
-import { PHOTO_CLARIFY_REPLY, planWatchPhoto } from "@/lib/instagram/plan";
-import { runCustomerTurn } from "@/lib/instagram/turn";
-import { createWatchVision } from "@/lib/instagram/vision";
+import { runAiSellerTurn, STAFF_LINE } from "@/lib/instagram/seller-turn";
+import { IN_STOCK_WATCHES } from "@/lib/instagram/store-facts";
+import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
 import { botMayReply } from "@/lib/instagram/window";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const IMAGE_ONLY_REPLY = "Зургийг хүлээж авлаа. Ямар бараа болохыг нэрээр нь бичээрэй. Би үнэ, өнгө, размер, үлдэгдлийг каталогоос харна.";
+function photoNote(match: WatchVisionMatch | null) {
+  if (!match) return "Customer sent a photo. The watch was not identified.";
+  const named = match.modelId
+    ? IN_STOCK_WATCHES.find((watch) => watch.id === match.modelId)?.name ?? null
+    : null;
+  if (named) return `Customer photo identified as ${named}.`;
+  const names = (match.candidates ?? [])
+    .map((id) => IN_STOCK_WATCHES.find((watch) => watch.id === id)?.name ?? null)
+    .filter((name): name is string => Boolean(name));
+  if (names.length > 0) return `Customer photo could be: ${names.join(", ")}.`;
+  if (match.otherWatch && match.otherName) return `Customer photo is a watch that is not in stock: ${match.otherName}.`;
+  return "Customer sent a photo. The watch was not identified.";
+}
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -97,22 +107,20 @@ async function processIncoming(
     const imageUrl = message.attachments.find((item) =>
       item.type === "image" && /^https:\/\/\S+$/i.test(item.url)
     )?.url ?? "";
-    const draftBusy = Boolean(claim.draft.awaiting && claim.draft.awaiting !== "product");
-    let reply = IMAGE_ONLY_REPLY;
-    let images: string[] = [];
-    let intent = "pictures";
+    let reply = "";
+    const images: string[] = [];
+    let intent = "availability";
     let draft = claim.draft;
-    let clearDraft = false;
-    let needsFollowup = !text && message.attachments.length === 0;
-    let orderId: number | null = null;
+    const clearDraft = false;
+    let needsFollowup = !text && !imageUrl;
+    const orderId: number | null = null;
     let customerName: string | null = claim.draft.customerName ?? null;
     let resultHandoff: Handoff | null = null;
-    let handled = false;
 
-    if (imageUrl && !draftBusy) {
-      const catalog = await loadCatalog(supabase);
+    let note: string | null = null;
+    if (imageUrl) {
       const vision = createWatchVision();
-      let match = null;
+      let match: WatchVisionMatch | null = null;
       if (vision) {
         try {
           match = await vision.identify(imageUrl);
@@ -120,57 +128,40 @@ async function processIncoming(
           console.warn("[instagram] vision failed", aiFailureLogContext(error));
         }
       }
-      const photo = planWatchPhoto({ match, catalog, draft: claim.draft });
-      const deferToText = Boolean(text) && photo.reply === PHOTO_CLARIFY_REPLY && !photo.handoff;
-      if (!deferToText) {
-        reply = photo.reply;
-        images = photo.images;
-        intent = photo.intent;
-        draft = photo.draft;
-        clearDraft = photo.clearDraft;
-        needsFollowup = photo.needsFollowup;
-        resultHandoff = photo.handoff;
-        handled = true;
+      note = photoNote(match);
+    }
+
+    if (text || imageUrl) {
+      const catalog = await loadCatalog(supabase);
+      const ai = createShopAi();
+      const result = await runAiSellerTurn({
+        text,
+        catalog,
+        turns: claim.recentTurns,
+        photoNote: note,
+        complete: ai ? (request) => ai.sellerReply(request) : null,
+      });
+      reply = result.reply;
+      intent = result.intent;
+      needsFollowup = Boolean(result.handoff);
+      resultHandoff = result.handoff;
+      if (result.order) {
+        draft = {
+          ...draft,
+          ...(result.order.model ? { watchLabel: result.order.model } : {}),
+          ...(result.order.phone ? { phone: result.order.phone } : {}),
+          ...(result.order.address ? { address: result.order.address } : {}),
+          ...(result.order.name ? { customerName: result.order.name } : {}),
+        };
+        customerName = result.order.name ?? customerName;
       }
     }
 
-    if (!handled && text) {
-      const catalog = await loadCatalog(supabase);
-      const repliedProductId = message.replyToMid
-        ? await findOutgoingProductId(supabase, message.replyToMid)
-        : null;
-      const ai = createShopAi();
-      const result = await runCustomerTurn({
-        text,
-        draft: claim.draft,
-        catalog,
-        recentOrderId: claim.recentOrderId,
-        lastReply: claim.lastBotReply,
-        alreadyHandedOff: claim.handedOff,
-        recentTurns: claim.recentTurns,
-        contextProductId: repliedProductId,
-        placeOrder: (order) => placeInstagramOrder(supabase, {
-          conversationId: claim.conversationId,
-          order,
-        }),
-        interpret: ai
-          ? (value, currentDraft, products, turns) => ai.extractSlots(value, currentDraft, products, turns)
-          : undefined,
-        compose: ai
-          ? (request) => ai.composeReply(request)
-          : undefined,
-        polish: ai ? (reply) => ai.polishReply(reply) : undefined,
-      });
-      reply = result.reply;
-      images = result.images;
-      intent = result.intent;
-      draft = result.draft;
-      clearDraft = result.clearDraft;
-      needsFollowup = result.needsFollowup;
-      orderId = result.orderId;
-      customerName = result.order?.customerName ?? result.draft.customerName ?? customerName;
-      resultHandoff = result.handoff;
-      if (result.skipSend) return;
+    if (!reply) {
+      reply = STAFF_LINE;
+      intent = "handoff";
+      needsFollowup = true;
+      resultHandoff = { reason: "unanswered", summary: text.slice(0, 300) || "хоосон" };
     }
 
     const sent = await sendInstagramReply({
@@ -260,22 +251,10 @@ async function processComment(
   try {
     const catalog = await loadCatalog(supabase);
     const ai = createShopAi();
-    const result = await runCustomerTurn({
+    const result = await runAiSellerTurn({
       text: comment.text,
-      draft: {},
       catalog,
-      placeOrder: async () => ({
-        ok: false,
-        error: "Сэтгэгдлээс захиалга нээхгүй. Дэлгэрэнгүйг хувийн захидлаар үргэлжлүүлнэ.",
-      }),
-      interpret: ai
-        ? (value, currentDraft, products, turns) =>
-            ai.extractSlots(value, currentDraft, products, turns)
-        : undefined,
-      compose: ai
-        ? (request) => ai.composeReply(request)
-        : undefined,
-      polish: ai ? (reply) => ai.polishReply(reply) : undefined,
+      complete: ai ? (request) => ai.sellerReply(request) : null,
     });
     const publicReply = buildPublicCommentReply(result.reply, publicPricesEnabled());
     const publicSent = await sendPublicCommentReply(comment.commentId, publicReply);
