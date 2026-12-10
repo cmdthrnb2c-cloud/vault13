@@ -91,7 +91,8 @@ export function deliveryChoice(text: string): "regular" | "express" | null {
 }
 
 export function paymentReply() {
-  return `Хүргэлт дээр төлнө, бэлнээр эсвэл дансаар. ${chatPaymentLine()} Сайтаас захиалбал QPay: ${WEBSITE_QPAY_URL}.`;
+  const { number, name, bank } = paymentDetails();
+  return `Хүргэлт дээр төлнө, бэлнээр эсвэл дансаар. ${bank}, данс ${number}, ${name}. Сайтаас QPay: ${WEBSITE_QPAY_URL}.`;
 }
 
 export function sellerFactSheet(products: { name: string; price: number; stock: number }[]) {

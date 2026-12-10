@@ -73,8 +73,9 @@ describe("Instagram FAQ and catalog responses", () => {
       expect(result.reply).not.toContain("₮");
     }
     if (text === "Хүргэлт байгаа юу?") {
-      expect(result.reply).toContain("Улаанбаатар дотор үнэгүй");
-      expect(result.reply).toContain("15,000₮");
+      expect(result.reply).toContain("Хот дотор хүргэлт үнэгүй");
+      expect(result.reply).toContain("унаагаар");
+      expect(result.reply).not.toMatch(/урьдчилгаа|15,000|10,000/);
     }
     if (text === "Omega Seamaster хэд вэ?") {
       expect(result.reply).toContain("Omega Seamaster Diver 300");
@@ -107,8 +108,8 @@ describe("Instagram FAQ and catalog responses", () => {
       catalog: [preorder],
     });
 
-    expect(result.reply).toContain("Улаанбаатар дотор үнэгүй");
-    expect(result.reply).toContain("15,000₮");
+    expect(result.reply).toContain("Хот дотор хүргэлт үнэгүй");
+    expect(result.reply).toContain("унаагаар");
     noOwnerHandoff(result.reply);
   });
 
@@ -120,7 +121,7 @@ describe("Instagram FAQ and catalog responses", () => {
       alreadyHandedOff: true,
     });
 
-    expect(result.reply).toContain("Улаанбаатар дотор үнэгүй");
+    expect(result.reply).toContain("Хот дотор хүргэлт үнэгүй");
     noOwnerHandoff(result.reply);
   });
 
@@ -132,7 +133,7 @@ describe("Instagram FAQ and catalog responses", () => {
       catalog,
     });
 
-    expect(result.reply).toContain("Улаанбаатар дотор үнэгүй");
+    expect(result.reply).toContain("Хот дотор хүргэлт үнэгүй");
     expect(result.draft).toEqual(draft);
     expect(result.order).toBeNull();
     expect(result.handoff).toBeNull();
@@ -141,7 +142,7 @@ describe("Instagram FAQ and catalog responses", () => {
   it("uses the approved fallback price when Supabase has no product row", () => {
     const result = planTurn({ text: "Omega Seamaster хэд вэ?", draft: {}, catalog: [] });
 
-    expect(result.reply).toContain("Omega Seamaster 300");
+    expect(result.reply).toContain("Omega Seamaster Diver 300M");
     expect(result.reply).toContain(formatMnt(350000));
     expect(result.reply).toContain("бэлэн");
     expect(result.reply).not.toContain("каталогоос олдсонгүй");

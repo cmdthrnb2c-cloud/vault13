@@ -62,7 +62,8 @@ describe("owner stock and price facts", () => {
     expect(asked.handoff).toBeNull();
 
     const purchase = planTurn({ text: "I want to buy a Ferrari watch", draft: {}, catalog: [dbRolex] });
-    expect(purchase.reply).toContain("эзнээс тодруулж өгье");
+    expect(purchase.reply).toContain("ажилтантай холболоо");
+    expect(purchase.reply).not.toMatch(/эзэн/i);
     expect(purchase.handoff?.reason).toBe("unknown_product");
   });
 

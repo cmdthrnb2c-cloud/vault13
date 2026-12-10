@@ -4,7 +4,7 @@ import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { formatMnt } from "@/lib/instagram/money";
 import { planTurn } from "@/lib/instagram/plan";
 
-const HUMAN_REPLY = "За, би эзэнд дамжууллаа. Тантай удахгүй холбогдоно.";
+const HUMAN_REPLY = "Би таныг ажилтантай холболоо, хариу өгтөл түр хүлээнэ үү.";
 
 function product(partial: Pick<BotProduct, "id" | "name" | "category" | "price"> & Partial<BotProduct>): BotProduct {
   return {
@@ -86,7 +86,7 @@ describe("Mongolian written in Latin letters", () => {
       alreadyHandedOff: true,
     });
     expectWatchMenu(stock.reply);
-    expect(stock.reply).toContain("Эзэн тантай холбогдоно.");
+    expect(stock.reply).not.toMatch(/эзэн/i);
     expect(stock.handoff).toBeNull();
     expect(stock.skipSend).toBe(false);
     expect(stock.reply).not.toBe(first.reply);
@@ -113,19 +113,17 @@ describe("which watches are in stock", () => {
     expect(rolex.handoff).toBeNull();
 
     const omega = planTurn({ text: "omega bgaa yu", draft: {}, catalog });
-    expect(omega.reply).toContain("Omega Seamaster 300");
+    expect(omega.reply).toContain("Omega Seamaster Diver 300M");
     expect(omega.reply).toContain(formatMnt(350000));
     expect(omega.reply).toContain("бэлэн");
     expect(omega.reply).not.toContain("каталогоос олдсонгүй");
     expect(omega.handoff).toBeNull();
 
     const delivery = planTurn({ text: "hurgelt bga yu", draft: {}, catalog });
-    expect(delivery.reply).toContain("Улаанбаатар дотор үнэгүй");
-    expect(delivery.reply).toContain("урьдчилгаатай");
-    expect(delivery.reply).toContain("15,000₮");
-    expect(delivery.reply).toContain("хүргэсний дараа төлнө");
-    expect(delivery.reply).toContain("30 минутаас 2 цаг");
-    expect(delivery.reply).toContain("Орон нутгийн унаанд");
+    expect(delivery.reply).toContain("Хот дотор хүргэлт үнэгүй");
+    expect(delivery.reply).toContain("захиалсан өдөртөө");
+    expect(delivery.reply).toContain("унаагаар");
+    expect(delivery.reply).not.toMatch(/урьдчилгаа|15,000|10,000|20,000/);
     expect(delivery.reply).not.toContain("захиалгаар ирнэ");
     expect(delivery.handoff).toBeNull();
   });

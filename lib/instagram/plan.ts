@@ -1167,7 +1167,7 @@ function buildTurn(input: {
     return {
       ...shell(slots.intent, draft),
       needsFollowup: true,
-      reply: "Каталог одоогоор хоосон байна. Би үнэ, үлдэгдэл таамаглахгүй.",
+      reply: "Каталог одоогоор хоосон байна. Би таамаглахгүй.",
     };
   }
 
@@ -1391,7 +1391,7 @@ export function planTurn(input: {
   originalText?: string;
 }): TurnPlan {
   const plan = buildTurn({ ...input, originalText: input.originalText ?? input.text });
-  let reply = dedupeLines(plan.reply.trim());
+  const reply = dedupeLines(plan.reply.trim());
   if (reply && input.lastReply && reply === input.lastReply.trim()) {
     return { ...plan, reply: "", images: [], order: null, handoff: null, skipSend: true };
   }

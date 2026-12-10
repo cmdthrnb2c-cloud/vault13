@@ -38,7 +38,6 @@ describe("the live Omega follow-up", () => {
     expect(quality.reply.startsWith("«OMEGA SEAMASTER»")).toBe(true);
     expect(quality.reply).toContain("904L зэвэрдэггүй ган");
     expect(quality.reply).toContain("Sapphire шилтэй");
-    expect(quality.reply).toContain("Захиалах уу, хүргэлтээр авах уу?");
     expect(quality.reply).not.toContain("Автомат");
     expect(quality.reply).not.toContain("Кварц");
     expect(quality.reply).not.toContain("хөлс, чийгэнд");
@@ -83,12 +82,10 @@ describe("the live Omega follow-up", () => {
     expect(buy.draft.awaiting).toBe("details");
 
     const delivery = planTurn({ text: "hurgelt", draft: first.draft, catalog: [omega] });
-    expect(delivery.reply).toContain("Улаанбаатар дотор үнэгүй");
-    expect(delivery.reply).toContain("урьдчилгаатай");
-    expect(delivery.reply).toContain("15,000₮");
-    expect(delivery.reply).toContain("хүргэсний дараа төлнө");
-    expect(delivery.reply).toContain("30 минутаас 2 цаг");
-    expect(delivery.reply).toContain("Орон нутгийн унаанд");
+    expect(delivery.reply).toContain("Хот дотор хүргэлт үнэгүй");
+    expect(delivery.reply).toContain("захиалсан өдөртөө");
+    expect(delivery.reply).toContain("унаагаар");
+    expect(delivery.reply).not.toMatch(/урьдчилгаа|15,000|10,000|20,000/);
     expect(delivery.handoff).toBeNull();
   });
 });
@@ -113,17 +110,16 @@ describe("questions without an approved answer", () => {
     };
     const namedQuality = planTurn({ text: "чанар ямар вэ", draft: { productId: automatic.id }, catalog: [automatic] });
     expect(namedQuality.reply).toContain("«OMEGA SEAMASTER»");
-    expect(namedQuality.reply).toContain("Автомат механизмтай");
-    expect(namedQuality.reply).not.toContain("Кварц механизмтай");
-    expect(namedQuality.reply).toContain("Захиалах уу");
+    expect(namedQuality.reply).toContain("904L");
+    expect(namedQuality.reply).toContain("Sapphire");
+    expect(namedQuality.reply).not.toMatch(/автомат|кварц/i);
     expect(namedQuality.reply.length).toBeLessThan(400);
 
     const compared = planTurn({ text: "автомат кварц ялгаа", draft: {}, catalog: [omega] });
-    expect(compared.reply).toContain("Автомат");
-    expect(compared.reply).toContain("Кварц");
-    expect(compared.reply).toContain("батарей");
+    expect(compared.reply).toContain("ажилтантай холболоо");
+    expect(compared.reply).not.toMatch(/кварц|автомат/i);
     expect(compared.reply).not.toContain("OMEGA SEAMASTER");
-    expect(compared.handoff).toBeNull();
+    expect(compared.handoff?.reason).toBe("unanswered");
 
     const named = planTurn({ text: "механизм нь ямар вэ", draft: { productId: automatic.id }, catalog: [automatic] });
     expect(named.reply).toContain("OMEGA SEAMASTER");
@@ -156,7 +152,8 @@ describe("questions without an approved answer", () => {
     }
 
     const original = planTurn({ text: "оригинал уу", draft: { productId: omega.id }, catalog: [omega] });
-    expect(original.reply).toBe("Энийг эзэн тодорхой хэлж өгнө, удахгүй холбогдоно.");
+    expect(original.reply).toBe("Би таныг ажилтантай холболоо, хариу өгтөл түр хүлээнэ үү.");
+    expect(original.reply).not.toMatch(/эзэн/i);
     expect(original.handoff?.reason).toBe("unanswered");
   });
 
@@ -182,7 +179,8 @@ describe("replying to the Omega message", () => {
       contextProductId: omega.id,
       alreadyHandedOff: true,
     });
-    expect(complaint.reply).toBe(`Уучлаарай, «OMEGA SEAMASTER» бэлэн байгаа, ${formatMnt(350000)}.\nЭзэн тантай холбогдоно.`);
+    expect(complaint.reply).toBe(`Уучлаарай, «OMEGA SEAMASTER» бэлэн байгаа, ${formatMnt(350000)}.`);
+    expect(complaint.reply).not.toMatch(/эзэн/i);
     expect(complaint.reply).not.toContain("захиалгаар ирнэ");
     const lines = complaint.reply.split("\n").map((line) => line.trim()).filter(Boolean);
     expect(new Set(lines).size).toBe(lines.length);
@@ -213,8 +211,9 @@ describe("payment", () => {
       expect(asked.reply).toContain("340005005048408917");
       expect(asked.reply).toContain("Мөнх-Очир Санж");
       expect(asked.reply).toContain("Хаан банк");
-      expect(asked.reply).toContain("Энгийн хүргэлтэд урьдчилгаа");
-      expect(asked.reply).toContain("Шуурхай хүргэлтийг хүргэсний дараа төлнө");
+      expect(asked.reply).toContain("Хүргэлт дээр төлнө");
+      expect(asked.reply).toContain("бэлнээр эсвэл дансаар");
+      expect(asked.reply).not.toMatch(/урьдчилгаа/);
       expect(asked.handoff).toBeNull();
       expect(asked.reply.length).toBeLessThan(400);
     }
@@ -223,12 +222,13 @@ describe("payment", () => {
     expect(saved).toContain("340005005048408917");
     expect(saved).toContain("Мөнх-Очир Санж");
     expect(saved).toContain("Хаан банк");
-    expect(saved).toContain("Энгийн хүргэлтэд урьдчилгаа");
+    expect(saved).toContain("Хүргэлт дээр төлнө");
+    expect(saved).not.toContain("урьдчилгаа");
     expect(saved).not.toContain("тохирно");
     expect(saved).not.toContain("Шуурхай");
 
     const express = orderSavedReply({ id: 13, total: 350000 }, false, "express");
-    expect(express).toContain("Шуурхай хүргэлтийг хүргэсний дараа төлнө");
+    expect(express).toContain("Хүргэлт дээр төлнө");
     expect(express).not.toContain("340005005048408917");
     expect(express).not.toContain("урьдчилгаа");
 
@@ -267,7 +267,7 @@ describe("payment", () => {
         return { ok: true, id: 13, total: 350000, duplicate: false };
       },
     });
-    expect(placed.reply).toContain("Шуурхай хүргэлтийг хүргэсний дараа төлнө");
+    expect(placed.reply).toContain("Хүргэлт дээр төлнө");
     expect(placed.reply).not.toContain("340005005048408917");
     expect(placed.reply).not.toContain("урьдчилгаа");
     expect(normalizeCustomerText("express")).toBe("шуурхай");
