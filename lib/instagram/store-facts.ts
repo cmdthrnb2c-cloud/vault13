@@ -51,9 +51,11 @@ export type FallbackAlias = {
   label: string;
 };
 
-// Owner-approved prices, in Mongolian tugrik. Every watch here is in stock.
-// Use these only when the asked watch is missing from Supabase or that row has
-// no price. A price stored in Supabase always wins.
+// Owner-approved prices, in Mongolian tugrik. These brands are in stock only
+// for the variants listed in IN_STOCK_WATCHES. Use a price here when the asked
+// watch is one of those variants and Supabase has no row, or the row has no
+// price. A Supabase row with stock and a price always wins. Yacht-Master,
+// a rose-gold or quartz PRX, and other colors are not priced from this list.
 export type FallbackPrice = {
   id: string;
   name: string;
@@ -77,15 +79,18 @@ export const FALLBACK_PRICES: FallbackPrice[] = [
       { text: "green submariner", label: "Rolex Submariner Green" },
       { text: "ногоон субмаринер", label: "Rolex Submariner Green" },
       { text: "субмаринер ногоон", label: "Rolex Submariner Green" },
+      { text: "datejust blue", label: "Rolex Datejust Blue" },
+      { text: "blue datejust", label: "Rolex Datejust Blue" },
+      { text: "datejust gold", label: "Rolex Datejust Gold" },
+      { text: "gold datejust", label: "Rolex Datejust Gold" },
+      { text: "rolex gold", label: "Rolex Datejust Gold" },
       { text: "datejust", label: "Rolex Datejust" },
       { text: "дейтжаст", label: "Rolex Datejust" },
       { text: "дэйтжаст", label: "Rolex Datejust" },
-      { text: "yacht master", label: "Rolex Yacht-Master" },
-      { text: "yachtmaster", label: "Rolex Yacht-Master" },
-      { text: "яхт мастер", label: "Rolex Yacht-Master" },
-      { text: "яхтмастер", label: "Rolex Yacht-Master" },
-      { text: "yacht", label: "Rolex Yacht-Master" },
-      { text: "яхт", label: "Rolex Yacht-Master" },
+      { text: "submariner black", label: "Rolex Submariner Black" },
+      { text: "black submariner", label: "Rolex Submariner Black" },
+      { text: "хар субмаринер", label: "Rolex Submariner Black" },
+      { text: "субмаринер хар", label: "Rolex Submariner Black" },
       { text: "submariner", label: "Rolex Submariner" },
       { text: "субмаринер", label: "Rolex Submariner" },
       { text: "сабмаринер", label: "Rolex Submariner" },
@@ -114,6 +119,12 @@ export const FALLBACK_PRICES: FallbackPrice[] = [
     name: "Tissot PRX Powermatic 80",
     price: 300000,
     aliases: [
+      { text: "prx blue", label: "Tissot PRX Powermatic 80 Blue" },
+      { text: "blue prx", label: "Tissot PRX Powermatic 80 Blue" },
+      { text: "prx black", label: "Tissot PRX Powermatic 80 Black" },
+      { text: "black prx", label: "Tissot PRX Powermatic 80 Black" },
+      { text: "prx ice", label: "Tissot PRX Powermatic 80 Ice Blue" },
+      { text: "ice blue prx", label: "Tissot PRX Powermatic 80 Ice Blue" },
       { text: "powermatic", label: "Tissot PRX Powermatic 80" },
       { text: "поверматик", label: "Tissot PRX Powermatic 80" },
       { text: "прх", label: "Tissot PRX Powermatic 80" },
@@ -158,6 +169,213 @@ export const FALLBACK_PRICES: FallbackPrice[] = [
 
 export type MatchedFallback = FallbackPrice & { label: string };
 
+export type InStockWatch = {
+  id: string;
+  name: string;
+  price: number;
+  compareAtPrice?: number;
+  visual: string;
+  family: string[];
+  specific: string[];
+};
+
+// Visual cues for photo matching. Prices match the owner-approved list.
+export const IN_STOCK_WATCHES: InStockWatch[] = [
+  {
+    id: "rolex-submariner-green",
+    name: "Rolex Submariner Green",
+    price: 250000,
+    visual: "Rolex Submariner, also called Starbucks: green dial and green bezel.",
+    family: ["submariner", "субмаринер", "сабмаринер", "starbucks", "старбакс"],
+    specific: ["green", "ногоон", "starbucks", "старбакс"],
+  },
+  {
+    id: "rolex-submariner-black",
+    name: "Rolex Submariner Black",
+    price: 250000,
+    visual: "Rolex Submariner: black dial and black bezel.",
+    family: ["submariner", "субмаринер", "сабмаринер"],
+    specific: ["black", "хар"],
+  },
+  {
+    id: "rolex-gmt-pepsi",
+    name: "Rolex GMT-Master II Pepsi",
+    price: 250000,
+    visual: "Rolex GMT-Master II Pepsi: red and blue bezel.",
+    family: ["gmt", "гмт", "pepsi", "пепси", "пэпси"],
+    specific: ["pepsi", "пепси", "пэпси"],
+  },
+  {
+    id: "rolex-datejust-blue",
+    name: "Rolex Datejust Blue",
+    price: 250000,
+    visual: "Rolex Datejust: blue dial, fluted bezel, Jubilee bracelet.",
+    family: ["datejust", "дейтжаст", "дэйтжаст"],
+    specific: ["blue", "цэнхэр", "хөх"],
+  },
+  {
+    id: "rolex-datejust-gold",
+    name: "Rolex Datejust Gold",
+    price: 250000,
+    visual: "Rolex Datejust Gold, also called Rolex Gold: gold or two-tone case and bracelet.",
+    family: ["datejust", "дейтжаст", "дэйтжаст"],
+    specific: ["gold", "голд", "алт", "алтан"],
+  },
+  {
+    id: "omega-seamaster-300-black",
+    name: "Omega Seamaster 300",
+    price: 350000,
+    visual: "Omega Seamaster 300 diver: black dial.",
+    family: ["seamaster", "симастер", "сиамастер", "omega", "омега"],
+    specific: ["black", "хар"],
+  },
+  {
+    id: "tissot-prx-blue",
+    name: "Tissot PRX Powermatic 80 Blue",
+    price: 300000,
+    visual: "Tissot PRX Powermatic 80: blue dial, steel bracelet. Not rose gold and not quartz.",
+    family: ["prx", "прх", "tissot", "тиссот", "тиссо", "powermatic"],
+    specific: ["blue", "цэнхэр", "хөх"],
+  },
+  {
+    id: "tissot-prx-black",
+    name: "Tissot PRX Powermatic 80 Black",
+    price: 300000,
+    visual: "Tissot PRX Powermatic 80: black dial, steel bracelet. Not rose gold and not quartz.",
+    family: ["prx", "прх", "tissot", "тиссот", "тиссо", "powermatic"],
+    specific: ["black", "хар"],
+  },
+  {
+    id: "tissot-prx-ice",
+    name: "Tissot PRX Powermatic 80 Ice Blue",
+    price: 300000,
+    visual: "Tissot PRX Powermatic 80: light blue or ice blue dial, steel bracelet.",
+    family: ["prx", "прх", "tissot", "тиссот", "тиссо", "powermatic"],
+    specific: ["ice", "цайвар"],
+  },
+  {
+    id: "tomi-silver-white",
+    name: "TOMI Silver White",
+    price: 128000,
+    visual: "TOMI quartz: silver or white dial.",
+    family: ["tomi", "томи"],
+    specific: ["silver", "white", "мөнгө", "цагаан"],
+  },
+  {
+    id: "tomi-orange",
+    name: "TOMI Orange",
+    price: 128000,
+    visual: "TOMI quartz: orange dial.",
+    family: ["tomi", "томи"],
+    specific: ["orange", "улбар", "шар"],
+  },
+  {
+    id: "tomi-blue",
+    name: "TOMI Blue",
+    price: 128000,
+    visual: "TOMI quartz: blue dial.",
+    family: ["tomi", "томи"],
+    specific: ["blue", "цэнхэр", "хөх"],
+  },
+  {
+    id: "tomi-silver",
+    name: "TOMI Silver",
+    price: 128000,
+    visual: "TOMI quartz: silver dial.",
+    family: ["tomi", "томи"],
+    specific: ["silver", "мөнгө"],
+  },
+  {
+    id: "tomi-grey-bezel",
+    name: "TOMI Grey",
+    price: 128000,
+    visual: "TOMI quartz: grey dial with a decorative bezel.",
+    family: ["tomi", "томи"],
+    specific: ["grey", "gray", "саарал"],
+  },
+  {
+    id: "tomi-black-roman",
+    name: "TOMI Black Roman",
+    price: 128000,
+    visual: "TOMI quartz: black dial with Roman markers.",
+    family: ["tomi", "томи"],
+    specific: ["black", "хар", "roman"],
+  },
+  {
+    id: "casio-mtp-e735-green",
+    name: "Casio MTP-E735 Green",
+    price: 109000,
+    compareAtPrice: 149000,
+    visual: "Casio MTP-E735: octagonal case, striped dial, quartz, green dial and black case.",
+    family: ["casio", "касио", "mtp"],
+    specific: ["green", "ногоон"],
+  },
+  {
+    id: "casio-mtp-e735-silver",
+    name: "Casio MTP-E735 Silver",
+    price: 109000,
+    compareAtPrice: 149000,
+    visual: "Casio MTP-E735: octagonal case, striped dial, quartz, silver or white dial, steel.",
+    family: ["casio", "касио", "mtp"],
+    specific: ["silver", "white", "мөнгө", "цагаан"],
+  },
+  {
+    id: "casio-mtp-e735-teal",
+    name: "Casio MTP-E735 Teal",
+    price: 109000,
+    compareAtPrice: 149000,
+    visual: "Casio MTP-E735: octagonal case, striped dial, quartz, teal or mint dial, steel.",
+    family: ["casio", "касио", "mtp"],
+    specific: ["teal", "mint", "мент"],
+  },
+  {
+    id: "casio-mtp-e735-black",
+    name: "Casio MTP-E735 Black",
+    price: 109000,
+    compareAtPrice: 149000,
+    visual: "Casio MTP-E735: octagonal case, striped dial, quartz, black dial, steel.",
+    family: ["casio", "касио", "mtp"],
+    specific: ["black", "хар"],
+  },
+  {
+    id: "boss-black-gunmetal",
+    name: "Boss Chronograph Black Gunmetal",
+    price: 499000,
+    visual: "Boss chronograph: black dial, gunmetal bracelet.",
+    family: ["boss", "босс", "hugo"],
+    specific: ["gunmetal"],
+  },
+  {
+    id: "boss-black-steel",
+    name: "Boss Chronograph Black Steel",
+    price: 499000,
+    visual: "Boss chronograph: black dial, steel bracelet.",
+    family: ["boss", "босс", "hugo"],
+    specific: ["black", "хар"],
+  },
+  {
+    id: "boss-blue-steel",
+    name: "Boss Chronograph Blue Steel",
+    price: 499000,
+    visual: "Boss chronograph: blue dial, steel bracelet.",
+    family: ["boss", "босс", "hugo"],
+    specific: ["blue", "цэнхэр", "хөх"],
+  },
+];
+
+export const PREORDER_WATCHES: { name: string; aliases: string[]; markers: string[][] }[] = [
+  {
+    name: "Rolex Yacht-Master",
+    aliases: ["yacht-master", "yachtmaster", "yacht master", "яхт мастер", "яхтмастер", "яхт", "yacht"],
+    markers: [["yacht", "yachtmaster", "яхт", "яхтмастер"]],
+  },
+];
+
+export const KEEP_LATIN_WORDS = [
+  "master", "rose", "gold", "ice", "shock", "gshock", "daytona", "explorer",
+  "milgauss", "skydweller", "seadweller", "airking", "cellini", "edifice", "gunmetal",
+];
+
 function fold(value: string) {
   return value
     .toLowerCase()
@@ -175,8 +393,7 @@ function mentionsAlias(text: string, alias: string) {
   return haystack.split(" ").includes(needle);
 }
 
-export function matchFallbackPrice(query: string | null): MatchedFallback | null {
-  const text = query ?? "";
+function matchListedAlias(text: string): MatchedFallback | null {
   if (!fold(text)) return null;
   for (const item of FALLBACK_PRICES) {
     for (const alias of item.aliases) {
@@ -184,6 +401,129 @@ export function matchFallbackPrice(query: string | null): MatchedFallback | null
     }
   }
   return null;
+}
+
+const COLOR_GROUPS: { id: string; tokens: string[] }[] = [
+  { id: "black", tokens: ["black", "хар"] },
+  { id: "white", tokens: ["white", "цагаан", "silver", "мөнгө"] },
+  { id: "blue", tokens: ["blue", "цэнхэр", "хөх"] },
+  { id: "red", tokens: ["red", "улаан"] },
+  { id: "green", tokens: ["green", "ногоон"] },
+  { id: "grey", tokens: ["grey", "gray", "саарал"] },
+  { id: "gold", tokens: ["gold", "голд", "алт", "алтан"] },
+  { id: "orange", tokens: ["orange", "улбар", "шар"] },
+  { id: "pink", tokens: ["pink", "ягаан"] },
+  { id: "teal", tokens: ["teal", "mint", "мент"] },
+  { id: "ice", tokens: ["ice"] },
+];
+
+const ALLOWED_COLORS: Record<string, string[]> = {
+  rolex: ["black", "green", "blue", "red", "gold"],
+  omega: ["black"],
+  tissot: ["black", "blue", "ice"],
+  tomi: ["black", "white", "blue", "grey", "orange"],
+  casio: ["black", "white", "green", "teal"],
+  boss: ["black", "blue"],
+};
+
+const BRAND_MARKERS: Record<string, string[]> = {
+  rolex: ["rolex", "ролекс", "ролкс", "submariner", "субмаринер", "datejust", "gmt", "pepsi"],
+  omega: ["omega", "омега", "seamaster", "симастер", "сиамастер"],
+  tissot: ["tissot", "тиссот", "тиссо", "prx", "прх", "пркс"],
+  tomi: ["tomi", "томи"],
+  casio: ["casio", "касио"],
+  boss: ["boss", "босс", "hugo"],
+};
+
+const TISSOT_MARKERS = BRAND_MARKERS.tissot;
+
+const MODEL_BLOCKS: { tokens: string[]; markers: string[][]; name: string; brand?: string }[] = [
+  { tokens: ["daytona"], markers: [["daytona"]], name: "Rolex Daytona", brand: "rolex" },
+  { tokens: ["daydate", "day date"], markers: [["daydate", "day date"]], name: "Rolex Day-Date", brand: "rolex" },
+  { tokens: ["explorer"], markers: [["explorer"]], name: "Rolex Explorer", brand: "rolex" },
+  { tokens: ["milgauss"], markers: [["milgauss"]], name: "Rolex Milgauss", brand: "rolex" },
+  { tokens: ["skydweller", "sky dweller"], markers: [["skydweller", "sky dweller"]], name: "Rolex Sky-Dweller", brand: "rolex" },
+  { tokens: ["seadweller", "sea dweller"], markers: [["seadweller", "sea dweller"]], name: "Rolex Sea-Dweller", brand: "rolex" },
+  { tokens: ["airking", "air king"], markers: [["airking", "air king"]], name: "Rolex Air-King", brand: "rolex" },
+  { tokens: ["cellini"], markers: [["cellini"]], name: "Rolex Cellini", brand: "rolex" },
+  { tokens: ["gshock", "g shock", "shock"], markers: [["shock", "gshock"]], name: "Casio G-Shock", brand: "casio" },
+  { tokens: ["edifice"], markers: [["edifice"]], name: "Casio Edifice", brand: "casio" },
+  { tokens: ["rose", "роуз"], markers: [["rose", "роуз"]], name: "rose" },
+];
+
+export type OutOfStockMatch = {
+  name: string;
+  markers: string[][];
+};
+
+function mentionsFamily(text: string) {
+  return ["prx", "прх", "пркс", "tissot", "тиссот", "тиссо"].some((token) => mentionsAlias(text, token));
+}
+
+function tissotOutOfStock(text: string): OutOfStockMatch | null {
+  if (!mentionsFamily(text)) return null;
+  const quartz = mentionsAlias(text, "quartz") || mentionsAlias(text, "кварц");
+  const rose = mentionsAlias(text, "rose") || mentionsAlias(text, "роуз") || mentionsAlias(text, "ягаан");
+  const gold = mentionsAlias(text, "gold") || mentionsAlias(text, "голд") || mentionsAlias(text, "алт") || mentionsAlias(text, "алтан");
+  const powermatic = mentionsAlias(text, "powermatic") || mentionsAlias(text, "поверматик");
+  if (rose || (gold && !powermatic)) {
+    return {
+      name: "Tissot PRX rose gold",
+      markers: [TISSOT_MARKERS, ["rose", "роуз", "gold", "голд", "алт", "алтан", "ягаан"]],
+    };
+  }
+  if (quartz && !powermatic) {
+    return { name: "Tissot PRX quartz", markers: [TISSOT_MARKERS, ["quartz", "кварц"]] };
+  }
+  return null;
+}
+
+function blockedModel(text: string, listed: MatchedFallback): OutOfStockMatch | null {
+  const brandMarkers = BRAND_MARKERS[listed.id] ?? [listed.id];
+  for (const block of MODEL_BLOCKS) {
+    if (block.brand && block.brand !== listed.id) continue;
+    if (!block.tokens.some((token) => mentionsAlias(text, token))) continue;
+    const name = block.name === "rose" ? `${listed.label} rose` : block.name;
+    return { name, markers: [brandMarkers, ...block.markers] };
+  }
+  const allowed = new Set(ALLOWED_COLORS[listed.id] ?? []);
+  for (const color of COLOR_GROUPS) {
+    if (!color.tokens.some((token) => mentionsAlias(text, token))) continue;
+    if (allowed.has(color.id)) continue;
+    return {
+      name: `${listed.label} ${color.id}`,
+      markers: [brandMarkers, color.tokens],
+    };
+  }
+  return null;
+}
+
+export function matchOutOfStockWatch(query: string | null): OutOfStockMatch | null {
+  const text = query ?? "";
+  if (!fold(text)) return null;
+  for (const model of PREORDER_WATCHES) {
+    if (model.aliases.some((alias) => mentionsAlias(text, alias))) {
+      return { name: model.name, markers: model.markers };
+    }
+  }
+  const tissot = tissotOutOfStock(text);
+  if (tissot) return tissot;
+  const listed = matchListedAlias(text);
+  if (!listed) return null;
+  return blockedModel(text, listed);
+}
+
+export function matchFallbackPrice(query: string | null): MatchedFallback | null {
+  const text = query ?? "";
+  if (!fold(text)) return null;
+  if (matchOutOfStockWatch(text)) return null;
+  return matchListedAlias(text);
+}
+
+export function coversWatchMarkers(text: string, markers: string[][]) {
+  if (markers.length === 0) return false;
+  const folded = fold(text);
+  return markers.every((group) => group.some((token) => mentionsAlias(folded, token)));
 }
 
 export function matchStoreFact(query: string | null) {

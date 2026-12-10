@@ -42,7 +42,6 @@ describe("owner-approved fallback prices", () => {
     ["Submariner Green байна уу?", "Rolex Submariner Green", 250000],
     ["ногоон субмаринер", "Rolex Submariner Green", 250000],
     ["Datejust", "Rolex Datejust", 250000],
-    ["Yacht-Master хэд вэ?", "Rolex Yacht-Master", 250000],
     ["GMT", "Rolex GMT-Master II", 250000],
     ["PRX хэд вэ?", "Tissot PRX Powermatic 80", 300000],
     ["Tissot PRX blue", "Tissot PRX Powermatic 80", 300000],

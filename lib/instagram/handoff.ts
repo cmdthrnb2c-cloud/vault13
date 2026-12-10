@@ -22,6 +22,13 @@ export function unknownProductReply(summary: string) {
   };
 }
 
+export function preorderStaffReply(name: string | null) {
+  const lead = name?.trim()
+    ? `${name.trim()} захиалгаар авчирч өгөх боломжтой.`
+    : "Захиалгаар авчирч өгөх боломжтой.";
+  return `${lead} Би таныг ажилтантай холболоо, хариу өгтөл түр хүлээнэ үү.`;
+}
+
 export function unknownProductPurchaseReply(summary: string) {
   return {
     reply: `«${summary}» одоогийн каталогоос олдсонгүй. Захиалгын боломжийг таамаглахгүй; хүсвэл эзнээс тодруулж өгье.`,

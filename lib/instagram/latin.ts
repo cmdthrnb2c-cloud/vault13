@@ -1,4 +1,4 @@
-import { FALLBACK_PRICES, STORE_FACTS } from "@/lib/instagram/store-facts";
+import { FALLBACK_PRICES, KEEP_LATIN_WORDS, PREORDER_WATCHES, STORE_FACTS } from "@/lib/instagram/store-facts";
 
 // Whole-word exceptions. A character map turns "bgaa" into "бгаа" and "huntei" into "хунтэй".
 const WORD_MAP: Record<string, string> = {
@@ -115,6 +115,10 @@ const WORD_MAP: Record<string, string> = {
   zahialga: "захиалга",
   zahialgaar: "захиалгаар",
   zahialah: "захиалах",
+  urdchilsan: "урьдчилсан",
+  urdchilsun: "урьдчилсан",
+  uridchilsan: "урьдчилсан",
+  uridchilsun: "урьдчилсан",
 };
 
 const PRESERVE = new Set([
@@ -129,6 +133,8 @@ const PRESERVE = new Set([
   "silver", "pink", "navy", "xs", "s", "m", "l", "xl", "xxl", "os",
   ...STORE_FACTS.flatMap((fact) => fact.aliases.filter((alias) => /^[a-z0-9]+$/i.test(alias))),
   ...FALLBACK_PRICES.flatMap((item) => item.aliases.map((alias) => alias.text).filter((alias) => /^[a-z0-9]+$/i.test(alias))),
+  ...PREORDER_WATCHES.flatMap((item) => item.aliases.filter((alias) => /^[a-z0-9]+$/i.test(alias))),
+  ...KEEP_LATIN_WORDS,
 ]);
 
 const DIGRAPHS: [string, string][] = [

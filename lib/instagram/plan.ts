@@ -18,11 +18,20 @@ import {
 } from "@/lib/instagram/catalog";
 import {
   outOfStockReply,
+  preorderStaffReply,
   unknownProductReply,
   unknownProductPurchaseReply,
   type Handoff,
 } from "@/lib/instagram/handoff";
-import { matchFallbackPrice, matchStoreFact } from "@/lib/instagram/store-facts";
+import {
+  coversWatchMarkers,
+  IN_STOCK_WATCHES,
+  matchFallbackPrice,
+  matchOutOfStockWatch,
+  matchStoreFact,
+  type InStockWatch,
+} from "@/lib/instagram/store-facts";
+import { WATCH_VISION_MIN_CONFIDENCE, type WatchVisionMatch } from "@/lib/instagram/vision";
 import {
   chatPaymentLine,
   deliveryChoice,
@@ -144,6 +153,8 @@ const LIST_CAP = 5;
 const DETAIL_MAX = 150;
 const REPLY_MAX = 400;
 const MODEL_INVITE = "Нэрийг нь хэлбэл дэлгэрүүлнэ.";
+
+export const PHOTO_CLARIFY_REPLY = "Аль загвар болохыг сайн таньсангүй. Нэрийг нь бичээрэй.";
 
 function offeredPrice(product: BotProduct, color?: string | null) {
   return linePrice(product, color) ?? matchFallbackPrice(product.name)?.price ?? null;
@@ -670,6 +681,130 @@ function advanceCheckout(
 const HUMAN_REPLY = "За, би эзэнд дамжууллаа. Тантай удахгүй холбогдоно.";
 const OWNER_NOTE = "Эзэн тантай холбогдоно.";
 
+function rowInStock(product: BotProduct) {
+  if (product.listingStatus === "sold_out" || product.availability === "PREORDER") return false;
+  if (product.variants.length > 0) {
+    return product.variants.some((variant) =>
+      variant.availability !== "PREORDER" && variant.sizes.some((size) => size.stock > 0)
+    );
+  }
+  return product.stock > 0;
+}
+
+function productBlob(product: BotProduct) {
+  return [product.name, product.description, ...product.variants.map((variant) => variant.color)].join(" ");
+}
+
+function preorderPlan(name: string | null, summary: string, draft: Draft): TurnPlan {
+  return {
+    ...shell("handoff", draft),
+    needsFollowup: true,
+    reply: preorderStaffReply(name),
+    handoff: { reason: "unknown_product", summary: summary.slice(0, 300) },
+  };
+}
+
+function isExplicitPreorder(text: string) {
+  const spoken = normalizeText(normalizeCustomerText(text));
+  const raw = normalizeText(text);
+  return /урьдчилсан/.test(`${spoken} ${raw}`) || /pre[\s-]?order/.test(`${spoken} ${raw}`);
+}
+
+function answerListedOrPreorder(
+  catalog: BotProduct[],
+  slots: Slots,
+  draft: Draft,
+  text: string,
+): TurnPlan | null {
+  if (slots.intent === "confirm" || slots.intent === "decline") return null;
+  if (draft.awaiting && draft.awaiting !== "product") return null;
+  const blob = `${text} ${normalizeCustomerText(text)}`;
+  const askedOut = matchOutOfStockWatch(blob);
+  const phrase = isExplicitPreorder(text);
+  if (!askedOut && !phrase) return null;
+
+  if (askedOut) {
+    const stocked = catalog.filter((product) =>
+      rowInStock(product) && coversWatchMarkers(productBlob(product), askedOut.markers)
+    );
+    if (stocked.length === 1) {
+      const selection = { kind: "one" as const, product: stocked[0] };
+      return slots.intent === "buy"
+        ? advanceCheckout(catalog, slots, draft, selection, text)
+        : answerQuestion(catalog, slots, draft, selection);
+    }
+    if (stocked.length > 1) {
+      return answerQuestion(catalog, slots, draft, { kind: "many", products: stocked });
+    }
+    return preorderPlan(askedOut.name, text, draft);
+  }
+
+  return preorderPlan(matchFallbackPrice(blob)?.label ?? null, text, draft);
+}
+
+function cleanWatchName(value: string | null) {
+  const cleaned = (value ?? "")
+    .replace(/\d+/g, " ")
+    .replace(/₮|төгрөг|эзэн/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned.slice(0, 80);
+}
+
+function catalogWatchOffer(model: InStockWatch, catalog: BotProduct[]) {
+  const family = catalog.filter((product) => coversWatchMarkers(productBlob(product), [model.family]));
+  const specific = model.specific.length === 0
+    ? family
+    : family.filter((product) => coversWatchMarkers(productBlob(product), [model.specific]));
+  const pool = specific.length > 0 ? specific : family.length === 1 ? family : [];
+  const stocked = pool.filter(rowInStock);
+  if (stocked.length > 0) {
+    const price = stocked.map((product) => linePrice(product)).find((value) => value && value > 0) ?? null;
+    return { price, soldOut: false };
+  }
+  if (pool.length > 0 && pool.every((product) => !rowInStock(product))) {
+    return { price: linePrice(pool[0]) ?? null, soldOut: true };
+  }
+  return { price: null, soldOut: false };
+}
+
+export function planWatchPhoto(input: {
+  match: WatchVisionMatch | null;
+  catalog: BotProduct[];
+  draft: Draft;
+}): TurnPlan {
+  const confident = (input.match?.confidence ?? 0) >= WATCH_VISION_MIN_CONFIDENCE;
+  const model = confident && input.match?.modelId
+    ? IN_STOCK_WATCHES.find((watch) => watch.id === input.match?.modelId) ?? null
+    : null;
+
+  if (model) {
+    const offer = catalogWatchOffer(model, input.catalog);
+    if (offer.soldOut) {
+      const asked = outOfStockReply(model.name, offer.price ?? model.price, model.name);
+      return {
+        ...shell("availability", input.draft),
+        needsFollowup: true,
+        reply: asked.reply,
+        handoff: asked.handoff,
+      };
+    }
+    const price = offer.price ?? model.price;
+    const lines = [`«${model.name}» бэлэн байна. Үнэ ${formatMnt(price)}.`];
+    if (model.compareAtPrice && price === model.price) {
+      lines.push(`Хямдралын өмнөх үнэ ${formatMnt(model.compareAtPrice)}.`);
+    }
+    return { ...shell("price", input.draft), reply: lines.join("\n") };
+  }
+
+  if (confident && input.match?.otherWatch) {
+    const name = cleanWatchName(input.match.otherName) || "Энэ цаг";
+    return preorderPlan(name, input.match.otherName ?? "зураг", input.draft);
+  }
+
+  return { ...shell("unknown", input.draft), reply: PHOTO_CLARIFY_REPLY };
+}
+
 function readyWatchMenu(catalog: BotProduct[]) {
   const watches = catalog.filter((product) =>
     product.category.toUpperCase() === "WATCHES" && isPurchasable(product)
@@ -874,6 +1009,9 @@ function buildTurn(input: {
       reply: correctionReply(current),
     };
   }
+
+  const listed = answerListedOrPreorder(input.catalog, slots, draft, input.text);
+  if (listed) return listed;
 
   const choosingDelivery = draft.awaiting === "delivery" && deliveryChoice(input.text) !== null;
   const matchedTopic = choosingDelivery ? null : asksFaq(input.text);
