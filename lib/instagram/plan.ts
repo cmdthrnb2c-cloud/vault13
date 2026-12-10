@@ -31,7 +31,11 @@ import {
   matchStoreFact,
   type InStockWatch,
 } from "@/lib/instagram/store-facts";
-import { WATCH_VISION_MIN_CONFIDENCE, type WatchVisionMatch } from "@/lib/instagram/vision";
+import {
+  WATCH_VISION_CANDIDATE_MIN,
+  WATCH_VISION_MIN_CONFIDENCE,
+  type WatchVisionMatch,
+} from "@/lib/instagram/vision";
 import {
   chatPaymentLine,
   deliveryChoice,
@@ -768,15 +772,25 @@ function catalogWatchOffer(model: InStockWatch, catalog: BotProduct[]) {
   return { price: null, soldOut: false };
 }
 
+function variantChoiceReply(names: string[]) {
+  if (names.length === 2) return `«${names[0]}» уу, «${names[1]}» уу?`;
+  return `${names.map((name) => `«${name}»`).join(", ")} — аль нь вэ?`;
+}
+
 export function planWatchPhoto(input: {
   match: WatchVisionMatch | null;
   catalog: BotProduct[];
   draft: Draft;
 }): TurnPlan {
-  const confident = (input.match?.confidence ?? 0) >= WATCH_VISION_MIN_CONFIDENCE;
+  const confidence = input.match?.confidence ?? 0;
+  const confident = confidence >= WATCH_VISION_MIN_CONFIDENCE;
   const model = confident && input.match?.modelId
     ? IN_STOCK_WATCHES.find((watch) => watch.id === input.match?.modelId) ?? null
     : null;
+  const candidateNames = (input.match?.candidates ?? [])
+    .map((id) => IN_STOCK_WATCHES.find((watch) => watch.id === id)?.name ?? null)
+    .filter((name): name is string => Boolean(name))
+    .filter((name, index, all) => all.indexOf(name) === index);
 
   if (model) {
     const offer = catalogWatchOffer(model, input.catalog);
@@ -795,6 +809,10 @@ export function planWatchPhoto(input: {
       lines.push(`Хямдралын өмнөх үнэ ${formatMnt(model.compareAtPrice)}.`);
     }
     return { ...shell("price", input.draft), reply: lines.join("\n") };
+  }
+
+  if (candidateNames.length >= 2 && confidence >= WATCH_VISION_CANDIDATE_MIN) {
+    return { ...shell("unknown", input.draft), reply: variantChoiceReply(candidateNames) };
   }
 
   if (confident && input.match?.otherWatch) {
