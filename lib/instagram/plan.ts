@@ -19,6 +19,7 @@ import {
 import {
   outOfStockReply,
   preorderStaffReply,
+  STAFF_HANDOFF,
   unknownProductReply,
   unknownProductPurchaseReply,
   type Handoff,
@@ -306,7 +307,7 @@ function describeProduct(product: BotProduct, slots: Slots) {
   if (!price) {
     return {
       followup: true,
-      text: `«${product.name}»-ийн үнэ системд ороогүй байна. Би үнэ зохиохгүй. Эзэн тодруулаад хэлнэ.`,
+      text: `«${product.name}»-ийн үнэ системд ороогүй байна. Би үнэ зохиохгүй.`,
     };
   }
 
@@ -407,7 +408,7 @@ function answerQuestion(
       return {
         ...shell(slots.intent, nextDraft),
         needsFollowup: true,
-        reply: `«${product.name}»-ийн нийтийн зураг одоогоор системд алга. Би зураг зохиохгүй. Эзэн явуулж өгнө.`,
+        reply: `«${product.name}»-ийн нийтийн зураг одоогоор системд алга. Би зураг зохиохгүй.`,
       };
     }
     return {
@@ -472,7 +473,7 @@ function orderSummary(product: BotProduct, draft: Draft, price: number) {
   lines.push(`Хаяг: ${draft.address}`);
   lines.push(draft.delivery === "express"
     ? "Хүргэлт: шуурхай, хүргэсний дараа төлнө."
-    : "Хүргэлт: энгийн, урьдчилгаатай.");
+    : "Хүргэлт: энгийн, хот дотор үнэгүй.");
   lines.push("");
   lines.push("Зөв бол «тийм» гэж бичээрэй. Болих бол «үгүй».");
   return lines.join("\n");
@@ -487,7 +488,7 @@ function reprompt(draft: Draft, intent: IntentName): TurnPlan {
     name: "Таны нэрийг бичээрэй.",
     phone: "Утасны дугаараа 8 оронгоор бичээрэй.",
     address: "Хүргэлтийн хаягаа бичээрэй.",
-    delivery: "Хүргэлт: 1 энгийн (урьдчилгаатай), 2 шуурхай (хүргэсний дараа төлнө). Аль нь вэ?",
+    delivery: "Хүргэлт: 1 энгийн, 2 шуурхай. Аль нь вэ?",
     confirm: "Захиалга зөв бол «тийм», болих бол «үгүй» гэж бичээрэй.",
   };
   return {
@@ -536,7 +537,7 @@ function advanceCheckout(
     return {
       ...shell(slots.intent, { ...draft, productId: product.id }),
       needsFollowup: true,
-      reply: `«${product.name}»-ийн үнэ системд ороогүй тул захиалга нээхгүй. Эзэн үнийг нь оруулаад холбогдоно.`,
+      reply: `«${product.name}»-ийн үнэ системд ороогүй тул захиалга нээхгүй.`,
     };
   }
 
@@ -647,7 +648,7 @@ function advanceCheckout(
   if (!chosen) {
     return {
       ...shell(slots.intent, { ...next, awaiting: "delivery" }),
-      reply: "Хүргэлт: 1 энгийн (урьдчилгаатай), 2 шуурхай (хүргэсний дараа төлнө). Аль нь вэ?",
+      reply: "Хүргэлт: 1 энгийн, 2 шуурхай. Аль нь вэ?",
     };
   }
   next = { ...next, delivery: chosen, awaiting: "confirm" };
@@ -675,15 +676,14 @@ function advanceCheckout(
       customerAddress: next.address!,
       notes: next.delivery === "express"
         ? "Instagram chatbot. Шуурхай хүргэлт, хүргэсний дараа төлнө."
-        : "Instagram chatbot. Энгийн хүргэлт, урьдчилгаатай.",
+        : "Instagram chatbot. Энгийн хүргэлт, хот дотор үнэгүй.",
       items: [item],
     },
     reply: "Захиалгыг бүртгэж байна.",
   };
 }
 
-const HUMAN_REPLY = "За, би эзэнд дамжууллаа. Тантай удахгүй холбогдоно.";
-const OWNER_NOTE = "Эзэн тантай холбогдоно.";
+const HUMAN_REPLY = STAFF_HANDOFF;
 
 function rowInStock(product: BotProduct) {
   if (product.listingStatus === "sold_out" || product.availability === "PREORDER") return false;
@@ -1167,7 +1167,7 @@ function buildTurn(input: {
     return {
       ...shell(slots.intent, draft),
       needsFollowup: true,
-      reply: "Каталог одоогоор хоосон байна. Эзэн бараагаа нэмсний дараа үнэ, үлдэгдлийг хэлнэ. Би таамаглахгүй.",
+      reply: "Каталог одоогоор хоосон байна. Би үнэ, үлдэгдэл таамаглахгүй.",
     };
   }
 
@@ -1190,7 +1190,7 @@ function buildTurn(input: {
   if (!input.deferFaq && !draft.awaiting && asksAboutOwner(input.text)) {
     return {
       ...shell("unknown", draft),
-      reply: "Эзэнтэй 97078707 дугаараар холбогдож болно.",
+      reply: "97078707 дугаараар холбогдож болно.",
     };
   }
 
@@ -1247,9 +1247,12 @@ function buildTurn(input: {
     };
   }
   if (topic === "movement" && !input.deferFaq) {
+    const movement = movementReply(current);
     return {
       ...shell(slots.intent === "unknown" ? "availability" : slots.intent, draft),
-      reply: movementReply(current),
+      needsFollowup: movement.handoff,
+      reply: movement.reply,
+      handoff: movement.handoff ? { reason: "unanswered", summary: input.text.slice(0, 300) } : null,
     };
   }
   if (topic === "water" && !input.deferFaq) {
@@ -1389,22 +1392,6 @@ export function planTurn(input: {
 }): TurnPlan {
   const plan = buildTurn({ ...input, originalText: input.originalText ?? input.text });
   let reply = dedupeLines(plan.reply.trim());
-  const skipOwnerNote = reply.includes("биет дэлгүүргүй")
-    || reply.includes("олдсонгүй")
-    || reply.includes("97078707")
-    || reply.includes("өнгийн бэлэн цаг")
-    || reply.includes("тусдаа загвар")
-    || reply.includes("юугаар туслах")
-    || reply.includes("цагны нэр биш");
-  if (
-    input.alreadyHandedOff &&
-    reply &&
-    !skipOwnerNote &&
-    ["availability", "price", "colors", "sizes", "pictures"].includes(plan.intent) &&
-    !reply.toLowerCase().includes(OWNER_NOTE.toLowerCase())
-  ) {
-    reply = dedupeLines(`${reply}\n${OWNER_NOTE}`);
-  }
   if (reply && input.lastReply && reply === input.lastReply.trim()) {
     return { ...plan, reply: "", images: [], order: null, handoff: null, skipSend: true };
   }

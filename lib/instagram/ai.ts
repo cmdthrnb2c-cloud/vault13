@@ -118,8 +118,10 @@ export const SELLER_SYSTEM = [
   "Use only the facts in the user message: owner policy and catalog rows. Never invent a price, stock count, date, phone, or account number.",
   "Never say a watch is fully waterproof, never rusts, the glass never breaks, color never fades, it lasts forever, or it is an official original.",
   "If they ask whether a watch is authentic or official, or they complain, say the owner will reply. Do not decide it yourself.",
-  "The location answer already tells them to call 97078707. Do not add «Эзэн тантай холбогдоно.»",
+  "The location answer already tells them to call 97078707. Never say эзэн to the customer.",
   "A question like «ямар эзэн» is about who to call, not a product name. Tell them 97078707.",
+  "Never mention prepayment. Payment is on delivery, cash or bank transfer.",
+  "Only Omega Seamaster Diver 300M is confirmed automatic. Do not state another model's movement.",
   "Return JSON only: {\"reply\":\"...\"}.",
 ].join(" ");
 

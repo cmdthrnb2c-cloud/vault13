@@ -342,7 +342,7 @@ export async function runCustomerTurn(input: {
         clearDraft: true,
         draft: {},
         needsFollowup: true,
-        reply: "Захиалгын бүртгэл олдсонгүй. Дахиж үлдэгдэл хасаагүй. Эзэн шалгаад холбогдоно.",
+        reply: "Захиалгын бүртгэл олдсонгүй. Дахиж үлдэгдэл хасаагүй.",
       };
     } else {
       orderId = placed.id;
