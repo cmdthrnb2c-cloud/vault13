@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createShopAi } from "@/lib/instagram/ai";
+import { formatMnt } from "@/lib/instagram/money";
+import { XAI_DEFAULT_VISION_MODEL } from "@/lib/instagram/model-capabilities";
 import type { BotProduct } from "@/lib/instagram/catalog";
 import { fetchMediaDataUrl } from "@/lib/instagram/media";
 import { readInboundMessages } from "@/lib/instagram/payload";
@@ -194,23 +196,36 @@ describe("Instagram multimodal payload parsing", () => {
 });
 
 describe("vision provider abstraction", () => {
-  it("does not send image input to the default text-only model", async () => {
-    vi.stubEnv("AI_PROVIDER", "grok");
+  it("sends a customer photo to the default xAI vision model, not grok-3-mini", async () => {
+    vi.stubEnv("AI_PROVIDER", "xai");
     vi.stubEnv("AI_API_KEY", "test-key");
     vi.stubEnv("AI_MODEL", "grok-3-mini");
-    const fetchSpy = vi.fn();
-    vi.stubGlobal("fetch", fetchSpy);
+    delete process.env.AI_VISION_MODEL;
+    const models: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === imageAttachment.url) {
+        return new Response(Uint8Array.from([1, 2, 3]), {
+          headers: { "content-type": "image/jpeg" },
+        });
+      }
+      const body = JSON.parse(String(init?.body ?? "{}")) as { model?: string };
+      models.push(body.model ?? "");
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({
+          visibleWatch: true,
+          observations: ["Two-tone Rolex Datejust"],
+          visibleProductName: "ROLEX GOLD",
+          confidence: 0.9,
+        }) } }],
+      });
+    });
 
     const ai = createShopAi();
-    const [evidence] = await ai!.analyzeMedia([{
-      ...imageAttachment,
-      type: "ig_post",
-      caption: "ROLEX Submariner",
-      mediaId: "123",
-    }], "ene yu ve?");
+    const [evidence] = await ai!.analyzeMedia([imageAttachment], "ene baigaa yu");
 
-    expect(evidence).toMatchObject({ accessible: false, caption: "ROLEX Submariner", confidence: 0 });
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(evidence).toMatchObject({ accessible: true, visibleWatch: true, visibleProductName: "ROLEX GOLD" });
+    expect(models).toEqual([XAI_DEFAULT_VISION_MODEL]);
+    expect(models).not.toContain("grok-3-mini");
   });
 
   it("sends a data URL to the configured vision model and parses visual evidence", async () => {
@@ -325,6 +340,11 @@ describe("seller grounding for media and context", () => {
         confirmed: {}, assumptions: {} },
     })) as Record<string, unknown>;
     expect(payload.conversationContext).toMatchObject({ currentProductId: omega.id, lastIntent: "price", mediaEvidence: { candidateProductIds: [omega.id] } });
-    expect(payload.liveCatalog).toEqual([{ name: omega.name, price: omega.price, stock: omega.stock }]);
+    expect(payload.liveCatalog).toEqual([{
+      name: omega.name,
+      price: omega.price,
+      priceText: formatMnt(omega.price),
+      stock: omega.stock,
+    }]);
   });
 });

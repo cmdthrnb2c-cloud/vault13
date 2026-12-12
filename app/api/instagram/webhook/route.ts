@@ -26,10 +26,12 @@ import {
   loadBotPaused,
   loadCatalog,
   pauseConversationAfterHumanReply,
+  customerImageFollowed,
   recordPendingBotReply,
   releaseClaim,
   saveBotTurn,
 } from "@/lib/instagram/store";
+import { BURST_HOLD_MS, mergeBurstMessages, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
 import { runAiSellerTurn, STAFF_LINE } from "@/lib/instagram/seller-turn";
 import { IN_STOCK_WATCHES } from "@/lib/instagram/store-facts";
 import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
@@ -199,10 +201,20 @@ export async function POST(request: Request) {
       }
     }
     if (queuedMessages.length > 0 || queuedComments.length > 0) {
+      const replies = mergeBurstMessages(queuedMessages.map((item) => ({
+        senderId: item.message.senderId,
+        text: item.message.text,
+        hasImage: item.message.attachments.some((attachment) => attachment.type === "image"),
+        at: item.message.timestamp,
+        payload: item,
+      })));
       after(async () => {
-        for (const item of queuedMessages) {
+        for (const item of replies) {
           try {
-            await processIncoming(supabase, item.message, item.claim);
+            const message = item.text === item.payload.message.text
+              ? item.payload.message
+              : { ...item.payload.message, text: item.text };
+            await processIncoming(supabase, message, item.payload.claim);
           } catch (error) {
             console.error("[instagram] deferred message processing failed:", error instanceof Error ? error.message : "unknown error");
           }
@@ -236,6 +248,14 @@ async function processIncoming(
 
   try {
     const text = message.text.trim();
+    if (shouldHoldForFollowingPhoto(text, message.attachments)) {
+      await new Promise((resolve) => setTimeout(resolve, BURST_HOLD_MS));
+      try {
+        if (await customerImageFollowed(supabase, claim.conversationId, message.mid)) return;
+      } catch (error) {
+        console.warn("[instagram] burst lookup failed", error instanceof Error ? error.message : "error");
+      }
+    }
     const imageUrl = message.attachments.find((item) =>
       item.type === "image" && /^https:\/\/\S+$/i.test(item.url)
     )?.url ?? "";
@@ -383,6 +403,8 @@ async function processIncoming(
       needsFollowup = true;
       resultHandoff = { reason: "unanswered", summary: text.slice(0, 300) || "хоосон" };
     }
+
+    if (!shouldSendBotReply(reply, claim.lastBotReply)) return;
 
     const pendingMessageId = await recordPendingBotReply(supabase, {
       conversationId: claim.conversationId,

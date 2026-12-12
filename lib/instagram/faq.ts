@@ -63,7 +63,11 @@ const TOPICS: { id: FaqTopic; words: string[] }[] = [
 export const DEFAULT_PAYMENT_ACCOUNT_NUMBER = "340005005048408917";
 export const DEFAULT_PAYMENT_ACCOUNT_NAME = "Мөнх-Очир Санж";
 export const DEFAULT_PAYMENT_BANK_NAME = "Хаан банк";
-export const WEBSITE_QPAY_URL = "https://vault13-production.up.railway.app/watches";
+export const ORDER_WEBSITE = "https://vault13-six.vercel.app/watches";
+export const WEBSITE_QPAY_URL = ORDER_WEBSITE;
+export const SOFT_ORDER_CTA = "Та захиалах бол хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.";
+export const DIRECT_ADDRESS_ASK = "Хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.";
+export const ORDER_SITE_LINE = `Сайтаас ч захиалж болно: ${ORDER_WEBSITE}`;
 
 export function paymentDetails() {
   return {

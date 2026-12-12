@@ -4,6 +4,7 @@ import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { formatMnt } from "@/lib/instagram/money";
 import { PHOTO_CLARIFY_REPLY, planTurn, planWatchPhoto } from "@/lib/instagram/plan";
 import { IN_STOCK_WATCHES } from "@/lib/instagram/store-facts";
+import { resolveVisionModel, XAI_DEFAULT_VISION_MODEL } from "@/lib/instagram/model-capabilities";
 import { createWatchVision, modelAcceptsImages, parseWatchVision } from "@/lib/instagram/vision";
 import { WATCH_REFS } from "@/lib/instagram/watch-refs";
 
@@ -244,12 +245,54 @@ describe("watch photos", () => {
     expect(turn.handoff).toBeNull();
   });
 
-  it("requires a vision model env when the chat model cannot see images", async () => {
+  it("defaults xAI vision to grok-4.7 when AI_VISION_MODEL is unset", async () => {
+    vi.stubEnv("AI_PROVIDER", "xai");
+    vi.stubEnv("AI_API_KEY", "chat-key");
+    delete process.env.AI_MODEL;
+    delete process.env.AI_BASE_URL;
+    delete process.env.AI_VISION_MODEL;
+    delete process.env.AI_VISION_API_KEY;
+    delete process.env.AI_VISION_BASE_URL;
+    let model = "";
+    let authorization = "";
+    let url = "";
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      url = String(input);
+      authorization = new Headers(init?.headers).get("authorization") ?? "";
+      model = JSON.parse(String(init?.body ?? "{}")).model;
+      return Response.json({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              brand: null,
+              confidence: 0.2,
+              otherWatch: false,
+              otherName: null,
+            }),
+          },
+        }],
+      });
+    });
+
+    const vision = createWatchVision();
+    expect(vision).not.toBeNull();
+    await vision!.identify("https://cdn.example.com/rolex-gold.jpg");
+    expect(model).toBe(XAI_DEFAULT_VISION_MODEL);
+    expect(model).not.toBe("grok-3-mini");
+    expect(authorization).toBe("Bearer chat-key");
+    expect(url).toBe("https://api.x.ai/v1/chat/completions");
+    expect(resolveVisionModel({ provider: "openai", chatModel: "gpt-3.5-turbo" })).toBeNull();
+    expect(resolveVisionModel({
+      provider: "xai",
+      chatModel: "grok-3-mini",
+      configuredVisionModel: "gpt-4o-mini",
+    })).toBe("gpt-4o-mini");
+  });
+
+  it("keeps an explicit vision model, key, and base URL", async () => {
     vi.stubEnv("AI_PROVIDER", "grok");
     vi.stubEnv("AI_MODEL", "grok-3-mini");
     vi.stubEnv("AI_API_KEY", "chat-key");
-    expect(createWatchVision()).toBeNull();
-
     vi.stubEnv("AI_VISION_MODEL", "gpt-4o-mini");
     vi.stubEnv("AI_VISION_BASE_URL", "https://api.openai.com/v1");
     vi.stubEnv("AI_VISION_API_KEY", "vision-key");

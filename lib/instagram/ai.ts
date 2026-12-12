@@ -2,7 +2,7 @@ import { searchCatalog, type BotProduct } from "@/lib/instagram/catalog";
 import { GROUNDED_FACTS, QUALITY_GENERAL } from "@/lib/instagram/faq";
 import { parseModelSlots, type ModelSlots } from "@/lib/instagram/intent";
 import { fetchMediaDataUrl } from "@/lib/instagram/media";
-import { modelAcceptsImages } from "@/lib/instagram/model-capabilities";
+import { resolveVisionModel } from "@/lib/instagram/model-capabilities";
 import type { ConversationContext, ConversationTurn, Draft, InstagramAttachment, MediaEvidence } from "@/lib/instagram/types";
 
 type ChatMessage = {
@@ -151,14 +151,18 @@ function aiConfig() {
 function visionConfig() {
   const config = aiConfig();
   if (!config) return null;
-  const configuredVisionModel = process.env.AI_VISION_MODEL?.trim();
-  if (!configuredVisionModel && !modelAcceptsImages(config.model)) return null;
+  const model = resolveVisionModel({
+    provider: config.provider,
+    chatModel: config.model,
+    configuredVisionModel: process.env.AI_VISION_MODEL,
+  });
+  if (!model) return null;
   const defaultBaseUrl = config.provider === "grok" || config.provider === "xai"
     ? "https://api.x.ai/v1"
     : "https://api.openai.com/v1";
   return {
     ...config,
-    model: configuredVisionModel || config.model,
+    model,
     apiKey: process.env.AI_VISION_API_KEY?.trim() || config.apiKey,
     baseUrl: (process.env.AI_VISION_BASE_URL?.trim() || process.env.AI_BASE_URL?.trim() || defaultBaseUrl).replace(/\/$/, ""),
   };

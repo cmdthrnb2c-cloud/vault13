@@ -207,7 +207,7 @@ describe("payment", () => {
     for (const text of ["yaj tuluh ve", "данс", "qpay", "төлбөр"]) {
       const asked = planTurn({ text, draft: {}, catalog: [omega] });
       expect(asked.reply).toContain("QPay");
-      expect(asked.reply).toContain("https://vault13-production.up.railway.app/watches");
+      expect(asked.reply).toContain("https://vault13-six.vercel.app/watches");
       expect(asked.reply).toContain("340005005048408917");
       expect(asked.reply).toContain("Мөнх-Очир Санж");
       expect(asked.reply).toContain("Хаан банк");
