@@ -1,4 +1,4 @@
-import type { InstagramAttachment } from "@/lib/instagram/types";
+import type { InstagramAttachment, InstagramReferral } from "@/lib/instagram/types";
 
 export type InboundInstagramMessage = {
   mid: string;
@@ -8,6 +8,9 @@ export type InboundInstagramMessage = {
   timestamp: number | null;
   replyToMid: string | null;
   attachments: InstagramAttachment[];
+  isEcho: boolean;
+  appId: string | null;
+  referral: InstagramReferral | null;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -24,11 +27,31 @@ function primitiveMetadata(value: unknown): string | number | boolean | null {
 function attachmentMetadata(payload: Record<string, unknown>) {
   const metadata: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(payload)) {
-    if (["url", "caption", "title", "permalink", "media_id", "id"].includes(key)) continue;
+    if (["url", "caption", "title", "text", "permalink", "media_id", "id"].includes(key)) continue;
     const primitive = primitiveMetadata(value);
     if (primitive !== null) metadata[key] = primitive;
   }
   return metadata;
+}
+
+function readReferral(value: unknown): InstagramReferral | null {
+  const row = asRecord(value);
+  if (!row) return null;
+  const read = (...keys: string[]) => {
+    for (const key of keys) {
+      const value = row[key];
+      if (typeof value === "string" && value.trim()) return value.trim().slice(0, 300);
+    }
+    return undefined;
+  };
+  const referral = {
+    ...(read("source") ? { source: read("source") } : {}),
+    ...(read("type") ? { type: read("type") } : {}),
+    ...(read("ad_id", "adId") ? { adId: read("ad_id", "adId") } : {}),
+    ...(read("ref", "referral_id", "referralId") ? { referralId: read("ref", "referral_id", "referralId") } : {}),
+    ...(read("ctwa_clid", "click_id", "clickId") ? { clickId: read("ctwa_clid", "click_id", "clickId") } : {}),
+  };
+  return Object.keys(referral).length > 0 ? referral : null;
 }
 
 export function readInboundMessages(payload: unknown): InboundInstagramMessage[] {
@@ -46,7 +69,7 @@ export function readInboundMessages(payload: unknown): InboundInstagramMessage[]
       const message = item ? asRecord(item.message) : null;
       const sender = item ? asRecord(item.sender) : null;
       const recipient = item ? asRecord(item.recipient) : null;
-      if (!item || !message || message.is_echo === true) continue;
+      if (!item || !message) continue;
 
       const mid = typeof message.mid === "string" ? message.mid.trim() : "";
       const senderId = sender && typeof sender.id === "string" ? sender.id.trim() : "";
@@ -58,13 +81,15 @@ export function readInboundMessages(payload: unknown): InboundInstagramMessage[]
         ? message.attachments.flatMap((attachment) => {
           const row = asRecord(attachment);
           const payloadRow = row ? asRecord(row.payload) : null;
-          const url = payloadRow && typeof payloadRow.url === "string" ? payloadRow.url : "";
           const type = row && typeof row.type === "string" ? row.type : "file";
-          if (!url) return [];
+          const url = payloadRow && typeof payloadRow.url === "string" ? payloadRow.url : "";
+          if (!url && type !== "story_mention") return [];
           const caption = payloadRow && typeof payloadRow.caption === "string"
             ? payloadRow.caption
             : payloadRow && typeof payloadRow.title === "string"
               ? payloadRow.title
+              : payloadRow && typeof payloadRow.text === "string"
+                ? payloadRow.text
               : undefined;
           const permalink = payloadRow && typeof payloadRow.permalink === "string"
             ? payloadRow.permalink
@@ -97,6 +122,11 @@ export function readInboundMessages(payload: unknown): InboundInstagramMessage[]
         timestamp: typeof item.timestamp === "number" ? item.timestamp : null,
         replyToMid: replyToMid || null,
         attachments,
+        isEcho: message.is_echo === true,
+        appId: typeof item.app_id === "string" || typeof item.app_id === "number"
+          ? String(item.app_id)
+          : typeof message.app_id === "string" || typeof message.app_id === "number" ? String(message.app_id) : null,
+        referral: readReferral(item.referral ?? message.referral),
       });
     }
   }

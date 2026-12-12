@@ -36,6 +36,7 @@ The shop pages stay as they are. The bot answers Instagram messages and comments
 Set these on Vercel, and do not commit them:
 
 - `META_APP_SECRET` — proves a webhook came from Meta.
+- `META_APP_ID` — optional. Lets the webhook distinguish this app's own message echoes from a human reply.
 - `INSTAGRAM_VERIFY_TOKEN` — a long random string you also type into the Meta webhook form.
 - `INSTAGRAM_ACCESS_TOKEN` — a Page token that can send Instagram messages.
 - `INSTAGRAM_BUSINESS_ACCOUNT_ID` — the numeric Instagram professional account id.

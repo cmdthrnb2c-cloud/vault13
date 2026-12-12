@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   sendOk: true,
   catalogError: null as Error | null,
   releaseCalls: 0,
+  pauseCalls: 0,
 }));
 
 vi.mock("@/lib/supabase-server", () => ({
@@ -17,6 +18,7 @@ vi.mock("@/lib/instagram/ai", () => ({
 }));
 
 vi.mock("@/lib/instagram/graph", () => ({
+  fetchInstagramPostDetails: vi.fn(async (attachment: unknown) => attachment),
   sendInstagramReply: vi.fn(async () => (
     state.sendOk
       ? { ok: true as const, messageId: "out-mid" }
@@ -48,6 +50,9 @@ vi.mock("@/lib/instagram/store", () => ({
   findOutgoingProductId: vi.fn(async () => null),
   releaseClaim: vi.fn(async () => {
     state.releaseCalls += 1;
+  }),
+  pauseConversationAfterHumanReply: vi.fn(async () => {
+    state.pauseCalls += 1;
   }),
   saveBotTurn: vi.fn(async () => {
     if (state.saveError) throw state.saveError;
@@ -96,6 +101,7 @@ afterEach(() => {
   state.sendOk = true;
   state.catalogError = null;
   state.releaseCalls = 0;
+  state.pauseCalls = 0;
   vi.spyOn(console, "error").mockRestore();
   vi.mocked(sendInstagramReply).mockClear();
   vi.mocked(sendOwnerHandoff).mockClear();
@@ -160,5 +166,29 @@ describe("webhook after the Instagram reply is sent", () => {
         }),
       }),
     );
+  });
+
+  it("pauses after a business-account reply even when the echo flag is missing", async () => {
+    vi.stubEnv("INSTAGRAM_BUSINESS_ACCOUNT_ID", "17841111111111111");
+    vi.stubEnv("META_APP_SECRET", "app-secret");
+    const body = JSON.stringify({
+      object: "instagram",
+      entry: [{ messaging: [{
+        sender: { id: "17841111111111111" },
+        recipient: { id: "17840000000000001" },
+        app_id: "manual-inbox",
+        message: { mid: "owner-echo", text: "Би хариулж байна" },
+      }] }],
+    });
+    const signature = `sha256=${createHmac("sha256", "app-secret").update(body).digest("hex")}`;
+    const response = await POST(new Request("https://shop.example/api/instagram/webhook", {
+      method: "POST",
+      headers: { "x-hub-signature-256": signature },
+      body,
+    }));
+
+    expect(response.status).toBe(200);
+    expect(state.pauseCalls).toBe(1);
+    expect(sendInstagramReply).not.toHaveBeenCalled();
   });
 });

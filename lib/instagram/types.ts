@@ -29,6 +29,14 @@ export type InstagramAttachment = {
   metadata?: Record<string, string | number | boolean>;
 };
 
+export type InstagramReferral = {
+  source?: string;
+  type?: string;
+  adId?: string;
+  referralId?: string;
+  clickId?: string;
+};
+
 export type MediaEvidence = {
   attachmentType: string;
   accessible: boolean;

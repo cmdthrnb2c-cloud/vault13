@@ -2,6 +2,7 @@ import { aiFailureLogContext, createShopAi } from "@/lib/instagram/ai";
 import {
   sendInstagramReply,
   sendOwnerHandoff,
+  fetchInstagramPostDetails,
   sendPrivateCommentReply,
   sendPublicCommentReply,
 } from "@/lib/instagram/graph";
@@ -23,6 +24,7 @@ import {
   handoffCommentAuthor,
   loadBotPaused,
   loadCatalog,
+  pauseConversationAfterHumanReply,
   releaseClaim,
   saveBotTurn,
 } from "@/lib/instagram/store";
@@ -31,7 +33,8 @@ import { IN_STOCK_WATCHES } from "@/lib/instagram/store-facts";
 import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
 import { botMayReply } from "@/lib/instagram/window";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
-import { blankConversationContext, type ConversationContext, type MediaEvidence } from "@/lib/instagram/types";
+import { blankConversationContext, type MediaEvidence } from "@/lib/instagram/types";
+import { advanceConversationContext } from "@/lib/instagram/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -69,20 +72,28 @@ function sharedPostNote(evidence: MediaEvidence[], catalog: Awaited<ReturnType<t
   const notes: string[] = [];
   const candidates = new Map<number, string>();
   for (const item of evidence) {
+    const captionClue = item.caption?.trim().slice(0, 500);
+    const captionNote = captionClue
+      ? `Unverified caption clue from the customer-shared post: ${JSON.stringify(captionClue)}.`
+      : "";
     if (!item.accessible) {
       item.candidateProductIds = [];
-      notes.push("Shared post media could not be read. Ask the customer for a screenshot or product name; do not guess.");
+      notes.push([
+        "Shared post media could not be read.",
+        captionNote,
+        "Treat captions as unverified clues only; ask the customer for a product name or screenshot and do not guess.",
+      ].filter(Boolean).join(" "));
       continue;
     }
     if (item.confidence < 0.55 || !item.visibleProductName) {
       item.candidateProductIds = [];
-      notes.push("Shared post is not a confident unique product match. Ask the customer for the product name; do not guess.");
+      notes.push([captionNote, "Shared post is not a confident unique product match. Ask for the product name; do not guess."].filter(Boolean).join(" "));
       continue;
     }
     const matches = searchCatalog(catalog, { query: item.visibleProductName });
     item.candidateProductIds = matches.map((product) => product.id);
     if (matches.length === 1) candidates.set(matches[0].id, matches[0].name);
-    else notes.push("Shared post does not have a unique live-catalog match. Ask for the product name; do not guess.");
+    else notes.push([captionNote, "Shared post does not have a unique live-catalog match. Ask for the product name; do not guess."].filter(Boolean).join(" "));
   }
   if (candidates.size === 1) {
     const [productId, name] = [...candidates.entries()][0];
@@ -91,26 +102,6 @@ function sharedPostNote(evidence: MediaEvidence[], catalog: Awaited<ReturnType<t
   }
   if (candidates.size > 1) notes.push(`Shared post has multiple catalog candidates: ${[...candidates.values()].join(", ")}. Ask which product they mean.`);
   return { note: notes.join(" "), productId: null };
-}
-
-function nextContext(
-  current: ConversationContext,
-  input: { text: string; intent: string; needsFollowup: boolean; evidence: MediaEvidence[]; productId: number | null },
-): ConversationContext {
-  return {
-    ...current,
-    ...(input.productId ? { currentProductId: input.productId } : {}),
-    lastIntent: input.intent,
-    unresolvedQuestion: input.needsFollowup ? input.text || "Зураг" : undefined,
-    ...(input.evidence.length > 0 ? {
-      mediaEvidence: {
-        attachmentTypes: input.evidence.map((item) => item.attachmentType),
-        observations: input.evidence.flatMap((item) => item.observations),
-        candidateProductIds: [...new Set(input.evidence.flatMap((item) => item.candidateProductIds ?? []))],
-        confidence: Math.max(...input.evidence.map((item) => item.confidence), 0),
-      },
-    } : {}),
-  };
 }
 
 export async function GET(request: Request) {
@@ -143,12 +134,25 @@ export async function POST(request: Request) {
     return new Response("Bad payload", { status: 400 });
   }
 
-  const messages = readInboundMessages(payload);
+  const parsedMessages = readInboundMessages(payload);
+  const businessId = process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID?.trim() || "";
+  const messages = parsedMessages.filter((message) => !message.isEcho && message.senderId !== businessId);
+  const businessMessages = businessId
+    ? parsedMessages.filter((message) => message.senderId === businessId)
+    : [];
   const comments = readInboundComments(payload);
-  if (messages.length === 0 && comments.length === 0) return Response.json({ ok: true });
+  if (messages.length === 0 && businessMessages.length === 0 && comments.length === 0) return Response.json({ ok: true });
 
   try {
     const supabase = createSupabaseAdminClient();
+    for (const echo of businessMessages) {
+      await pauseConversationAfterHumanReply(supabase, {
+        igUserId: echo.recipientId,
+        metaMessageId: echo.mid,
+        appId: echo.appId,
+        ownAppId: process.env.META_APP_ID?.trim() || null,
+      });
+    }
     for (const message of messages) await processIncoming(supabase, message);
     for (const comment of comments) await processComment(supabase, comment);
   } catch (error) {
@@ -185,7 +189,11 @@ async function processIncoming(
     let evidence: MediaEvidence[] = [];
     let identifiedProductId: number | null = null;
     let note: string | null = null;
-    if (text || message.attachments.length > 0) {
+    if (message.referral) {
+      const parts = [message.referral.source, message.referral.type].filter(Boolean);
+      note = `Customer opened this conversation from an Instagram referral${parts.length ? ` (${parts.join(", ")})` : ""}. Treat referral details as context only.`;
+    }
+    if (text || message.attachments.length > 0 || message.referral) {
       const catalog = await loadCatalog(supabase);
       const ai = createShopAi();
       if (imageUrl) {
@@ -213,15 +221,38 @@ async function processIncoming(
       const sharedAttachments = message.attachments.filter((item) =>
         ["share", "ig_post", "ig_reel", "reel"].includes(item.type)
       );
-      if (ai && sharedAttachments.length > 0) {
+      const storyMentions = message.attachments.filter((item) => item.type === "story_mention");
+      if (storyMentions.length > 0) {
+        const storyText = storyMentions.map((item) => item.caption?.trim()).filter(Boolean).join(" ").slice(0, 500);
+        note = [note, `Customer mentioned the shop in an Instagram story.${storyText ? ` Story text (unverified): ${JSON.stringify(storyText)}.` : ""} Ask what product they mean if unclear.`]
+          .filter(Boolean).join(" ");
+      }
+      if (sharedAttachments.length > 0) {
         try {
-          evidence = await ai.analyzeMedia(sharedAttachments, text, claim.recentTurns, claim.context);
-          const post = sharedPostNote(evidence, catalog);
+          const enrichedAttachments = await Promise.all(sharedAttachments.map(fetchInstagramPostDetails));
+          const postEvidence = ai
+            ? await ai.analyzeMedia(enrichedAttachments, text, claim.recentTurns, claim.context)
+            : enrichedAttachments.map((attachment) => ({
+                attachmentType: attachment.type,
+                accessible: false,
+                visibleWatch: false,
+                observations: [],
+                confidence: 0,
+                intent: "unknown" as const,
+                ...(attachment.caption ? { caption: attachment.caption } : {}),
+                ...(attachment.permalink ? { permalink: attachment.permalink } : {}),
+                ...(attachment.mediaId ? { mediaId: attachment.mediaId } : {}),
+              }));
+          evidence = [...evidence, ...postEvidence];
+          const post = sharedPostNote(postEvidence, catalog);
           note = [note, post.note].filter(Boolean).join(" ") || null;
           identifiedProductId = post.productId ?? identifiedProductId;
         } catch (error) {
           console.warn("[instagram] shared post understanding failed", aiFailureLogContext(error));
-          note = [note, "Shared post could not be confidently matched to the catalog. Ask the customer for the product name; do not guess."]
+          const captions = sharedAttachments.map((item) => item.caption?.trim()).filter(Boolean).join(" ").slice(0, 500);
+          note = [note,
+            captions ? `Unverified customer-shared post caption: ${JSON.stringify(captions)}.` : "",
+            "Shared post could not be confidently matched to the catalog. Ask the customer for the product name; do not guess."]
             .filter(Boolean).join(" ");
         }
       }
@@ -246,7 +277,7 @@ async function processIncoming(
       intent = result.intent;
       needsFollowup = Boolean(result.handoff);
       resultHandoff = result.handoff;
-      nextConversationContext = nextContext(nextConversationContext, {
+      nextConversationContext = advanceConversationContext(nextConversationContext, {
         text,
         intent,
         needsFollowup,

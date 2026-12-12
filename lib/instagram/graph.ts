@@ -1,3 +1,5 @@
+import type { InstagramAttachment } from "@/lib/instagram/types";
+
 export function instagramTextBody(recipientId: string, text: string, humanAgent: boolean) {
   return {
     recipient: { id: recipientId },
@@ -32,6 +34,31 @@ function graphTarget() {
 
 export function instagramSendingConfigured() {
   return graphTarget() !== null;
+}
+
+export async function fetchInstagramPostDetails(attachment: InstagramAttachment): Promise<InstagramAttachment> {
+  const token = process.env.INSTAGRAM_ACCESS_TOKEN?.trim() ?? "";
+  const mediaId = attachment.mediaId?.trim() ?? "";
+  if (!token || !/^\d+$/.test(mediaId) || (attachment.caption && attachment.permalink)) return attachment;
+  const version = process.env.META_GRAPH_VERSION?.trim() || "v21.0";
+  try {
+    const response = await fetch(
+      `https://graph.facebook.com/${version}/${mediaId}?fields=caption,permalink`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(2500),
+      },
+    );
+    if (!response.ok) return attachment;
+    const payload = await response.json() as { caption?: unknown; permalink?: unknown };
+    return {
+      ...attachment,
+      ...(attachment.caption || typeof payload.caption !== "string" ? {} : { caption: payload.caption.slice(0, 500) }),
+      ...(attachment.permalink || typeof payload.permalink !== "string" ? {} : { permalink: payload.permalink.slice(0, 500) }),
+    };
+  } catch {
+    return attachment;
+  }
 }
 
 async function postGraph(url: string, token: string, body: unknown) {

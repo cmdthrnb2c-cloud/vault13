@@ -112,12 +112,28 @@ function asConversation(value: unknown): ConversationRow | null {
   };
 }
 
-async function findConversation(supabase: Client, igUserId: string) {
-  const { data, error } = await supabase
+function isMissingContextColumn(error: { code?: string | null; message?: string | null } | null | undefined) {
+  if (!error || !error.message?.toLowerCase().includes("context")) return false;
+  return error.code === "42703" || error.code === "PGRST204"
+    || error.message.toLowerCase().includes("does not exist")
+    || error.message.toLowerCase().includes("could not find")
+    || error.message.toLowerCase().includes("schema cache");
+}
+
+export async function findConversation(supabase: Client, igUserId: string) {
+  const columns = "id, mode, handed_off, draft, last_order_id, last_customer_message_at";
+  let { data, error } = await supabase
     .from("ig_conversations")
     .select("id, mode, handed_off, draft, context, last_order_id, last_customer_message_at")
     .eq("ig_user_id", igUserId)
     .maybeSingle();
+  if (isMissingContextColumn(error)) {
+    ({ data, error } = await supabase
+      .from("ig_conversations")
+      .select(columns)
+      .eq("ig_user_id", igUserId)
+      .maybeSingle());
+  }
   if (error) throw error;
   return asConversation(data);
 }
@@ -213,7 +229,7 @@ export async function claimCustomerMessage(
   const receivedAt = new Date(incomingAt).toISOString();
 
   if (!conversation) {
-    const inserted = await supabase
+    let inserted = await supabase
       .from("ig_conversations")
       .insert({
         ig_user_id: message.senderId,
@@ -222,6 +238,18 @@ export async function claimCustomerMessage(
       })
       .select("id, mode, handed_off, draft, context, last_order_id, last_customer_message_at")
       .single();
+
+    if (isMissingContextColumn(inserted.error)) {
+      inserted = await supabase
+        .from("ig_conversations")
+        .insert({
+          ig_user_id: message.senderId,
+          last_customer_message_at: receivedAt,
+          last_message_preview: (message.text || "Зураг").slice(0, 180),
+        })
+        .select("id, mode, handed_off, draft, last_order_id, last_customer_message_at")
+        .single();
+    }
 
     if (inserted.error?.code === "23505") {
       conversation = await findConversation(supabase, message.senderId);
@@ -311,6 +339,28 @@ export async function findOutgoingProductId(supabase: Client, metaMessageId: str
 
 export async function releaseClaim(supabase: Client, metaMessageId: string) {
   await supabase.from("ig_messages").delete().eq("meta_message_id", metaMessageId);
+}
+
+export async function pauseConversationAfterHumanReply(
+  supabase: Client,
+  input: { igUserId: string; metaMessageId: string; appId: string | null; ownAppId: string | null },
+) {
+  if (!input.igUserId || !input.metaMessageId || (input.appId && input.appId === input.ownAppId)) return;
+  const { data: botEcho, error: lookupError } = await supabase
+    .from("ig_messages")
+    .select("id")
+    .eq("meta_message_id", input.metaMessageId)
+    .eq("direction", "out")
+    .maybeSingle();
+  if (lookupError) throw lookupError;
+  if (botEcho) return;
+
+  const { error } = await supabase
+    .from("ig_conversations")
+    .update({ mode: "human", updated_at: new Date().toISOString() })
+    .eq("ig_user_id", input.igUserId)
+    .eq("mode", "bot");
+  if (error) throw error;
 }
 
 function readPlacedOrder(data: unknown) {
@@ -424,7 +474,12 @@ export async function saveBotTurn(
     updates.needs_followup = true;
   }
 
-  const { error } = await supabase.from("ig_conversations").update(updates).eq("id", input.conversationId);
+  let { error } = await supabase.from("ig_conversations").update(updates).eq("id", input.conversationId);
+  if (isMissingContextColumn(error) && input.context) {
+    const compatibleUpdates = { ...updates };
+    delete compatibleUpdates.context;
+    ({ error } = await supabase.from("ig_conversations").update(compatibleUpdates).eq("id", input.conversationId));
+  }
   if (error) throw error;
 
   const productId = input.draft.productId;

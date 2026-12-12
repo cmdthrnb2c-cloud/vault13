@@ -1,4 +1,5 @@
 import { AI_TIMEOUT_MS } from "@/lib/instagram/ai";
+import { modelAcceptsImages } from "@/lib/instagram/model-capabilities";
 import { IN_STOCK_WATCHES } from "@/lib/instagram/store-facts";
 import {
   refsForBrand,
@@ -30,13 +31,7 @@ type VisionSettings = {
   baseUrl: string;
 };
 
-export function modelAcceptsImages(model: string) {
-  const name = model.trim().toLowerCase();
-  if (!name) return false;
-  if (name.includes("vision")) return true;
-  if (/^grok-4\.7/.test(name)) return true;
-  return /^(gpt-4o|gpt-4\.1|gpt-5)/.test(name);
-}
+export { modelAcceptsImages };
 
 function modelLines() {
   return IN_STOCK_WATCHES.map((watch) => `- ${watch.id}: ${watch.name}. ${watch.visual}`);

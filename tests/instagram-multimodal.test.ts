@@ -75,6 +75,38 @@ describe("Instagram multimodal payload parsing", () => {
         metadata: { media_product_type: "feed" },
       },
     ]);
+    expect(messages[0]).toMatchObject({ isEcho: false, appId: null, referral: null });
+  });
+
+  it("preserves ad referrals and story mentions without a media URL", () => {
+    const [message] = readInboundMessages({
+      object: "instagram",
+      entry: [{
+        messaging: [{
+          sender: { id: "customer" },
+          recipient: { id: "business" },
+          referral: { source: "ADS", type: "OPEN_THREAD", ad_id: "123", ctwa_clid: "click" },
+          message: {
+            mid: "story-1",
+            attachments: [{ type: "story_mention", payload: { text: "OMEGA", id: "story-media" } }],
+          },
+        }],
+      }],
+    });
+
+    expect(message.referral).toEqual({ source: "ADS", type: "OPEN_THREAD", adId: "123", clickId: "click" });
+    expect(message.attachments).toEqual([{ type: "story_mention", url: "", caption: "OMEGA", mediaId: "story-media" }]);
+  });
+
+  it("keeps echo metadata for the webhook to suppress owner replies", () => {
+    const [message] = readInboundMessages({
+      object: "instagram",
+      entry: [{ messaging: [{
+        sender: { id: "business" }, recipient: { id: "customer" }, app_id: "manual-inbox",
+        message: { mid: "echo-1", text: "Owner response", is_echo: true },
+      }] }],
+    });
+    expect(message).toMatchObject({ isEcho: true, appId: "manual-inbox", senderId: "business", recipientId: "customer" });
   });
 
   it("fetches only bounded HTTPS Meta/Instagram image media", async () => {
@@ -115,6 +147,25 @@ describe("Instagram multimodal payload parsing", () => {
 });
 
 describe("vision provider abstraction", () => {
+  it("does not send image input to the default text-only model", async () => {
+    vi.stubEnv("AI_PROVIDER", "grok");
+    vi.stubEnv("AI_API_KEY", "test-key");
+    vi.stubEnv("AI_MODEL", "grok-3-mini");
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const ai = createShopAi();
+    const [evidence] = await ai!.analyzeMedia([{
+      ...imageAttachment,
+      type: "ig_post",
+      caption: "ROLEX Submariner",
+      mediaId: "123",
+    }], "ene yu ve?");
+
+    expect(evidence).toMatchObject({ accessible: false, caption: "ROLEX Submariner", confidence: 0 });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("sends a data URL to the configured vision model and parses visual evidence", async () => {
     vi.stubEnv("AI_PROVIDER", "grok");
     vi.stubEnv("AI_API_KEY", "test-key");
@@ -181,6 +232,7 @@ describe("vision provider abstraction", () => {
     vi.stubEnv("AI_API_KEY", "test-key");
     vi.stubEnv("AI_BASE_URL", "https://api.x.ai/v1");
     vi.stubEnv("AI_MODEL", "grok-test");
+    vi.stubEnv("AI_VISION_MODEL", "grok-test-vision");
 
     let imageFetched = false;
     let visionCalls = 0;
