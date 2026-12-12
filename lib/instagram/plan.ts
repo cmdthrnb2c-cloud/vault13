@@ -41,6 +41,8 @@ import {
   chatPaymentLine,
   deliveryChoice,
   expressPaymentLine,
+  ORDER_SITE_LINE,
+  SOFT_ORDER_CTA,
   DELIVERY_ANSWER,
   LOCATION_ANSWER,
   WARRANTY_ANSWER,
@@ -865,7 +867,15 @@ function isWatchProduct(product: BotProduct) {
 
 function orderLine(offers: WatchOffer[]) {
   const models = offers.map((offer) => `${offer.label} — ${formatMnt(offer.price)}`).join(", ");
-  return `${models}. ${ORDER_ADDRESS_CYRILLIC}`;
+  return `${models}. ${ORDER_ADDRESS_CYRILLIC} ${ORDER_SITE_LINE}`;
+}
+
+function softWatchInfo(offers: WatchOffer[], text: string, draft: Draft): TurnPlan {
+  const models = offers.map((offer) => `${offer.label} — ${formatMnt(offer.price)}`).join(", ");
+  return {
+    ...shell("availability", attachOffer(draft, offers, text)),
+    reply: `${models}. ${SOFT_ORDER_CTA} ${ORDER_SITE_LINE}`,
+  };
 }
 
 function watchOrderPlan(offers: WatchOffer[], text: string, draft: Draft): TurnPlan {
@@ -1379,7 +1389,7 @@ function buildTurn(input: {
       };
     }
     const offered = storedOffers(draft);
-    if (offered.length > 0) return watchOrderPlan(offered, rawText, draft);
+    if (offered.length > 0) return softWatchInfo(offered, rawText, draft);
     return {
       ...shell("confirm", draft),
       reply: "За. Юу сонирхож байна? Үнэ, өнгө, размер, зураг, эсвэл захиалга гээд бичээрэй.",

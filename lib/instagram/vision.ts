@@ -1,5 +1,5 @@
 import { AI_TIMEOUT_MS } from "@/lib/instagram/ai";
-import { modelAcceptsImages } from "@/lib/instagram/model-capabilities";
+import { modelAcceptsImages, resolveVisionModel } from "@/lib/instagram/model-capabilities";
 import { IN_STOCK_WATCHES } from "@/lib/instagram/store-facts";
 import {
   refsForBrand,
@@ -71,10 +71,16 @@ function chatProvider() {
 export function visionSettings(): VisionSettings | null {
   const provider = chatProvider();
   const chatOff = provider === "none" || provider === "off";
-  const visionModel = process.env.AI_VISION_MODEL?.trim() ?? "";
+  const configuredVisionModel = process.env.AI_VISION_MODEL?.trim() ?? "";
   const chatModel = process.env.AI_MODEL?.trim()
     || (provider === "grok" || provider === "xai" ? "grok-3-mini" : "gpt-4o-mini");
-  const model = visionModel || (!chatOff && modelAcceptsImages(chatModel) ? chatModel : "");
+  const model = chatOff
+    ? configuredVisionModel
+    : resolveVisionModel({
+      provider,
+      chatModel,
+      configuredVisionModel,
+    }) ?? "";
   const apiKey = process.env.AI_VISION_API_KEY?.trim()
     || (!chatOff ? process.env.AI_API_KEY?.trim() ?? "" : "");
   if (!model || !apiKey) return null;

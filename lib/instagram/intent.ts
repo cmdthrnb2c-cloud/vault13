@@ -216,7 +216,7 @@ function extractCompareQueries(text: string): string[] {
 }
 
 function isAffirmation(text: string) {
-  return /^(тийм|тиймээ|за|za|yes|ok|ок|okay|зөв|confirm|аваая)$/.test(text);
+  return /^(тийм|тиймээ|за|za|yes|ok|ок|okay|зөв|confirm|аваая|мөн)$/.test(text);
 }
 
 function isNegation(text: string) {

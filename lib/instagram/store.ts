@@ -374,6 +374,34 @@ export async function findOutgoingProductId(supabase: Client, metaMessageId: str
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
+export async function customerImageFollowed(
+  supabase: Client,
+  conversationId: number,
+  afterMetaMessageId: string,
+) {
+  const { data: current, error: currentError } = await supabase
+    .from("ig_messages")
+    .select("id")
+    .eq("meta_message_id", afterMetaMessageId)
+    .maybeSingle();
+  if (currentError) throw currentError;
+  const currentId = Number(current?.id);
+  if (!Number.isSafeInteger(currentId) || currentId <= 0) return false;
+  const { data, error } = await supabase
+    .from("ig_messages")
+    .select("attachments")
+    .eq("conversation_id", conversationId)
+    .eq("direction", "in")
+    .gt("id", currentId);
+  if (error) throw error;
+  return (data ?? []).some((row) => {
+    const attachments = Array.isArray(row.attachments) ? row.attachments : [];
+    return attachments.some((item) =>
+      Boolean(item) && typeof item === "object" && (item as { type?: unknown }).type === "image"
+    );
+  });
+}
+
 export async function releaseClaim(supabase: Client, metaMessageId: string) {
   await supabase.from("ig_messages").delete().eq("meta_message_id", metaMessageId);
 }

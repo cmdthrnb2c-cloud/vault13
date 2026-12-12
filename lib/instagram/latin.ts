@@ -65,6 +65,7 @@ const WORD_MAP: Record<string, string> = {
   tiim: "тийм",
   tiime: "тийм",
   tiimee: "тиймээ",
+  mhn: "мөн",
   zahialy: "захиалъя",
   zahialna: "захиална",
   zahialii: "захиалъя",

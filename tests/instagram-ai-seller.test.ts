@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createShopAi, SELLER_TEMPERATURE } from "@/lib/instagram/ai";
 import type { BotProduct } from "@/lib/instagram/catalog";
 import {
+  ASK_PHOTO_MODEL,
+  ASK_WHICH_WATCH,
   guardSellerReply,
   loadVaultKnowledge,
   runAiSellerTurn,
@@ -37,7 +39,10 @@ describe("AI seller replies", () => {
     expect(knowledge).toContain("Omega Seamaster Diver 300M");
     const system = sellerSystemPrompt(knowledge);
     expect(system).toContain("Omega Seamaster Diver 300M");
-    expect(system).toContain("vault13-production.up.railway.app");
+    expect(system).toContain("https://vault13-six.vercel.app/watches");
+    expect(system).toContain("Та захиалах бол хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.");
+    expect(knowledge).toContain("https://vault13-six.vercel.app/watches");
+    expect(knowledge).not.toContain("vault13-production.up.railway.app");
     const user = sellerUserPayload({
       text: "Ямар механизмтай вэ?",
       turns: [
@@ -121,5 +126,78 @@ describe("AI seller replies", () => {
     expect(await ai!.sellerReply({ system: "sys", user: "user" })).toContain("За");
     expect(temperature).toBe(SELLER_TEMPERATURE);
     expect(guardSellerReply("За.", new Set(), "q")).toBeNull();
+  });
+
+  it("softens a model confirmation and formats the price", async () => {
+    const prx: BotProduct = {
+      ...omega,
+      id: 4,
+      name: "Tissot PRX Powermatic 80 Blue",
+      price: 300000,
+    };
+    const turn = await runAiSellerTurn({
+      text: "Mhn",
+      turns: [{
+        role: "bot",
+        text: "Зураг дээр TISSOT PRX POWERMATIC 80 BLUE байж магадгүй байна. Энэ мөн үү?",
+      }],
+      catalog: [prx],
+      complete: async () => JSON.stringify({
+        reply: "TISSOT PRX POWERMATIC 80 BLUE — 300000₮. Хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.",
+        handoff: null,
+        order: null,
+      }),
+    });
+    expect(turn.reply).toContain("TISSOT PRX POWERMATIC 80 BLUE");
+    expect(turn.reply).toContain("300,000₮");
+    expect(turn.reply).not.toContain("300000₮");
+    expect(turn.reply).toContain("Та захиалах бол хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.");
+    expect(turn.reply).toContain("https://vault13-six.vercel.app/watches");
+    expect(turn.reply.replaceAll("Та захиалах бол хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.", ""))
+      .not.toContain("Хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй");
+    expect(turn.handoff).toBeNull();
+  });
+
+  it("keeps a direct address ask after the customer says they want to buy", async () => {
+    const turn = await runAiSellerTurn({
+      text: "авъя",
+      catalog: [omega],
+      complete: async () => JSON.stringify({
+        reply: "Omega Seamaster Diver 300M — 350,000₮. Хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.",
+        handoff: null,
+      }),
+    });
+    expect(turn.reply).toContain("Хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.");
+    expect(turn.reply).not.toContain("Та захиалах бол");
+    expect(turn.reply).toContain("https://vault13-six.vercel.app/watches");
+    expect(turn.handoff).toBeNull();
+  });
+
+  it("asks which watch instead of handing off an ambiguous ene baigaa yu", async () => {
+    const turn = await runAiSellerTurn({
+      text: "ene baigaa yu",
+      catalog: [],
+      complete: async () => JSON.stringify({
+        reply: STAFF_LINE,
+        handoff: { reason: "unanswered" },
+      }),
+    });
+    expect(turn.reply).toBe(ASK_WHICH_WATCH);
+    expect(turn.reply).not.toContain("ажилтантай холболоо");
+    expect(turn.handoff).toBeNull();
+  });
+
+  it("asks for the model instead of handing off an unidentified photo", async () => {
+    const turn = await runAiSellerTurn({
+      text: "",
+      photoNote: "Customer sent a photo. The watch was not identified; ask for the product name and do not guess.",
+      catalog: [],
+      complete: async () => JSON.stringify({
+        reply: STAFF_LINE,
+        handoff: { reason: "unanswered" },
+      }),
+    });
+    expect(turn.reply).toBe(ASK_PHOTO_MODEL);
+    expect(turn.handoff).toBeNull();
   });
 });
