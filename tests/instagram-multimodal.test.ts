@@ -98,6 +98,53 @@ describe("Instagram multimodal payload parsing", () => {
     expect(message.attachments).toEqual([{ type: "story_mention", url: "", caption: "OMEGA", mediaId: "story-media" }]);
   });
 
+  it("stores message-less ad referrals as context and retains ads_context_data", () => {
+    const [message] = readInboundMessages({
+      object: "instagram",
+      entry: [{ messaging: [{
+        sender: { id: "customer" },
+        recipient: { id: "business" },
+        timestamp: 1234,
+        referral: {
+          source: "ADS",
+          type: "OPEN_THREAD",
+          ads_context_data: {
+            ad_title: "Omega Diver",
+            photo_url: "https://lookaside.instagram.com/ad.jpg",
+            post_id: "post-77",
+            link_url: "https://instagram.com/p/post-77",
+          },
+        },
+      }] }],
+    });
+
+    expect(message).toMatchObject({
+      contextOnly: true,
+      referral: {
+        source: "ADS",
+        adTitle: "Omega Diver",
+        adImageUrl: "https://lookaside.instagram.com/ad.jpg",
+        postId: "post-77",
+        linkUrl: "https://instagram.com/p/post-77",
+      },
+    });
+  });
+
+  it("extracts a story from reply_to.story", () => {
+    const [message] = readInboundMessages({
+      object: "instagram",
+      entry: [{ messaging: [{
+        sender: { id: "customer" }, recipient: { id: "business" },
+        message: {
+          mid: "story-reply-1",
+          text: "ene tsag",
+          reply_to: { mid: "story-mid", story: { id: "story-mid", url: "https://lookaside.instagram.com/story.jpg", caption: "Omega story" } },
+        },
+      }] }],
+    });
+    expect(message.attachments).toContainEqual({ type: "ig_story", url: "https://lookaside.instagram.com/story.jpg", caption: "Omega story", mediaId: "story-mid" });
+  });
+
   it("keeps echo metadata for the webhook to suppress owner replies", () => {
     const [message] = readInboundMessages({
       object: "instagram",
@@ -172,12 +219,14 @@ describe("vision provider abstraction", () => {
     vi.stubEnv("AI_BASE_URL", "https://api.x.ai/v1");
     vi.stubEnv("AI_MODEL", "grok-text");
     vi.stubEnv("AI_VISION_MODEL", "grok-vision-test");
+    vi.stubEnv("AI_VISION_API_KEY", "vision-key");
+    vi.stubEnv("AI_VISION_BASE_URL", "https://vision.example/v1");
 
-    const requests: { url: string; body: Record<string, unknown> }[] = [];
+    const requests: { url: string; body: Record<string, unknown>; authorization: string | null }[] = [];
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (requests.length === 0) {
-        requests.push({ url, body: {} });
+        requests.push({ url, body: {}, authorization: new Headers(init?.headers).get("authorization") });
         return new Response(Uint8Array.from([1, 2, 3]), {
           headers: { "content-type": "image/jpeg" },
         });
@@ -185,6 +234,7 @@ describe("vision provider abstraction", () => {
       requests.push({
         url,
         body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+        authorization: new Headers(init?.headers).get("authorization"),
       });
       return Response.json({
         choices: [{ message: { content: JSON.stringify({
@@ -217,7 +267,9 @@ describe("vision provider abstraction", () => {
       intent: "price",
     }]);
     expect(requests).toHaveLength(2);
-    expect(requests[1].url).toBe("https://api.x.ai/v1/chat/completions");
+    expect(requests[1].url).toBe("https://vision.example/v1/chat/completions");
+    expect(requests[1].authorization).toBe("Bearer vision-key");
+    expect(requests[1].body).toBeDefined();
     expect(requests[1].body.model).toBe("grok-vision-test");
     const messages = requests[1].body.messages as { content: { type: string; image_url?: { url?: string }; text?: string }[] }[];
     expect(messages[0].content[1]).toMatchObject({
@@ -261,7 +313,7 @@ describe("vision provider abstraction", () => {
 describe("seller grounding for media and context", () => {
   it("tells the seller to treat visual matches as candidates and clarify uncertainty", () => {
     const prompt = sellerSystemPrompt("knowledge");
-    expect(prompt).toContain("visual observations, not product confirmation");
+    expect(prompt).toContain("without asking them to name it again");
     expect(prompt).toContain("ask one clear question when the reference is uncertain");
   });
 

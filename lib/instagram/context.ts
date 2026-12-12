@@ -17,7 +17,6 @@ export function advanceConversationContext(
       },
     } : {}),
   };
-  if (input.evidence.length > 0) delete next.currentProductId;
-  else if (input.productId) next.currentProductId = input.productId;
+  if (input.productId && input.evidence.length === 0) next.currentProductId = input.productId;
   return next;
 }

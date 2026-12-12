@@ -17,6 +17,8 @@ type ConversationRow = {
   handedOff: boolean;
   draft: Draft;
   context: ConversationContext;
+  humanPausedUntil: string | null;
+  handoffReason: string | null;
   last_order_id: number | null;
   last_customer_message_at: string | null;
 };
@@ -99,12 +101,20 @@ function asConversation(value: unknown): ConversationRow | null {
   const id = Number(row.id);
   if (!Number.isSafeInteger(id) || id <= 0) return null;
   const lastOrderId = Number(row.last_order_id);
+  const mode = row.mode === "human" ? "human" : "bot";
+  const updatedAt = typeof row.updated_at === "string" ? row.updated_at : null;
+  const storedPauseUntil = typeof row.human_paused_until === "string" ? row.human_paused_until : null;
+  const updatedAtMs = updatedAt ? Date.parse(updatedAt) : Number.NaN;
+  const legacyPauseUntil = mode === "human" && row.handoff_reason === "human_reply" && Number.isFinite(updatedAtMs)
+    ? new Date(updatedAtMs + HUMAN_REPLY_PAUSE_MS).toISOString() : null;
   return {
     id,
-    mode: row.mode === "human" ? "human" : "bot",
+    mode,
     handedOff: row.handed_off === true,
     draft: asDraft(row.draft),
     context: asContext(row.context),
+    humanPausedUntil: storedPauseUntil ?? legacyPauseUntil,
+    handoffReason: typeof row.handoff_reason === "string" ? row.handoff_reason : null,
     last_order_id: Number.isSafeInteger(lastOrderId) && lastOrderId > 0 ? lastOrderId : null,
     last_customer_message_at: typeof row.last_customer_message_at === "string"
       ? row.last_customer_message_at
@@ -112,8 +122,10 @@ function asConversation(value: unknown): ConversationRow | null {
   };
 }
 
-function isMissingContextColumn(error: { code?: string | null; message?: string | null } | null | undefined) {
-  if (!error || !error.message?.toLowerCase().includes("context")) return false;
+const HUMAN_REPLY_PAUSE_MS = 4 * 60 * 60 * 1000;
+
+function isMissingColumn(error: { code?: string | null; message?: string | null } | null | undefined, column: string) {
+  if (!error || !error.message?.toLowerCase().includes(column.toLowerCase())) return false;
   return error.code === "42703" || error.code === "PGRST204"
     || error.message.toLowerCase().includes("does not exist")
     || error.message.toLowerCase().includes("could not find")
@@ -121,21 +133,56 @@ function isMissingContextColumn(error: { code?: string | null; message?: string 
 }
 
 export async function findConversation(supabase: Client, igUserId: string) {
-  const columns = "id, mode, handed_off, draft, last_order_id, last_customer_message_at";
-  let { data, error } = await supabase
-    .from("ig_conversations")
-    .select("id, mode, handed_off, draft, context, last_order_id, last_customer_message_at")
-    .eq("ig_user_id", igUserId)
-    .maybeSingle();
-  if (isMissingContextColumn(error)) {
-    ({ data, error } = await supabase
+  const optionalColumns = ["context", "human_paused_until"];
+  const baseColumns = "id, mode, handed_off, draft, handoff_reason, updated_at, last_order_id, last_customer_message_at";
+  while (true) {
+    const { data, error } = await supabase
       .from("ig_conversations")
-      .select(columns)
+      .select([baseColumns, ...optionalColumns].join(", "))
       .eq("ig_user_id", igUserId)
-      .maybeSingle());
+      .maybeSingle();
+    if (error) {
+      const missing = optionalColumns.find((column) => isMissingColumn(error, column));
+      if (missing) {
+        optionalColumns.splice(optionalColumns.indexOf(missing), 1);
+        continue;
+      }
+      throw error;
+    }
+    return asConversation(data);
   }
-  if (error) throw error;
-  return asConversation(data);
+}
+
+async function updateConversationFields(
+  supabase: Client,
+  filter: { column: "id" | "ig_user_id"; value: number | string },
+  fields: Record<string, unknown>,
+) {
+  const updates = { ...fields };
+  while (true) {
+    const { error } = await supabase.from("ig_conversations").update(updates).eq(filter.column, filter.value);
+    if (!error) return;
+    const missing = ["context", "human_paused_until"].find((column) =>
+      column in updates && isMissingColumn(error, column)
+    );
+    if (missing) {
+      delete updates[missing];
+      continue;
+    }
+    throw error;
+  }
+}
+
+async function resumeExpiredHumanPause(supabase: Client, conversation: ConversationRow) {
+  const pauseUntil = conversation.humanPausedUntil ? Date.parse(conversation.humanPausedUntil) : Number.NaN;
+  if (conversation.mode !== "human" || !Number.isFinite(pauseUntil) || pauseUntil > Date.now()) return conversation;
+  await updateConversationFields(supabase, { column: "id", value: conversation.id }, {
+    mode: "bot",
+    human_paused_until: null,
+    ...(conversation.handoffReason === "human_reply" ? { handoff_reason: null } : {}),
+    updated_at: new Date().toISOString(),
+  });
+  return { ...conversation, mode: "bot" as const, humanPausedUntil: null };
 }
 
 export async function loadBotPaused(supabase: Client) {
@@ -187,22 +234,27 @@ export type ClaimedConversation = {
   recentOrderId: number | null;
   lastCustomerMessageAt: string | null;
   lastBotReply: string | null;
-  recentTurns: { role: "customer" | "bot"; text: string }[];
+  recentTurns: { role: "customer" | "bot" | "admin"; text: string }[];
   context: ConversationContext;
 };
 
 async function recentConversationTurns(supabase: Client, conversationId: number) {
   const { data, error } = await supabase
     .from("ig_messages")
-    .select("direction, body")
+    .select("direction, sender, body, send_status")
     .eq("conversation_id", conversationId)
     .order("id", { ascending: false })
     .limit(10);
   if (error) throw error;
   return (data ?? []).reverse().flatMap((row) => {
     const text = typeof row.body === "string" ? row.body.trim() : "";
-    if (!text) return [];
-    return [{ role: row.direction === "out" ? "bot" as const : "customer" as const, text }];
+    if (!text || (row.direction === "out" && row.send_status === "stored")) return [];
+    return [{
+      role: row.direction === "out"
+        ? row.sender === "admin" ? "admin" as const : "bot" as const
+        : "customer" as const,
+      text,
+    }];
   });
 }
 
@@ -212,6 +264,7 @@ async function latestBotReply(supabase: Client, conversationId: number) {
     .select("body")
     .eq("conversation_id", conversationId)
     .eq("direction", "out")
+    .eq("sender", "bot")
     .order("id", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -225,39 +278,20 @@ export async function claimCustomerMessage(
 ): Promise<ClaimedConversation> {
   const paused = await loadBotPaused(supabase);
   let conversation = await findConversation(supabase, message.senderId);
+  if (conversation) conversation = await resumeExpiredHumanPause(supabase, conversation);
   const incomingAt = message.timestamp ?? Date.now();
   const receivedAt = new Date(incomingAt).toISOString();
 
   if (!conversation) {
-    let inserted = await supabase
-      .from("ig_conversations")
-      .insert({
-        ig_user_id: message.senderId,
-        last_customer_message_at: receivedAt,
-        last_message_preview: (message.text || "Зураг").slice(0, 180),
-      })
-      .select("id, mode, handed_off, draft, context, last_order_id, last_customer_message_at")
-      .single();
-
-    if (isMissingContextColumn(inserted.error)) {
-      inserted = await supabase
-        .from("ig_conversations")
-        .insert({
-          ig_user_id: message.senderId,
-          last_customer_message_at: receivedAt,
-          last_message_preview: (message.text || "Зураг").slice(0, 180),
-        })
-        .select("id, mode, handed_off, draft, last_order_id, last_customer_message_at")
-        .single();
-    }
-
-    if (inserted.error?.code === "23505") {
-      conversation = await findConversation(supabase, message.senderId);
-    } else if (inserted.error) {
-      throw inserted.error;
-    } else {
-      conversation = asConversation(inserted.data);
-    }
+    const inserted = await supabase.from("ig_conversations").insert({
+      ig_user_id: message.senderId,
+      last_customer_message_at: receivedAt,
+      last_message_preview: message.contextOnly
+        ? "Instagram referral context"
+        : (message.text || "Зураг").slice(0, 180),
+    });
+    if (inserted.error && inserted.error.code !== "23505") throw inserted.error;
+    conversation = await findConversation(supabase, message.senderId);
   }
 
   if (!conversation) throw new Error("Instagram conversation could not be saved.");
@@ -267,7 +301,9 @@ export async function claimCustomerMessage(
     meta_message_id: message.mid,
     direction: "in",
     sender: "customer",
-    body: message.text,
+    body: message.contextOnly
+      ? `[Instagram referral context] ${JSON.stringify(message.referral ?? {})}`
+      : message.text,
     attachments: message.attachments,
   }).select("id").single();
 
@@ -292,11 +328,12 @@ export async function claimCustomerMessage(
     ? Date.parse(conversation.last_customer_message_at)
     : 0;
   const lastAt = new Date(Math.max(previous, incomingAt)).toISOString();
-  await supabase.from("ig_conversations").update({
+  const conversationUpdates: Record<string, unknown> = {
     last_customer_message_at: lastAt,
     last_message_preview: (message.text || "Зураг").slice(0, 180),
-    updated_at: lastAt,
-  }).eq("id", conversation.id);
+  };
+  if (conversation.mode !== "human") conversationUpdates.updated_at = lastAt;
+  await updateConversationFields(supabase, { column: "id", value: conversation.id }, conversationUpdates);
 
   return {
     duplicate: false,
@@ -341,26 +378,94 @@ export async function releaseClaim(supabase: Client, metaMessageId: string) {
   await supabase.from("ig_messages").delete().eq("meta_message_id", metaMessageId);
 }
 
+export async function recordPendingBotReply(
+  supabase: Client,
+  input: { conversationId: number; reply: string; intent: string },
+) {
+  const { data, error } = await supabase.from("ig_messages").insert({
+    conversation_id: input.conversationId,
+    direction: "out",
+    sender: "bot",
+    body: input.reply.slice(0, 1000),
+    attachments: [],
+    intent: input.intent,
+    send_status: "stored",
+  }).select("id").single();
+  if (error) throw error;
+  const id = Number(data?.id);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Pending Instagram reply could not be saved.");
+  return id;
+}
+
 export async function pauseConversationAfterHumanReply(
   supabase: Client,
-  input: { igUserId: string; metaMessageId: string; appId: string | null; ownAppId: string | null },
+  input: {
+    igUserId: string;
+    metaMessageId: string;
+    text: string;
+    attachments: InboundInstagramMessage["attachments"];
+    isEcho: boolean;
+    appId: string | null;
+    ownAppId: string | null;
+  },
 ) {
-  if (!input.igUserId || !input.metaMessageId || (input.appId && input.appId === input.ownAppId)) return;
-  const { data: botEcho, error: lookupError } = await supabase
-    .from("ig_messages")
-    .select("id")
+  if (!input.igUserId || !input.metaMessageId) return;
+  const { data: existingOutgoing, error: outgoingError } = await supabase
+    .from("ig_messages").select("id")
     .eq("meta_message_id", input.metaMessageId)
     .eq("direction", "out")
     .maybeSingle();
-  if (lookupError) throw lookupError;
-  if (botEcho) return;
+  if (outgoingError) throw outgoingError;
+  if (existingOutgoing) return;
+  let conversation = await findConversation(supabase, input.igUserId);
+  if (!conversation) {
+    const created = await supabase.from("ig_conversations").insert({
+      ig_user_id: input.igUserId,
+      mode: "human",
+      last_message_preview: input.text.slice(0, 180),
+    });
+    if (created.error && created.error.code !== "23505") throw created.error;
+    conversation = await findConversation(supabase, input.igUserId);
+  }
+  if (!conversation) return;
 
-  const { error } = await supabase
-    .from("ig_conversations")
-    .update({ mode: "human", updated_at: new Date().toISOString() })
-    .eq("ig_user_id", input.igUserId)
-    .eq("mode", "bot");
-  if (error) throw error;
+  if (input.isEcho) {
+    const pendingSince = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+    const { data: pendingBotReply, error: pendingError } = await supabase
+      .from("ig_messages").select("id")
+      .eq("conversation_id", conversation.id)
+      .eq("direction", "out")
+      .eq("sender", "bot")
+      .eq("send_status", "stored")
+      .eq("body", input.text.slice(0, 1000))
+      .gte("created_at", pendingSince)
+      .limit(1)
+      .maybeSingle();
+    if (pendingError) throw pendingError;
+    if (pendingBotReply) return;
+    if (!input.appId || !input.ownAppId) return;
+  }
+
+  const now = new Date();
+  const until = new Date(now.getTime() + HUMAN_REPLY_PAUSE_MS).toISOString();
+  const inserted = await supabase.from("ig_messages").insert({
+    conversation_id: conversation.id,
+    meta_message_id: input.metaMessageId,
+    direction: "out",
+    sender: "admin",
+    body: input.text.slice(0, 1000),
+    attachments: input.attachments,
+    send_status: "sent",
+  });
+  if (inserted.error && inserted.error.code !== "23505") throw inserted.error;
+
+  await updateConversationFields(supabase, { column: "id", value: conversation.id }, {
+    mode: "human",
+    human_paused_until: until,
+    handoff_reason: "human_reply",
+    last_message_preview: input.text.slice(0, 180),
+    updated_at: now.toISOString(),
+  });
 }
 
 function readPlacedOrder(data: unknown) {
@@ -451,6 +556,7 @@ export async function saveBotTurn(
       notifyError: string | null;
     } | null;
     metaMessageId?: string | null;
+    pendingMessageId?: number | null;
     context?: ConversationContext;
   }
 ) {
@@ -474,13 +580,7 @@ export async function saveBotTurn(
     updates.needs_followup = true;
   }
 
-  let { error } = await supabase.from("ig_conversations").update(updates).eq("id", input.conversationId);
-  if (isMissingContextColumn(error) && input.context) {
-    const compatibleUpdates = { ...updates };
-    delete compatibleUpdates.context;
-    ({ error } = await supabase.from("ig_conversations").update(compatibleUpdates).eq("id", input.conversationId));
-  }
-  if (error) throw error;
+  await updateConversationFields(supabase, { column: "id", value: input.conversationId }, updates);
 
   const productId = input.draft.productId;
   const row = {
@@ -493,12 +593,24 @@ export async function saveBotTurn(
     intent: input.intent,
     send_status: input.sendStatus,
   };
-  let { error: messageError } = await supabase.from("ig_messages").insert({
-    ...row,
-    product_id: Number.isSafeInteger(productId) && (productId ?? 0) > 0 ? productId : null,
-  });
-  if (messageError && isMissingProductColumn(messageError)) {
-    ({ error: messageError } = await supabase.from("ig_messages").insert(row));
+  let messageError: { code?: string | null; message?: string | null } | null = null;
+  if (input.pendingMessageId) {
+    const updated = await supabase.from("ig_messages").update({
+      ...row,
+      product_id: Number.isSafeInteger(productId) && (productId ?? 0) > 0 ? productId : null,
+    }).eq("id", input.pendingMessageId);
+    messageError = updated.error;
+    if (messageError && isMissingProductColumn(messageError)) {
+      messageError = (await supabase.from("ig_messages").update(row).eq("id", input.pendingMessageId)).error;
+    }
+  } else {
+    messageError = (await supabase.from("ig_messages").insert({
+      ...row,
+      product_id: Number.isSafeInteger(productId) && (productId ?? 0) > 0 ? productId : null,
+    })).error;
+    if (messageError && isMissingProductColumn(messageError)) {
+      messageError = (await supabase.from("ig_messages").insert(row)).error;
+    }
   }
   if (messageError) throw messageError;
 }

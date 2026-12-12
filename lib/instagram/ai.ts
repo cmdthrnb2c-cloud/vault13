@@ -153,7 +153,15 @@ function visionConfig() {
   if (!config) return null;
   const configuredVisionModel = process.env.AI_VISION_MODEL?.trim();
   if (!configuredVisionModel && !modelAcceptsImages(config.model)) return null;
-  return { ...config, model: configuredVisionModel || config.model };
+  const defaultBaseUrl = config.provider === "grok" || config.provider === "xai"
+    ? "https://api.x.ai/v1"
+    : "https://api.openai.com/v1";
+  return {
+    ...config,
+    model: configuredVisionModel || config.model,
+    apiKey: process.env.AI_VISION_API_KEY?.trim() || config.apiKey,
+    baseUrl: (process.env.AI_VISION_BASE_URL?.trim() || process.env.AI_BASE_URL?.trim() || defaultBaseUrl).replace(/\/$/, ""),
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

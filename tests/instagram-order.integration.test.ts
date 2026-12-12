@@ -64,6 +64,7 @@ describe("Instagram orders on the existing shop schema", () => {
     apply("supabase/migrations/20261205170000_instagram_comments.sql");
     apply("supabase/migrations/20261208120000_instagram_message_product.sql");
     apply("supabase/migrations/20261210120000_instagram_conversation_context.sql");
+    apply("supabase/migrations/20261212150000_instagram_human_reply_pause.sql");
 
     expect(query(`
       select column_name
@@ -72,6 +73,13 @@ describe("Instagram orders on the existing shop schema", () => {
         and table_name = 'ig_conversations'
         and column_name = 'context'
     `)).toBe("context");
+    expect(query(`
+      select column_name
+      from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'ig_conversations'
+        and column_name = 'human_paused_until'
+    `)).toBe("human_paused_until");
 
     query(`
       insert into public.products (name, category, price, image, images, stock, availability, variants)

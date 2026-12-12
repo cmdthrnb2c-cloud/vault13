@@ -16,7 +16,7 @@ export type WatchChoice = {
 };
 
 export type ConversationTurn = {
-  role: "customer" | "bot";
+  role: "customer" | "bot" | "admin";
   text: string;
 };
 
@@ -35,6 +35,10 @@ export type InstagramReferral = {
   adId?: string;
   referralId?: string;
   clickId?: string;
+  adTitle?: string;
+  adImageUrl?: string;
+  postId?: string;
+  linkUrl?: string;
 };
 
 export type MediaEvidence = {

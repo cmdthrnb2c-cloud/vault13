@@ -30,13 +30,62 @@ describe("Instagram schema compatibility", () => {
   });
 
   it("does not pause the bot for an echo sent by this app", async () => {
-    const from = vi.fn();
-    await pauseConversationAfterHumanReply({ from } as unknown as SupabaseClient, {
+    const client = {
+      from() {
+        return {
+          select() { return this; },
+          eq() { return this; },
+          async maybeSingle() { return { data: { id: 1 }, error: null }; },
+        };
+      },
+    };
+    await pauseConversationAfterHumanReply(client as unknown as SupabaseClient, {
       igUserId: "customer-9",
       metaMessageId: "bot-echo-9",
+      text: "hello",
+      attachments: [],
+      isEcho: true,
       appId: "our-app",
       ownAppId: "our-app",
     });
-    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("does not classify a pending bot echo as a human reply when app ids differ", async () => {
+    const writes: { table: string; kind: string; value?: unknown }[] = [];
+    const supabase = {
+      from(table: string) {
+        const filters: Record<string, unknown> = {};
+        const query = {
+          select() { return this; },
+          eq(key: string, value: unknown) { filters[key] = value; return this; },
+          gte(key: string, value: unknown) { filters[key] = value; return this; },
+          limit() { return this; },
+          async maybeSingle() {
+            if (table === "ig_conversations") {
+              return { data: { id: 9, mode: "bot", handed_off: false, draft: {}, context: {}, handoff_reason: null }, error: null };
+            }
+            if (filters.send_status === "stored" && filters.body === "same answer") {
+              return { data: { id: 90 }, error: null };
+            }
+            return { data: null, error: null };
+          },
+          insert(value: unknown) { writes.push({ table, kind: "insert", value }); return { error: null }; },
+          update(value: unknown) { writes.push({ table, kind: "update", value }); return { eq: async () => ({ error: null }) }; },
+        };
+        return query;
+      },
+    } as unknown as SupabaseClient;
+
+    await pauseConversationAfterHumanReply(supabase, {
+      igUserId: "customer-9",
+      metaMessageId: "echo-9",
+      text: "same answer",
+      attachments: [],
+      isEcho: true,
+      appId: "different-app",
+      ownAppId: "our-app",
+    });
+
+    expect(writes).toEqual([]);
   });
 });

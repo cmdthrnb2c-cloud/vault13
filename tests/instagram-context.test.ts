@@ -19,7 +19,7 @@ describe("Instagram conversation context", () => {
       }],
     });
 
-    expect(context.currentProductId).toBeUndefined();
+    expect(context.currentProductId).toBe(4);
     expect(context.mediaEvidence?.candidateProductIds).toEqual([7]);
   });
 

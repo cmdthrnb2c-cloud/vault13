@@ -79,7 +79,10 @@ export async function PATCH(request: Request) {
     const conversationId = Number(body.conversationId);
     if (Number.isSafeInteger(conversationId) && conversationId > 0) {
       const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
-      if (body.mode === "bot" || body.mode === "human") updates.mode = body.mode;
+      if (body.mode === "bot" || body.mode === "human") {
+        updates.mode = body.mode;
+        updates.human_paused_until = null;
+      }
       if (body.handedOff === false) {
         updates.handed_off = false;
         updates.handoff_reason = null;
@@ -88,6 +91,7 @@ export async function PATCH(request: Request) {
         updates.handoff_notify_error = null;
         updates.needs_followup = false;
         updates.mode = "bot";
+        updates.human_paused_until = null;
       }
       if (typeof body.needsFollowup === "boolean") updates.needs_followup = body.needsFollowup;
       if (Object.keys(updates).length > 1) {
