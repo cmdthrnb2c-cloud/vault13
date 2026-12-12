@@ -260,7 +260,7 @@ export async function runCustomerTurn(input: {
   const spoken = normalizeCustomerText(input.text);
   let parsed = parseCustomerMessage(spoken, input.draft);
   let model: ModelSlots | null = null;
-  if (input.interpret && parsed.intent === "unknown" && !input.draft.awaiting) {
+  if (input.interpret && parsed.intent === "unknown") {
     try {
       model = await input.interpret(spoken, input.draft, input.catalog, turns);
       if (!model) logAiFallback("intent", undefined, "no_usable_result");

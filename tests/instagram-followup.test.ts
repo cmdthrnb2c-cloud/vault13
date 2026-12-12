@@ -337,7 +337,7 @@ describe("optional model polish stays grounded", () => {
     process.env.AI_API_KEY = "test-key";
     process.env.AI_PROVIDER = "xai";
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("no", { status: 503 }));
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("no", { status: 503 }));
     try {
       const ai = createShopAi();
       await expect(ai?.polishReply("Сайн байна уу.")).rejects.toThrow(/AI provider/);

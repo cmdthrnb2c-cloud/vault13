@@ -1,3 +1,5 @@
+import type { InstagramAttachment } from "@/lib/instagram/types";
+
 export type InboundInstagramMessage = {
   mid: string;
   senderId: string;
@@ -5,11 +7,28 @@ export type InboundInstagramMessage = {
   text: string;
   timestamp: number | null;
   replyToMid: string | null;
-  attachments: { type: string; url: string }[];
+  attachments: InstagramAttachment[];
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" ? value as Record<string, unknown> : null;
+}
+
+function primitiveMetadata(value: unknown): string | number | boolean | null {
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return value;
+  }
+  return null;
+}
+
+function attachmentMetadata(payload: Record<string, unknown>) {
+  const metadata: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(payload)) {
+    if (["url", "caption", "title", "permalink", "media_id", "id"].includes(key)) continue;
+    const primitive = primitiveMetadata(value);
+    if (primitive !== null) metadata[key] = primitive;
+  }
+  return metadata;
 }
 
 export function readInboundMessages(payload: unknown): InboundInstagramMessage[] {
@@ -41,7 +60,29 @@ export function readInboundMessages(payload: unknown): InboundInstagramMessage[]
           const payloadRow = row ? asRecord(row.payload) : null;
           const url = payloadRow && typeof payloadRow.url === "string" ? payloadRow.url : "";
           const type = row && typeof row.type === "string" ? row.type : "file";
-          return url ? [{ type, url }] : [];
+          if (!url) return [];
+          const caption = payloadRow && typeof payloadRow.caption === "string"
+            ? payloadRow.caption
+            : payloadRow && typeof payloadRow.title === "string"
+              ? payloadRow.title
+              : undefined;
+          const permalink = payloadRow && typeof payloadRow.permalink === "string"
+            ? payloadRow.permalink
+            : undefined;
+          const mediaId = payloadRow && typeof payloadRow.media_id === "string"
+            ? payloadRow.media_id
+            : payloadRow && typeof payloadRow.id === "string"
+              ? payloadRow.id
+              : undefined;
+          const metadata = payloadRow ? attachmentMetadata(payloadRow) : {};
+          return [{
+            type,
+            url,
+            ...(caption ? { caption } : {}),
+            ...(permalink ? { permalink } : {}),
+            ...(mediaId ? { mediaId } : {}),
+            ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+          }];
         })
         : [];
 
