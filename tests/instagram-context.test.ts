@@ -34,4 +34,25 @@ describe("Instagram conversation context", () => {
 
     expect(context.currentProductId).toBe(7);
   });
+
+  it("remembers a photo that matches one catalog watch", () => {
+    const context = advanceConversationContext(blankConversationContext(), {
+      text: "",
+      intent: "availability",
+      needsFollowup: false,
+      productId: 12,
+      rememberProduct: true,
+      evidence: [{
+        attachmentType: "image",
+        accessible: true,
+        visibleWatch: true,
+        observations: ["Customer photo matches the live catalog item Rolex GMT-Master II Pepsi. This watch is identified."],
+        confidence: 0.91,
+        candidateProductIds: [12],
+      }],
+    });
+
+    expect(context.currentProductId).toBe(12);
+    expect(context.mediaEvidence?.candidateProductIds).toEqual([12]);
+  });
 });

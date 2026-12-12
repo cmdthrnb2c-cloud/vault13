@@ -2,7 +2,14 @@ import type { ConversationContext, MediaEvidence } from "@/lib/instagram/types";
 
 export function advanceConversationContext(
   current: ConversationContext,
-  input: { text: string; intent: string; needsFollowup: boolean; evidence: MediaEvidence[]; productId: number | null },
+  input: {
+    text: string;
+    intent: string;
+    needsFollowup: boolean;
+    evidence: MediaEvidence[];
+    productId: number | null;
+    rememberProduct?: boolean;
+  },
 ): ConversationContext {
   const next: ConversationContext = {
     ...current,
@@ -17,6 +24,8 @@ export function advanceConversationContext(
       },
     } : {}),
   };
-  if (input.productId && input.evidence.length === 0) next.currentProductId = input.productId;
+  if (input.productId && (input.evidence.length === 0 || input.rememberProduct)) {
+    next.currentProductId = input.productId;
+  }
   return next;
 }

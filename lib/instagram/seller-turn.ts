@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { BotProduct } from "@/lib/instagram/catalog";
-import { linePrice } from "@/lib/instagram/catalog";
+import { linePrice, normalizeText, searchCatalog, type BotProduct } from "@/lib/instagram/catalog";
 import { isDanglingWatchReference } from "@/lib/instagram/burst";
 import {
   DIRECT_ADDRESS_ASK,
+  isOmegaWatch,
   ORDER_SITE_LINE,
   ORDER_WEBSITE,
   SOFT_ORDER_CTA,
@@ -13,7 +13,13 @@ import { STAFF_HANDOFF, type Handoff, type HandoffReason } from "@/lib/instagram
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { formatMnt } from "@/lib/instagram/money";
 import { SELLER_TEMPERATURE } from "@/lib/instagram/ai";
+import { IN_STOCK_WATCHES } from "@/lib/instagram/store-facts";
 import type { ConversationContext, ConversationTurn } from "@/lib/instagram/types";
+import {
+  WATCH_VISION_CANDIDATE_MIN,
+  WATCH_VISION_MIN_CONFIDENCE,
+  type WatchVisionMatch,
+} from "@/lib/instagram/vision";
 
 export const STAFF_LINE = STAFF_HANDOFF;
 export const SELLER_SITE = ORDER_WEBSITE;
@@ -55,8 +61,8 @@ export function sellerSystemPrompt(knowledge: string) {
     "Never invent a price, stock count, date, or spec.",
     "The section \"Latest owner-confirmed facts\" overrides any older line in this knowledge.",
     "Live catalog rows in the user message win over the knowledge file for price and stock.",
-    "Conversation context and recent turns help resolve short follow-ups only. They are not new product facts; verify any product id against the live catalog and ask one clear question when the reference is uncertain.",
-    "A visual-only match is uncertain: mention it as a possibility and ask the customer to confirm before item-specific details. A post caption that uniquely matches one live catalog item can identify the product they mean; answer price and availability from that catalog row without asking them to name it again. If the caption is ambiguous or has no catalog match, ask one focused question. Never infer facts outside the live catalog.",
+    "Conversation context and recent turns resolve short follow-ups. conversationContext.currentProductId is the watch already identified in this chat; later messages are about that catalog row unless the customer names a different watch. Verify any product id against the live catalog and ask one clear question when the reference is uncertain.",
+    "When photoIdentified is true, or the photo note says the watch is identified, that photo matches one catalog watch. Reply at once with its full model name, short confirmed specs, and formatted price. Do not ask the customer to confirm, and do not say байж магадгүй or баталгаажуулж хэлээч. Confirmed specs for every watch are 904L steel, sapphire glass, and free delivery inside the city. Add movement only for Omega (automatic), Casio (quartz), or BOSS (quartz). A post caption that uniquely matches one live catalog item can identify the product they mean; answer price and availability from that catalog row without asking them to name it again. If the photo is blurry, unrelated, or several models are equally likely, ask one focused question. Never infer facts outside the live catalog.",
     "Only Omega Seamaster Diver 300M is automatic. Casio and BOSS are quartz. Any other movement: hand off, do not guess.",
     "Never say эзэн. Never claim authenticity, оригинал, or жинхэнэ.",
     "Never mention prepayment. Never quote a delivery fee number.",
@@ -64,9 +70,10 @@ export function sellerSystemPrompt(knowledge: string) {
     `The website is ${SELLER_SITE}. When you mention ordering, tell them they can also order there.`,
     "Write every price with a thousands separator, such as 300,000₮. Never write 300000₮.",
     "«ene baigaa yu», «энэ байгаа юу», and a photo that was not identified are not reasons to hand off. If the photo names a catalog watch, talk about that watch. If the model is still unknown, ask which model in one short sentence.",
-    "Mhn, тийм, за, and ok after a model question only confirm the model. They have not decided to order.",
-    `When they have not explicitly said they want to order (авъя, захиалъя), include this exact sentence once: ${SOFT_ORDER_CTA}`,
-    `Use "${DIRECT_ADDRESS_ASK}" without "Та захиалах бол" only after they explicitly want to order.`,
+    "Mhn, тийм, за, and ok only acknowledge the watch. They have not decided to order.",
+    "The first reply that introduces a watch's details and price contains only that name, the confirmed specs, and the price. Do not include an order request or the website in that first product-info reply.",
+    `On a later turn, after a previous reply already showed the price, if they have not explicitly said they want to order (авъя, захиалъя), include this exact sentence once: ${SOFT_ORDER_CTA} Also tell them they can order at the website.`,
+    `Use "${DIRECT_ADDRESS_ASK}" without "Та захиалах бол" only after they explicitly want to order, and only once the price was already sent.`,
     "If they already left a phone number and an address, do not ask for them again.",
     `If you do not know, set handoff and use this exact reply: ${STAFF_LINE}`,
     "Never send that staff sentence for an unidentified photo, a model confirmation, or a short «do you have this» message.",
@@ -95,6 +102,7 @@ export function sellerUserPayload(input: {
   return JSON.stringify({
     customerText: input.text.slice(0, 800),
     photo: input.photoNote ?? null,
+    ...(photoIsIdentified(input.photoNote) ? { photoIdentified: true } : {}),
     recentTurns: input.turns.slice(-10).map((turn) => ({
       role: turn.role,
       text: turn.text.slice(0, 300),
@@ -231,6 +239,122 @@ export function watchNameFromPhotoNote(note: string | null) {
   return mayMatch || null;
 }
 
+export function photoIsIdentified(note: string | null | undefined) {
+  return /this watch is identified/i.test(note ?? "");
+}
+
+function identifiedPhotoNote(name: string) {
+  return `Customer photo matches the live catalog item ${name}. This watch is identified. Answer immediately with its full model name, short confirmed specs, and formatted price. Do not ask the customer to confirm.`;
+}
+
+function inStockName(id: string | null | undefined) {
+  if (!id) return null;
+  return IN_STOCK_WATCHES.find((watch) => watch.id === id)?.name ?? null;
+}
+
+function matchingCatalogProduct(catalog: BotProduct[], name: string) {
+  const exact = catalog.filter((product) => normalizeText(product.name) === normalizeText(name));
+  if (exact.length === 1) return exact[0];
+  const hits = searchCatalog(catalog, { query: name });
+  if (hits.length === 1) return catalog.find((product) => product.id === hits[0].id) ?? null;
+  return null;
+}
+
+export function describeCustomerPhoto(match: WatchVisionMatch | null, catalog: BotProduct[]) {
+  const unidentified = {
+    note: "Customer sent a photo. The watch was not identified; ask for the product name and do not guess.",
+    productId: null as number | null,
+    identified: false,
+  };
+  if (!match) return unidentified;
+
+  const confidentName = match.confidence >= WATCH_VISION_MIN_CONFIDENCE
+    ? inStockName(match.modelId)
+    : null;
+  if (confidentName) {
+    const product = matchingCatalogProduct(catalog, confidentName);
+    return {
+      note: identifiedPhotoNote(product?.name ?? confidentName),
+      productId: product?.id ?? null,
+      identified: true,
+    };
+  }
+
+  const candidateNames = (match.candidates ?? [])
+    .map((id) => inStockName(id))
+    .filter((name): name is string => Boolean(name))
+    .filter((name, index, all) => all.indexOf(name) === index);
+  if (candidateNames.length >= 2 && match.confidence >= WATCH_VISION_CANDIDATE_MIN) {
+    return {
+      note: `Customer photo has multiple possible catalog matches: ${candidateNames.join(", ")}. Ask which model they mean; do not choose one.`,
+      productId: null,
+      identified: false,
+    };
+  }
+  if (candidateNames.length === 1 && match.confidence >= WATCH_VISION_CANDIDATE_MIN) {
+    const only = candidateNames[0];
+    const product = matchingCatalogProduct(catalog, only);
+    return {
+      note: identifiedPhotoNote(product?.name ?? only),
+      productId: product?.id ?? null,
+      identified: true,
+    };
+  }
+
+  if (match.confidence >= WATCH_VISION_MIN_CONFIDENCE && match.otherWatch) {
+    return {
+      note: "Customer photo may show a watch outside the catalog. Ask for the product name; do not guess.",
+      productId: null,
+      identified: false,
+    };
+  }
+  return unidentified;
+}
+
+export function confirmedWatchBlurb(name: string) {
+  const parts = ["904L ган", "сафир шил"];
+  if (isOmegaWatch(name)) parts.push("автомат");
+  else if (/casio|касио/i.test(name)) parts.push("кварц");
+  else if (/\bboss\b|босс/i.test(name)) parts.push("кварц");
+  parts.push("хот дотор үнэгүй хүргэлт");
+  return parts.join(", ");
+}
+
+export function directWatchIntro(name: string, price: number) {
+  return `${name} — ${confirmedWatchBlurb(name)}. ${formatMnt(price)}.`;
+}
+
+function priceForWatchName(name: string, catalog: BotProduct[]) {
+  const exact = catalog.filter((product) => normalizeText(product.name) === normalizeText(name));
+  if (exact.length === 1) {
+    const price = linePrice(exact[0]);
+    if (price) return price;
+  }
+  return IN_STOCK_WATCHES.find((watch) => normalizeText(watch.name) === normalizeText(name))?.price ?? null;
+}
+
+export function directIntroFromPhoto(note: string | null | undefined, catalog: BotProduct[]) {
+  if (!photoIsIdentified(note)) return null;
+  const name = watchNameFromPhotoNote(note ?? null);
+  if (!name) return null;
+  const price = priceForWatchName(name, catalog);
+  if (!price) return null;
+  return directWatchIntro(name, price);
+}
+
+export function asksToConfirmModel(reply: string) {
+  return /байж магадгүй|баталгаажуул|зөв загвар|энэ мөн үү/i.test(reply);
+}
+
+function replyStatesIdentifiedWatch(reply: string, name: string) {
+  return reply.includes(name)
+    && /₮/.test(reply)
+    && /904L/i.test(reply)
+    && /сафир|sapphire/i.test(reply)
+    && !asksToConfirmModel(reply)
+    && !/эзэн/i.test(reply);
+}
+
 export function photoWasUnidentified(note: string | null) {
   if (!note || watchNameFromPhotoNote(note)) return false;
   return /watch was not identified/i.test(note);
@@ -260,6 +384,7 @@ export function prematureClarification(input: {
   reply: string;
 }) {
   if (input.reply.trim() !== STAFF_LINE || customerAskedForStaff(input.text)) return null;
+  if (photoIsIdentified(input.photoNote)) return null;
   const named = watchNameFromPhotoNote(input.photoNote ?? null);
   if (named) return `${named} байж магадгүй байна. Энэ мөн үү?`;
   if (photoWasUnidentified(input.photoNote ?? null)) return ASK_PHOTO_MODEL;
@@ -285,6 +410,21 @@ function stripOrderAsks(reply: string) {
     .trim();
 }
 
+function stripOrderPitch(reply: string) {
+  return stripOrderAsks(reply)
+    .replaceAll(ORDER_WEBSITE, "")
+    .replace(/Сайтаас ч захиалж болно:\s*/gi, "")
+    .replace(/\s+([.,])/g, "$1")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\.\s*\./g, ".")
+    .trim();
+}
+
+export function customerAlreadySawPrice(turns: { role: string; text: string }[]) {
+  return turns.some((turn) => turn.role === "bot" && /₮/.test(turn.text));
+}
+
 export function shapeCustomerReply(input: {
   reply: string;
   text: string;
@@ -304,14 +444,24 @@ export function shapeCustomerReply(input: {
   if (input.handoff) return { reply, handoff: input.handoff };
 
   const explicit = customerExplicitlyOrdering(input.text, input.turns);
+  const sawPrice = customerAlreadySawPrice(input.turns);
   let next = explicit
     ? reply.replaceAll(SOFT_ORDER_CTA, DIRECT_ADDRESS_ASK)
     : replaceBluntAsk(reply);
-  const talksPrice = /₮/.test(next);
-  if (explicit && talksPrice && !next.includes(DIRECT_ADDRESS_ASK)) {
+  if (!sawPrice && /₮/.test(next)) {
+    return { reply: stripOrderPitch(next), handoff: input.handoff };
+  }
+  if (!sawPrice) {
+    const mentionsOrder = next.includes(SOFT_ORDER_CTA) || next.includes(DIRECT_ADDRESS_ASK);
+    if (mentionsOrder && !next.includes(ORDER_WEBSITE)) {
+      next = `${next.replace(/\s+$/, "")} ${ORDER_SITE_LINE}`;
+    }
+    return { reply: next.replace(/\s{2,}/g, " ").trim(), handoff: input.handoff };
+  }
+  if (explicit && !next.includes(DIRECT_ADDRESS_ASK)) {
     next = `${next.replace(/[.\s]+$/, "")}. ${DIRECT_ADDRESS_ASK}`;
   }
-  if (!explicit && talksPrice && !next.includes(SOFT_ORDER_CTA)) {
+  if (!explicit && !next.includes(SOFT_ORDER_CTA)) {
     next = `${next.replace(/[.\s]+$/, "")}. ${SOFT_ORDER_CTA}`;
   }
   const mentionsOrder = next.includes(SOFT_ORDER_CTA) || next.includes(DIRECT_ADDRESS_ASK);
@@ -350,8 +500,39 @@ export async function runAiSellerTurn(input: {
     return staff(summary);
   }
   const parsed = parseSellerJson(raw);
-  if (!parsed) return staff(summary);
+  const identifiedReply = directIntroFromPhoto(input.photoNote, input.catalog);
+  const identifiedName = watchNameFromPhotoNote(input.photoNote ?? null);
+  if (!parsed) {
+    if (identifiedReply) {
+      const shaped = shapeCustomerReply({
+        reply: identifiedReply,
+        text: input.text,
+        turns: input.turns ?? [],
+        order: null,
+        handoff: null,
+      });
+      return { reply: shaped.reply, handoff: null, order: null, intent: "availability" };
+    }
+    return staff(summary);
+  }
   const blocked = guardSellerReply(parsed.reply, allowedPrices(knowledge, input.catalog), summary);
+  const formatted = formatBareTugrik(parsed.reply);
+  const modelCoversWatch = Boolean(
+    identifiedReply
+    && identifiedName
+    && !blocked
+    && replyStatesIdentifiedWatch(formatted, identifiedName),
+  );
+  if (identifiedReply && !modelCoversWatch) {
+    const shaped = shapeCustomerReply({
+      reply: identifiedReply,
+      text: input.text,
+      turns: input.turns ?? [],
+      order: null,
+      handoff: null,
+    });
+    return { reply: shaped.reply, handoff: null, order: null, intent: "availability" };
+  }
   if (blocked) return blocked;
   const clarification = prematureClarification({
     text: input.text,
