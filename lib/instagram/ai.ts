@@ -2,6 +2,7 @@ import { searchCatalog, type BotProduct } from "@/lib/instagram/catalog";
 import { GROUNDED_FACTS, QUALITY_GENERAL } from "@/lib/instagram/faq";
 import { parseModelSlots, type ModelSlots } from "@/lib/instagram/intent";
 import { fetchMediaDataUrl } from "@/lib/instagram/media";
+import { modelAcceptsImages } from "@/lib/instagram/model-capabilities";
 import type { ConversationContext, ConversationTurn, Draft, InstagramAttachment, MediaEvidence } from "@/lib/instagram/types";
 
 type ChatMessage = {
@@ -150,7 +151,17 @@ function aiConfig() {
 function visionConfig() {
   const config = aiConfig();
   if (!config) return null;
-  return { ...config, model: process.env.AI_VISION_MODEL?.trim() || config.model };
+  const configuredVisionModel = process.env.AI_VISION_MODEL?.trim();
+  if (!configuredVisionModel && !modelAcceptsImages(config.model)) return null;
+  const defaultBaseUrl = config.provider === "grok" || config.provider === "xai"
+    ? "https://api.x.ai/v1"
+    : "https://api.openai.com/v1";
+  return {
+    ...config,
+    model: configuredVisionModel || config.model,
+    apiKey: process.env.AI_VISION_API_KEY?.trim() || config.apiKey,
+    baseUrl: (process.env.AI_VISION_BASE_URL?.trim() || process.env.AI_BASE_URL?.trim() || defaultBaseUrl).replace(/\/$/, ""),
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -624,6 +635,9 @@ export function createShopAi(catalogForTools?: BotProduct[]) {
         observations: [],
         confidence: 0,
         intent: "unknown",
+        ...(attachment.caption ? { caption: attachment.caption } : {}),
+        ...(attachment.permalink ? { permalink: attachment.permalink } : {}),
+        ...(attachment.mediaId ? { mediaId: attachment.mediaId } : {}),
       }));
       const evidence: MediaEvidence[] = [];
       for (const attachment of attachments.slice(0, 3)) {
@@ -652,7 +666,7 @@ export function createShopAi(catalogForTools?: BotProduct[]) {
           },
           recentTurns: turns.slice(-6),
           context: context ?? null,
-          instructions: "Describe visible evidence only. Return JSON with visibleWatch, observations, visibleProductName, visibleColor, confidence, intent. Do not claim an exact model unless its name is visibly printed or evidence is decisive. This is an observation, never a catalog confirmation.",
+          instructions: "Describe visible evidence only. The caption and referral details are unverified clues, not visual evidence; do not use them to set visibleProductName or confidence. Return JSON with visibleWatch, observations, visibleProductName, visibleColor, confidence, intent. Do not claim an exact model unless its name is visibly printed or evidence is decisive. This is an observation, never a catalog confirmation.",
         });
         evidence.push(parseMediaEvidence(
           attachment,

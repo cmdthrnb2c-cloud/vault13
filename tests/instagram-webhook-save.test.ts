@@ -6,6 +6,12 @@ const state = vi.hoisted(() => ({
   sendOk: true,
   catalogError: null as Error | null,
   releaseCalls: 0,
+  pauseCalls: 0,
+  afterCallbacks: [] as (() => Promise<void>)[],
+}));
+
+vi.mock("next/server", () => ({
+  after: (callback: () => Promise<void>) => state.afterCallbacks.push(callback),
 }));
 
 vi.mock("@/lib/supabase-server", () => ({
@@ -17,6 +23,7 @@ vi.mock("@/lib/instagram/ai", () => ({
 }));
 
 vi.mock("@/lib/instagram/graph", () => ({
+  fetchInstagramPostDetails: vi.fn(async (attachment: unknown) => attachment),
   sendInstagramReply: vi.fn(async () => (
     state.sendOk
       ? { ok: true as const, messageId: "out-mid" }
@@ -49,9 +56,13 @@ vi.mock("@/lib/instagram/store", () => ({
   releaseClaim: vi.fn(async () => {
     state.releaseCalls += 1;
   }),
+  pauseConversationAfterHumanReply: vi.fn(async () => {
+    state.pauseCalls += 1;
+  }),
   saveBotTurn: vi.fn(async () => {
     if (state.saveError) throw state.saveError;
   }),
+  recordPendingBotReply: vi.fn(async () => 44),
   claimComment: vi.fn(),
   finishComment: vi.fn(),
   handoffCommentAuthor: vi.fn(),
@@ -61,7 +72,12 @@ vi.mock("@/lib/instagram/store", () => ({
 
 import { POST } from "@/app/api/instagram/webhook/route";
 import { sendInstagramReply, sendOwnerHandoff } from "@/lib/instagram/graph";
-import { saveBotTurn } from "@/lib/instagram/store";
+import { recordPendingBotReply, saveBotTurn } from "@/lib/instagram/store";
+
+async function runDeferredWork() {
+  const callbacks = state.afterCallbacks.splice(0);
+  for (const callback of callbacks) await callback();
+}
 
 function webhookRequest(
   text = "omega",
@@ -96,6 +112,8 @@ afterEach(() => {
   state.sendOk = true;
   state.catalogError = null;
   state.releaseCalls = 0;
+  state.pauseCalls = 0;
+  state.afterCallbacks = [];
   vi.spyOn(console, "error").mockRestore();
   vi.mocked(sendInstagramReply).mockClear();
   vi.mocked(sendOwnerHandoff).mockClear();
@@ -103,13 +121,15 @@ afterEach(() => {
 });
 
 describe("webhook after the Instagram reply is sent", () => {
-  it("keeps the claim and returns 200 when saving the turn fails", async () => {
+  it("acks before deferred work and keeps the claim when saving the turn fails", async () => {
     state.saveError = new Error("column product_id does not exist");
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const response = await POST(webhookRequest());
 
     expect(response.status).toBe(200);
+    expect(sendInstagramReply).not.toHaveBeenCalled();
+    await runDeferredWork();
     expect(state.releaseCalls).toBe(0);
     expect(errorSpy).toHaveBeenCalledWith(
       "[instagram] reply was sent but the turn was not saved:",
@@ -117,24 +137,26 @@ describe("webhook after the Instagram reply is sent", () => {
     );
   });
 
-  it("releases the claim and returns 500 when the reply was not sent", async () => {
+  it("releases the claim after deferred processing when the reply was not sent", async () => {
     state.sendOk = false;
     state.saveError = new Error("database unavailable");
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     const response = await POST(webhookRequest());
 
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(200);
+    await runDeferredWork();
     expect(state.releaseCalls).toBe(1);
   });
 
-  it("still releases the claim when planning fails before any send", async () => {
+  it("acks first and releases the claim if deferred planning fails", async () => {
     state.catalogError = new Error("catalog down");
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     const response = await POST(webhookRequest());
 
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(200);
+    await runDeferredWork();
     expect(state.releaseCalls).toBe(1);
   });
 
@@ -145,6 +167,7 @@ describe("webhook after the Instagram reply is sent", () => {
     }]));
 
     expect(response.status).toBe(200);
+    await runDeferredWork();
     expect(sendInstagramReply).toHaveBeenCalledWith(expect.objectContaining({
       recipientId: "17840000000000001",
       text: expect.stringContaining("Зургийг нээж чадсангүй"),
@@ -160,5 +183,31 @@ describe("webhook after the Instagram reply is sent", () => {
         }),
       }),
     );
+    expect(recordPendingBotReply).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ reply: expect.any(String) }));
+    expect(saveBotTurn).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ pendingMessageId: 44 }));
+  });
+
+  it("pauses after a business-account reply even when the echo flag is missing", async () => {
+    vi.stubEnv("INSTAGRAM_BUSINESS_ACCOUNT_ID", "17841111111111111");
+    vi.stubEnv("META_APP_SECRET", "app-secret");
+    const body = JSON.stringify({
+      object: "instagram",
+      entry: [{ messaging: [{
+        sender: { id: "17841111111111111" },
+        recipient: { id: "17840000000000001" },
+        app_id: "manual-inbox",
+        message: { mid: "owner-echo", text: "Би хариулж байна" },
+      }] }],
+    });
+    const signature = `sha256=${createHmac("sha256", "app-secret").update(body).digest("hex")}`;
+    const response = await POST(new Request("https://shop.example/api/instagram/webhook", {
+      method: "POST",
+      headers: { "x-hub-signature-256": signature },
+      body,
+    }));
+
+    expect(response.status).toBe(200);
+    expect(state.pauseCalls).toBe(1);
+    expect(sendInstagramReply).not.toHaveBeenCalled();
   });
 });

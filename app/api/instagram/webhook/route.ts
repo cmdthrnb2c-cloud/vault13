@@ -1,7 +1,9 @@
+import { after } from "next/server";
 import { aiFailureLogContext, createShopAi } from "@/lib/instagram/ai";
 import {
   sendInstagramReply,
   sendOwnerHandoff,
+  fetchInstagramPostDetails,
   sendPrivateCommentReply,
   sendPublicCommentReply,
 } from "@/lib/instagram/graph";
@@ -23,6 +25,8 @@ import {
   handoffCommentAuthor,
   loadBotPaused,
   loadCatalog,
+  pauseConversationAfterHumanReply,
+  recordPendingBotReply,
   releaseClaim,
   saveBotTurn,
 } from "@/lib/instagram/store";
@@ -31,10 +35,12 @@ import { IN_STOCK_WATCHES } from "@/lib/instagram/store-facts";
 import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
 import { botMayReply } from "@/lib/instagram/window";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
-import { blankConversationContext, type ConversationContext, type MediaEvidence } from "@/lib/instagram/types";
+import { blankConversationContext, type InstagramAttachment, type MediaEvidence } from "@/lib/instagram/types";
+import { advanceConversationContext } from "@/lib/instagram/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 function photoNote(match: WatchVisionMatch | null, catalog: Awaited<ReturnType<typeof loadCatalog>>) {
   if (!match) return { note: "Customer sent a photo. The watch was not identified; ask for the product name and do not guess.", productId: null };
@@ -68,49 +74,58 @@ function photoNote(match: WatchVisionMatch | null, catalog: Awaited<ReturnType<t
 function sharedPostNote(evidence: MediaEvidence[], catalog: Awaited<ReturnType<typeof loadCatalog>>) {
   const notes: string[] = [];
   const candidates = new Map<number, string>();
+  const captionMatchedIds = new Set<number>();
   for (const item of evidence) {
+    const captionClue = item.caption?.trim().slice(0, 500);
+    const captionNote = captionClue
+      ? `Unverified caption clue from the customer-shared post: ${JSON.stringify(captionClue)}.`
+      : "";
     if (!item.accessible) {
-      item.candidateProductIds = [];
-      notes.push("Shared post media could not be read. Ask the customer for a screenshot or product name; do not guess.");
+      const captionMatches = captionClue ? searchCatalog(catalog, { query: captionClue }) : [];
+      item.candidateProductIds = captionMatches.map((product) => product.id);
+      if (captionMatches.length === 1) {
+        candidates.set(captionMatches[0].id, captionMatches[0].name);
+        captionMatchedIds.add(captionMatches[0].id);
+        notes.push(`The post caption uniquely matches live catalog item ${captionMatches[0].name}. Treat that as the product reference and answer price or availability from its catalog row without asking the customer to name it again.`);
+      } else if (captionMatches.length > 1) {
+        notes.push(`The post caption could match multiple catalog items: ${captionMatches.map((product) => product.name).join(", ")}. Ask which one they mean.`);
+      } else {
+        notes.push([
+          "Shared post media could not be read.",
+          captionNote,
+          "Use the caption as a clue; if it does not identify a unique live-catalog item, ask for the model name or a screenshot.",
+        ].filter(Boolean).join(" "));
+      }
       continue;
     }
     if (item.confidence < 0.55 || !item.visibleProductName) {
-      item.candidateProductIds = [];
-      notes.push("Shared post is not a confident unique product match. Ask the customer for the product name; do not guess.");
+      const captionMatches = captionClue ? searchCatalog(catalog, { query: captionClue }) : [];
+      item.candidateProductIds = captionMatches.map((product) => product.id);
+      if (captionMatches.length === 1) {
+        candidates.set(captionMatches[0].id, captionMatches[0].name);
+        captionMatchedIds.add(captionMatches[0].id);
+        notes.push(`The post caption uniquely matches live catalog item ${captionMatches[0].name}. Treat that as the product reference and answer price or availability from its catalog row without asking the customer to name it again.`);
+      } else {
+        notes.push([captionNote, "Shared post is not a confident unique product match. Ask one focused question if the customer has not identified it."].filter(Boolean).join(" "));
+      }
       continue;
     }
     const matches = searchCatalog(catalog, { query: item.visibleProductName });
     item.candidateProductIds = matches.map((product) => product.id);
     if (matches.length === 1) candidates.set(matches[0].id, matches[0].name);
-    else notes.push("Shared post does not have a unique live-catalog match. Ask for the product name; do not guess.");
+    else notes.push([captionNote, "Shared post does not have a unique live-catalog match. Ask for the product name; do not guess."].filter(Boolean).join(" "));
   }
   if (candidates.size === 1) {
     const [productId, name] = [...candidates.entries()][0];
-    notes.push(`Shared post visually suggests catalog item ${name}. Treat it as a candidate and ask for confirmation before item-specific details.`);
+    if (captionMatchedIds.has(productId)) {
+      notes.push(`The post caption uniquely matches live catalog item ${name}; use its catalog row for requested price or availability.`);
+    } else {
+      notes.push(`Shared post visuals may match catalog item ${name}. Treat it as a candidate and ask the customer to confirm before item-specific details.`);
+    }
     return { note: notes.join(" "), productId };
   }
   if (candidates.size > 1) notes.push(`Shared post has multiple catalog candidates: ${[...candidates.values()].join(", ")}. Ask which product they mean.`);
   return { note: notes.join(" "), productId: null };
-}
-
-function nextContext(
-  current: ConversationContext,
-  input: { text: string; intent: string; needsFollowup: boolean; evidence: MediaEvidence[]; productId: number | null },
-): ConversationContext {
-  return {
-    ...current,
-    ...(input.productId ? { currentProductId: input.productId } : {}),
-    lastIntent: input.intent,
-    unresolvedQuestion: input.needsFollowup ? input.text || "Зураг" : undefined,
-    ...(input.evidence.length > 0 ? {
-      mediaEvidence: {
-        attachmentTypes: input.evidence.map((item) => item.attachmentType),
-        observations: input.evidence.flatMap((item) => item.observations),
-        candidateProductIds: [...new Set(input.evidence.flatMap((item) => item.candidateProductIds ?? []))],
-        confidence: Math.max(...input.evidence.map((item) => item.confidence), 0),
-      },
-    } : {}),
-  };
 }
 
 export async function GET(request: Request) {
@@ -143,14 +158,64 @@ export async function POST(request: Request) {
     return new Response("Bad payload", { status: 400 });
   }
 
-  const messages = readInboundMessages(payload);
+  const parsedMessages = readInboundMessages(payload);
+  const businessId = process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID?.trim() || "";
+  const messages = parsedMessages.filter((message) => !message.isEcho && message.senderId !== businessId);
+  const businessMessages = businessId
+    ? parsedMessages.filter((message) => message.senderId === businessId)
+    : [];
   const comments = readInboundComments(payload);
-  if (messages.length === 0 && comments.length === 0) return Response.json({ ok: true });
+  if (messages.length === 0 && businessMessages.length === 0 && comments.length === 0) return Response.json({ ok: true });
 
   try {
     const supabase = createSupabaseAdminClient();
-    for (const message of messages) await processIncoming(supabase, message);
-    for (const comment of comments) await processComment(supabase, comment);
+    for (const echo of businessMessages) {
+      await pauseConversationAfterHumanReply(supabase, {
+        igUserId: echo.recipientId,
+        metaMessageId: echo.mid,
+        text: echo.text,
+        attachments: echo.attachments,
+        isEcho: echo.isEcho,
+        appId: echo.appId,
+        ownAppId: process.env.META_APP_ID?.trim() || null,
+      });
+    }
+    const queuedMessages: { message: typeof messages[number]; claim: Awaited<ReturnType<typeof claimCustomerMessage>> }[] = [];
+    for (const message of messages) {
+      const claim = await claimCustomerMessage(supabase, message);
+      if (!claim.duplicate) queuedMessages.push({ message, claim });
+    }
+    const queuedComments: { comment: typeof comments[number]; duplicate: boolean; paused: boolean; noise: boolean }[] = [];
+    if (comments.length > 0) {
+      const paused = await loadBotPaused(supabase);
+      for (const comment of comments) {
+        const own = isOwnInstagramComment(comment.fromId, comment.entryId, process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID?.trim() || null);
+        const noise = isNoiseComment(comment.text);
+        const claim = await claimComment(supabase, {
+          ...comment,
+          status: own || paused || noise ? "skipped" : "processing",
+        });
+        queuedComments.push({ comment, duplicate: claim.duplicate, paused: own || paused, noise });
+      }
+    }
+    if (queuedMessages.length > 0 || queuedComments.length > 0) {
+      after(async () => {
+        for (const item of queuedMessages) {
+          try {
+            await processIncoming(supabase, item.message, item.claim);
+          } catch (error) {
+            console.error("[instagram] deferred message processing failed:", error instanceof Error ? error.message : "unknown error");
+          }
+        }
+        for (const item of queuedComments) {
+          try {
+            await processComment(supabase, item.comment, item);
+          } catch (error) {
+            console.error("[instagram] deferred comment processing failed:", error instanceof Error ? error.message : "unknown error");
+          }
+        }
+      });
+    }
   } catch (error) {
     console.error("[instagram] webhook failed:", error instanceof Error ? error.message : "unknown error");
     return new Response("Temporary failure", { status: 500 });
@@ -161,9 +226,11 @@ export async function POST(request: Request) {
 
 async function processIncoming(
   supabase: ReturnType<typeof createSupabaseAdminClient>,
-  message: ReturnType<typeof readInboundMessages>[number]
+  message: ReturnType<typeof readInboundMessages>[number],
+  claimed?: Awaited<ReturnType<typeof claimCustomerMessage>>,
 ) {
-  const claim = await claimCustomerMessage(supabase, message);
+  const claim = claimed ?? await claimCustomerMessage(supabase, message);
+  if (message.contextOnly) return;
   if (claim.duplicate || claim.paused || claim.mode === "human") return;
   if (!botMayReply(message.timestamp ?? claim.lastCustomerMessageAt)) return;
 
@@ -185,7 +252,12 @@ async function processIncoming(
     let evidence: MediaEvidence[] = [];
     let identifiedProductId: number | null = null;
     let note: string | null = null;
-    if (text || message.attachments.length > 0) {
+    if (message.referral) {
+      const parts = [message.referral.source, message.referral.type].filter(Boolean);
+      const details = [message.referral.adTitle, message.referral.postId, message.referral.linkUrl].filter(Boolean);
+      note = `Customer opened this conversation from an Instagram referral${parts.length ? ` (${parts.join(", ")})` : ""}.${details.length ? ` Ad context (unverified): ${JSON.stringify(details.join(" | "))}.` : ""} Use these as clues and match any product name against the live catalog.`;
+    }
+    if (text || message.attachments.length > 0 || message.referral) {
       const catalog = await loadCatalog(supabase);
       const ai = createShopAi();
       if (imageUrl) {
@@ -210,18 +282,58 @@ async function processIncoming(
           ...(photo.productId ? { candidateProductIds: [photo.productId] } : {}),
         });
       }
-      const sharedAttachments = message.attachments.filter((item) =>
-        ["share", "ig_post", "ig_reel", "reel"].includes(item.type)
+      const adAttachment: InstagramAttachment[] = message.referral?.adImageUrl
+        ? [{
+          type: "ig_ad",
+          url: message.referral.adImageUrl,
+          ...(message.referral.adTitle ? { caption: message.referral.adTitle } : {}),
+          ...(message.referral.postId ? { mediaId: message.referral.postId } : {}),
+        }]
+        : [];
+      const sharedAttachments = [...message.attachments, ...adAttachment].filter((item) =>
+        ["share", "ig_post", "ig_reel", "reel", "ig_ad", "ig_story"].includes(item.type)
       );
-      if (ai && sharedAttachments.length > 0) {
+      const storyMentions = message.attachments.filter((item) => ["story_mention", "ig_story"].includes(item.type));
+      if (storyMentions.length > 0) {
+        const storyText = storyMentions.map((item) => item.caption?.trim()).filter(Boolean).join(" ").slice(0, 500);
+        note = [note, `Customer mentioned the shop in an Instagram story.${storyText ? ` Story text (unverified): ${JSON.stringify(storyText)}.` : ""} Ask what product they mean if unclear.`]
+          .filter(Boolean).join(" ");
+      }
+      if (sharedAttachments.length > 0) {
         try {
-          evidence = await ai.analyzeMedia(sharedAttachments, text, claim.recentTurns, claim.context);
-          const post = sharedPostNote(evidence, catalog);
+          const enrichedAttachments = await Promise.all(sharedAttachments.map((item) =>
+            ["share", "ig_post", "ig_reel", "reel"].includes(item.type)
+              ? fetchInstagramPostDetails(item)
+              : item
+          ));
+          const postEvidence = ai
+            ? await ai.analyzeMedia(enrichedAttachments, text, claim.recentTurns, claim.context)
+            : enrichedAttachments.map((attachment) => ({
+                attachmentType: attachment.type,
+                accessible: false,
+                visibleWatch: false,
+                observations: [],
+                confidence: 0,
+                intent: "unknown" as const,
+                ...(attachment.caption ? { caption: attachment.caption } : {}),
+                ...(attachment.permalink ? { permalink: attachment.permalink } : {}),
+                ...(attachment.mediaId ? { mediaId: attachment.mediaId } : {}),
+              }));
+          evidence = [...evidence, ...postEvidence];
+          const post = sharedPostNote(postEvidence, catalog);
           note = [note, post.note].filter(Boolean).join(" ") || null;
           identifiedProductId = post.productId ?? identifiedProductId;
         } catch (error) {
           console.warn("[instagram] shared post understanding failed", aiFailureLogContext(error));
-          note = [note, "Shared post could not be confidently matched to the catalog. Ask the customer for the product name; do not guess."]
+          const captions = sharedAttachments.map((item) => item.caption?.trim()).filter(Boolean).join(" ").slice(0, 500);
+          const captionMatches = captions ? searchCatalog(catalog, { query: captions }) : [];
+          const captionMatch = captionMatches.length === 1 ? captionMatches[0] : null;
+          if (captionMatch) identifiedProductId = captionMatch.id;
+          note = [note,
+            captionMatch
+              ? `The post caption uniquely matches live catalog item ${captionMatch.name}; use its catalog row for requested price or availability.`
+              : captions ? `Unverified customer-shared post caption: ${JSON.stringify(captions)}.` : "",
+            captionMatch ? "" : "Shared post could not be confidently matched to the catalog. Ask one focused question if the customer has not identified it."]
             .filter(Boolean).join(" ");
         }
       }
@@ -246,7 +358,7 @@ async function processIncoming(
       intent = result.intent;
       needsFollowup = Boolean(result.handoff);
       resultHandoff = result.handoff;
-      nextConversationContext = nextContext(nextConversationContext, {
+      nextConversationContext = advanceConversationContext(nextConversationContext, {
         text,
         intent,
         needsFollowup,
@@ -271,6 +383,12 @@ async function processIncoming(
       needsFollowup = true;
       resultHandoff = { reason: "unanswered", summary: text.slice(0, 300) || "хоосон" };
     }
+
+    const pendingMessageId = await recordPendingBotReply(supabase, {
+      conversationId: claim.conversationId,
+      reply,
+      intent,
+    });
 
     const sent = await sendInstagramReply({
       recipientId: message.senderId,
@@ -324,6 +442,7 @@ async function processIncoming(
         sendStatus: sent.ok ? "sent" : "failed",
         handoff,
         metaMessageId: sent.ok ? sent.messageId : null,
+        pendingMessageId,
         context: nextConversationContext,
       });
     } catch (error) {
@@ -344,14 +463,15 @@ async function processIncoming(
 
 async function processComment(
   supabase: ReturnType<typeof createSupabaseAdminClient>,
-  comment: ReturnType<typeof readInboundComments>[number]
+  comment: ReturnType<typeof readInboundComments>[number],
+  prepared?: { duplicate: boolean; paused: boolean; noise: boolean },
 ) {
   const businessId = process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID?.trim() || null;
   if (isOwnInstagramComment(comment.fromId, comment.entryId, businessId)) return;
 
-  const paused = await loadBotPaused(supabase);
-  const noise = isNoiseComment(comment.text);
-  const claim = await claimComment(supabase, {
+  const paused = prepared?.paused ?? await loadBotPaused(supabase);
+  const noise = prepared?.noise ?? isNoiseComment(comment.text);
+  const claim = prepared ?? await claimComment(supabase, {
     ...comment,
     status: paused || noise ? "skipped" : "processing",
   });

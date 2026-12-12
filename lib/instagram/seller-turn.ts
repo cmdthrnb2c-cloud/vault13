@@ -45,7 +45,7 @@ export function sellerSystemPrompt(knowledge: string) {
     "The section \"Latest owner-confirmed facts\" overrides any older line in this knowledge.",
     "Live catalog rows in the user message win over the knowledge file for price and stock.",
     "Conversation context and recent turns help resolve short follow-ups only. They are not new product facts; verify any product id against the live catalog and ask one clear question when the reference is uncertain.",
-    "Photo and shared-post notes are visual observations, not product confirmation. Only mention a catalog candidate as a possibility and ask the customer to confirm it before giving item-specific details. If the note says the match is unclear, ask for the product name and do not guess.",
+    "A visual-only match is uncertain: mention it as a possibility and ask the customer to confirm before item-specific details. A post caption that uniquely matches one live catalog item can identify the product they mean; answer price and availability from that catalog row without asking them to name it again. If the caption is ambiguous or has no catalog match, ask one focused question. Never infer facts outside the live catalog.",
     "Only Omega Seamaster Diver 300M is automatic. Casio and BOSS are quartz. Any other movement: hand off, do not guess.",
     "Never say эзэн. Never claim authenticity, оригинал, or жинхэнэ.",
     "Never mention prepayment. Never quote a delivery fee number.",

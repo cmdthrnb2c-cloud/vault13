@@ -674,7 +674,7 @@ describe("the bot answers in Mongolian from the catalog", () => {
 });
 
 describe("webhook safety", () => {
-  it("checks Meta's signature, skips echoes, and respects the messaging window", () => {
+  it("checks Meta's signature, marks echoes for webhook suppression, and respects the messaging window", () => {
     const body = "{\"ok\":true}";
     const secret = "app-secret";
     const signature = `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
@@ -691,8 +691,9 @@ describe("webhook safety", () => {
         ],
       }],
     });
-    expect(messages).toHaveLength(1);
+    expect(messages).toHaveLength(2);
     expect(messages[0]?.replyToMid).toBe("bot-omega");
+    expect(messages[1]?.isEcho).toBe(true);
 
     const now = Date.parse("2026-12-05T00:00:00Z");
     expect(botMayReply(new Date(now - 60 * 60 * 1000).toISOString(), now)).toBe(true);
