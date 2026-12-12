@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiFailureLogContext, createShopAi } from "@/lib/instagram/ai";
 import type { BotProduct } from "@/lib/instagram/catalog";
 import { formatMnt } from "@/lib/instagram/money";
-import { parseCustomerMessage, parseModelSlots, type Slots } from "@/lib/instagram/intent";
+import { parseCustomerMessage, parseModelSlots, type ModelSlots } from "@/lib/instagram/intent";
 import { readInboundMessages } from "@/lib/instagram/payload";
 import { instagramIdempotencyKey, planTurn } from "@/lib/instagram/plan";
 import { verifyMetaSignature } from "@/lib/instagram/signature";
@@ -46,12 +46,14 @@ function assertMongolian(reply: string) {
   expect(reply).not.toMatch(/\b(hello|the price|available in|send me)\b/i);
 }
 
-function turnWithModel(text: string, draft: Draft, model: Partial<Slots> | null) {
+function turnWithModel(text: string, draft: Draft, model: ModelSlots | null) {
   return runCustomerTurn({
     text,
     draft,
     catalog: [jacket],
-    interpret: async () => model,
+    interpret: async () => model
+      ? { ...model, confidence: model.confidence ?? 0.9 }
+      : null,
     placeOrder: async () => {
       throw new Error("Model interpretation must not place an order.");
     },
@@ -294,6 +296,26 @@ describe("the bot answers in Mongolian from the catalog", () => {
     });
   });
 
+  it("retries one transient xAI response and accepts the successful retry", async () => {
+    vi.stubEnv("AI_PROVIDER", "grok");
+    vi.stubEnv("AI_API_KEY", "test-key");
+    vi.stubEnv("AI_MODEL", "grok-test-model");
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => {
+      calls += 1;
+      if (calls === 1) return new Response("busy", { status: 503, headers: { "retry-after": "0" } });
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify({ intent: "price", productQuery: jacket.name }) } }],
+      });
+    });
+
+    const ai = createShopAi();
+    const slots = await ai!.extractSlots(`${jacket.name} une?`, {}, [jacket]);
+
+    expect(calls).toBe(2);
+    expect(slots).toMatchObject({ intent: "price", productQuery: jacket.name });
+  });
+
   it("polishes only the grounded reply without sending conversation history", async () => {
     vi.stubEnv("AI_PROVIDER", "grok");
     vi.stubEnv("AI_API_KEY", "test-key");
@@ -328,6 +350,7 @@ describe("the bot answers in Mongolian from the catalog", () => {
             color: "black",
             size: "M",
             quantity: 2,
+            confidence: 0.9,
             normalizedText: "Washed Black Jacket хэд вэ?",
           }),
         },
@@ -468,7 +491,7 @@ describe("the bot answers in Mongolian from the catalog", () => {
   it("uses validated model color, size, and quantity while checkout is active", async () => {
     const colorDraft: Draft = { id: "color-draft", productId: jacket.id, awaiting: "color" };
     const colorModel = parseModelSlots({ intent: "buy", color: "har" });
-    const color = await turnWithModel("har avya", colorDraft, colorModel);
+    const color = await turnWithModel("?", colorDraft, colorModel);
     expect(color.draft).toMatchObject({
       productId: jacket.id,
       color: "Washed Black",
@@ -482,7 +505,7 @@ describe("the bot answers in Mongolian from the catalog", () => {
       awaiting: "size",
     };
     const sizeModel = parseModelSlots({ intent: "buy", size: "dund" });
-    const size = await turnWithModel("dund avya", sizeDraft, sizeModel);
+    const size = await turnWithModel("?", sizeDraft, sizeModel);
     expect(size.draft).toMatchObject({
       productId: jacket.id,
       color: "Washed Black",
@@ -498,7 +521,7 @@ describe("the bot answers in Mongolian from the catalog", () => {
       awaiting: "quantity",
     };
     const quantityModel = parseModelSlots({ intent: "buy", quantity: "2" });
-    const quantity = await turnWithModel("hoyor avya", quantityDraft, quantityModel);
+    const quantity = await turnWithModel("?", quantityDraft, quantityModel);
     expect(quantity.draft).toMatchObject({
       productId: jacket.id,
       quantity: 2,
@@ -509,7 +532,7 @@ describe("the bot answers in Mongolian from the catalog", () => {
   it("advances on a validated awaited value before a model question intent", async () => {
     const colorDraft: Draft = { id: "color-intent-draft", productId: jacket.id, awaiting: "color" };
     const color = await turnWithModel(
-      "har avya",
+      "?",
       colorDraft,
       parseModelSlots({ intent: "colors", color: "black" })
     );
@@ -522,7 +545,7 @@ describe("the bot answers in Mongolian from the catalog", () => {
       awaiting: "size",
     };
     const size = await turnWithModel(
-      "dund avya",
+      "?",
       sizeDraft,
       parseModelSlots({ intent: "sizes", size: "M" })
     );

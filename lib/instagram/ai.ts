@@ -1,7 +1,8 @@
 import { searchCatalog, type BotProduct } from "@/lib/instagram/catalog";
 import { GROUNDED_FACTS, QUALITY_GENERAL } from "@/lib/instagram/faq";
 import { parseModelSlots, type ModelSlots } from "@/lib/instagram/intent";
-import type { ConversationTurn, Draft } from "@/lib/instagram/types";
+import { fetchMediaDataUrl } from "@/lib/instagram/media";
+import type { ConversationContext, ConversationTurn, Draft, InstagramAttachment, MediaEvidence } from "@/lib/instagram/types";
 
 type ChatMessage = {
   role: "system" | "user" | "assistant" | "tool";
@@ -100,7 +101,12 @@ export const POLISH_SYSTEM = [
   "Return JSON only: {\"reply\":\"...\"}.",
 ].join("\n");
 
-export function extractionInput(text: string, draft: Draft, turns: ConversationTurn[]) {
+export function extractionInput(
+  text: string,
+  draft: Draft,
+  turns: ConversationTurn[],
+  visualEvidence: MediaEvidence[] = [],
+) {
   return {
     message: text.slice(0, 500),
     awaiting: draft.awaiting ?? null,
@@ -108,6 +114,7 @@ export function extractionInput(text: string, draft: Draft, turns: ConversationT
       role: turn.role,
       text: turn.text.slice(0, 300),
     })),
+    ...(visualEvidence.length > 0 ? { visualEvidence } : {}),
   };
 }
 
@@ -140,12 +147,68 @@ function aiConfig() {
   return { provider, apiKey, baseUrl, model };
 }
 
+function visionConfig() {
+  const config = aiConfig();
+  if (!config) return null;
+  return { ...config, model: process.env.AI_VISION_MODEL?.trim() || config.model };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isTimeoutError(error: unknown) {
   return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+}
+
+const AI_REQUEST_ATTEMPTS = 2;
+
+function retryDelayMs(response?: Response) {
+  const retryAfter = response?.headers.get("retry-after");
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 2000);
+    const date = Date.parse(retryAfter);
+    if (Number.isFinite(date)) return Math.min(Math.max(date - Date.now(), 0), 2000);
+  }
+  return 250;
+}
+
+function retryableStatus(status: number) {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+async function fetchAiResponse(
+  config: NonNullable<ReturnType<typeof aiConfig>>,
+  body: Record<string, unknown>,
+) {
+  for (let attempt = 0; attempt < AI_REQUEST_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await fetch(`${config.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${config.apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+      });
+      if (attempt + 1 < AI_REQUEST_ATTEMPTS && retryableStatus(response.status)) {
+        await response.body?.cancel().catch(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs(response)));
+        continue;
+      }
+      return response;
+    } catch (error) {
+      if (attempt + 1 < AI_REQUEST_ATTEMPTS) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        continue;
+      }
+      const reason = isTimeoutError(error) ? "timeout" : "network_error";
+      throw new AiProviderError(config.provider, config.model, reason);
+    }
+  }
+  throw new AiProviderError(config.provider, config.model, "request_error");
 }
 
 function parseAssistantMessage(payload: unknown, provider: string, model: string): ChatMessage {
@@ -324,45 +387,22 @@ async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = f
   const config = aiConfig();
   if (!config) return null;
 
-  let response: Response;
-  try {
-    response = await fetch(`${config.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${config.apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
+  let response = await fetchAiResponse(config, {
         model: config.model,
         temperature,
         messages,
         ...chatExtras(tools, jsonMode, true),
-      }),
-      signal: AbortSignal.timeout(AI_TIMEOUT_MS),
-    });
-  } catch (error) {
-    const reason = isTimeoutError(error) ? "timeout" : "network_error";
-    console.warn(`[instagram] AI request failed: ${reason}`);
-    throw new AiProviderError(config.provider, config.model, reason);
-  }
+  });
 
   if (!response.ok && response.status === 400 && jsonMode) {
     const detail = await safeErrorSnippet(response);
     console.warn(`[instagram] AI request failed: ${response.status} ${detail}`);
     try {
-      response = await fetch(`${config.baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${config.apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      response = await fetchAiResponse(config, {
           model: config.model,
           temperature,
           messages,
           ...chatExtras(tools, false, false),
-        }),
-        signal: AbortSignal.timeout(AI_TIMEOUT_MS),
       });
     } catch (error) {
       const reason = isTimeoutError(error) ? "timeout" : "network_error";
@@ -394,6 +434,71 @@ async function complete(messages: ChatMessage[], tools?: unknown[], jsonMode = f
   return parseAssistantMessage(payload, config.provider, config.model);
 }
 
+async function completeVision(
+  config: NonNullable<ReturnType<typeof visionConfig>>,
+  dataUrl: string,
+  prompt: string,
+) {
+  const response = await fetchAiResponse(config, {
+    model: config.model,
+    temperature: 0,
+    messages: [{
+      role: "user",
+      content: [
+        { type: "text", text: prompt },
+        { type: "image_url", image_url: { url: dataUrl, detail: "high" } },
+      ],
+    }],
+  });
+  if (!response.ok) {
+    const reason = response.status === 400 || response.status === 404 || response.status === 422
+      ? "model_error"
+      : "http_error";
+    throw new AiProviderError(config.provider, config.model, reason, response.status);
+  }
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    const reason = isTimeoutError(error)
+      ? "timeout"
+      : error instanceof SyntaxError
+        ? "invalid_response"
+        : "network_error";
+    throw new AiProviderError(config.provider, config.model, reason);
+  }
+  return parseAssistantMessage(payload, config.provider, config.model).content;
+}
+
+function parseMediaEvidence(attachment: InstagramAttachment, content: string | null): MediaEvidence {
+  const value = parseJsonContent(content);
+  if (!isRecord(value)) throw new AiProviderError("vision", "unknown", "invalid_response");
+  const confidence = Number(value.confidence);
+  const observations = Array.isArray(value.observations)
+    ? value.observations.filter((item): item is string => typeof item === "string").slice(0, 8)
+    : [];
+  const intent = value.intent === "price" || value.intent === "availability" || value.intent === "pictures"
+    ? value.intent
+    : "unknown";
+  return {
+    attachmentType: attachment.type,
+    accessible: true,
+    visibleWatch: value.visibleWatch === true,
+    observations,
+    ...(typeof value.visibleProductName === "string" && value.visibleProductName.trim()
+      ? { visibleProductName: value.visibleProductName.trim().slice(0, 120) }
+      : {}),
+    ...(typeof value.visibleColor === "string" && value.visibleColor.trim()
+      ? { visibleColor: value.visibleColor.trim().slice(0, 80) }
+      : {}),
+    confidence: Number.isFinite(confidence) && confidence >= 0 && confidence <= 1 ? confidence : 0,
+    intent,
+    ...(attachment.caption ? { caption: attachment.caption } : {}),
+    ...(attachment.permalink ? { permalink: attachment.permalink } : {}),
+    ...(attachment.mediaId ? { mediaId: attachment.mediaId } : {}),
+  };
+}
+
 function parseJsonContent(content: string | null) {
   if (!content) return null;
   const start = content.indexOf("{");
@@ -415,11 +520,12 @@ export function createShopAi(catalogForTools?: BotProduct[]) {
       draft: Draft,
       catalog: BotProduct[],
       turns: ConversationTurn[] = [],
+      visualEvidence: MediaEvidence[] = [],
     ): Promise<ModelSlots | null> {
       const products = catalogForTools ?? catalog;
       const messages: ChatMessage[] = [
         { role: "system", content: EXTRACT_SYSTEM },
-        { role: "user", content: JSON.stringify(extractionInput(text, draft, turns)) },
+        { role: "user", content: JSON.stringify(extractionInput(text, draft, turns, visualEvidence)) },
       ];
 
       const read = (message: ChatMessage | null) => {
@@ -503,6 +609,57 @@ export function createShopAi(catalogForTools?: BotProduct[]) {
         { role: "user", content: input.user },
       ], undefined, true, SELLER_TEMPERATURE);
       return message?.content ?? null;
+    },
+    async analyzeMedia(
+      attachments: InstagramAttachment[],
+      text: string,
+      turns: ConversationTurn[] = [],
+      context?: ConversationContext,
+    ): Promise<MediaEvidence[]> {
+      const config = visionConfig();
+      if (!config) return attachments.slice(0, 3).map((attachment) => ({
+        attachmentType: attachment.type,
+        accessible: false,
+        visibleWatch: false,
+        observations: [],
+        confidence: 0,
+        intent: "unknown",
+      }));
+      const evidence: MediaEvidence[] = [];
+      for (const attachment of attachments.slice(0, 3)) {
+        const media = await fetchMediaDataUrl(attachment);
+        if (!media.ok) {
+          evidence.push({
+            attachmentType: attachment.type,
+            accessible: false,
+            visibleWatch: false,
+            observations: [],
+            confidence: 0,
+            intent: "unknown",
+            ...(attachment.caption ? { caption: attachment.caption } : {}),
+            ...(attachment.permalink ? { permalink: attachment.permalink } : {}),
+            ...(attachment.mediaId ? { mediaId: attachment.mediaId } : {}),
+          });
+          continue;
+        }
+        const prompt = JSON.stringify({
+          customerText: text.slice(0, 500),
+          attachment: {
+            type: attachment.type,
+            caption: attachment.caption ?? null,
+            permalink: attachment.permalink ?? null,
+            metadata: attachment.metadata ?? null,
+          },
+          recentTurns: turns.slice(-6),
+          context: context ?? null,
+          instructions: "Describe visible evidence only. Return JSON with visibleWatch, observations, visibleProductName, visibleColor, confidence, intent. Do not claim an exact model unless its name is visibly printed or evidence is decisive. This is an observation, never a catalog confirmation.",
+        });
+        evidence.push(parseMediaEvidence(
+          attachment,
+          await completeVision(config, media.dataUrl, prompt),
+        ));
+      }
+      return evidence;
     },
   };
 }

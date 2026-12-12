@@ -39,6 +39,7 @@ vi.mock("@/lib/instagram/store", () => ({
     lastCustomerMessageAt: new Date().toISOString(),
     lastBotReply: null,
     recentTurns: [],
+    context: { confirmed: {}, assumptions: {} },
   })),
   loadCatalog: vi.fn(async () => {
     if (state.catalogError) throw state.catalogError;
@@ -59,8 +60,13 @@ vi.mock("@/lib/instagram/store", () => ({
 }));
 
 import { POST } from "@/app/api/instagram/webhook/route";
+import { sendInstagramReply, sendOwnerHandoff } from "@/lib/instagram/graph";
+import { saveBotTurn } from "@/lib/instagram/store";
 
-function webhookRequest() {
+function webhookRequest(
+  text = "omega",
+  attachments: { type: string; payload: { url: string } }[] = [],
+) {
   const body = JSON.stringify({
     object: "instagram",
     entry: [{
@@ -68,7 +74,11 @@ function webhookRequest() {
         sender: { id: "17840000000000001" },
         recipient: { id: "17841111111111111" },
         timestamp: Date.now(),
-        message: { mid: "in-mid", text: "omega" },
+        message: {
+          mid: "in-mid",
+          ...(text ? { text } : {}),
+          ...(attachments.length > 0 ? { attachments } : {}),
+        },
       }],
     }],
   });
@@ -87,6 +97,9 @@ afterEach(() => {
   state.catalogError = null;
   state.releaseCalls = 0;
   vi.spyOn(console, "error").mockRestore();
+  vi.mocked(sendInstagramReply).mockClear();
+  vi.mocked(sendOwnerHandoff).mockClear();
+  vi.mocked(saveBotTurn).mockClear();
 });
 
 describe("webhook after the Instagram reply is sent", () => {
@@ -123,5 +136,29 @@ describe("webhook after the Instagram reply is sent", () => {
 
     expect(response.status).toBe(500);
     expect(state.releaseCalls).toBe(1);
+  });
+
+  it("answers an image-only customer message without owner handoff", async () => {
+    const response = await POST(webhookRequest("", [{
+      type: "image",
+      payload: { url: "https://lookaside.instagram.com/image.jpg" },
+    }]));
+
+    expect(response.status).toBe(200);
+    expect(sendInstagramReply).toHaveBeenCalledWith(expect.objectContaining({
+      recipientId: "17840000000000001",
+      text: expect.stringContaining("Зургийг нээж чадсангүй"),
+    }));
+    expect(sendOwnerHandoff).not.toHaveBeenCalled();
+    expect(saveBotTurn).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        context: expect.objectContaining({
+          mediaEvidence: expect.objectContaining({
+            attachmentTypes: ["image"],
+          }),
+        }),
+      }),
+    );
   });
 });

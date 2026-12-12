@@ -13,6 +13,7 @@ import {
   publicPricesEnabled,
   readInboundComments,
 } from "@/lib/instagram/comments";
+import { searchCatalog } from "@/lib/instagram/catalog";
 import { readInboundMessages } from "@/lib/instagram/payload";
 import { verifyMetaSignature, verifyToken } from "@/lib/instagram/signature";
 import {
@@ -30,22 +31,86 @@ import { IN_STOCK_WATCHES } from "@/lib/instagram/store-facts";
 import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
 import { botMayReply } from "@/lib/instagram/window";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
+import { blankConversationContext, type ConversationContext, type MediaEvidence } from "@/lib/instagram/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function photoNote(match: WatchVisionMatch | null) {
-  if (!match) return "Customer sent a photo. The watch was not identified.";
+function photoNote(match: WatchVisionMatch | null, catalog: Awaited<ReturnType<typeof loadCatalog>>) {
+  if (!match) return { note: "Customer sent a photo. The watch was not identified; ask for the product name and do not guess.", productId: null };
   const named = match.modelId
     ? IN_STOCK_WATCHES.find((watch) => watch.id === match.modelId)?.name ?? null
     : null;
-  if (named) return `Customer photo identified as ${named}.`;
+  if (named) {
+    const products = searchCatalog(catalog, { query: named });
+    if (products.length === 1) {
+      return {
+        note: `Customer photo visually suggests the catalog item ${products[0].name}. Treat this as a candidate, say it may be that item, and ask for confirmation before giving item-specific details.`,
+        productId: products[0].id,
+      };
+    }
+    return { note: `Customer photo resembles ${named}, but there is no unique match in the live catalog. Ask for the product name; do not guess.`, productId: null };
+  }
   const names = (match.candidates ?? [])
     .map((id) => IN_STOCK_WATCHES.find((watch) => watch.id === id)?.name ?? null)
     .filter((name): name is string => Boolean(name));
-  if (names.length > 0) return `Customer photo could be: ${names.join(", ")}.`;
-  if (match.otherWatch && match.otherName) return `Customer photo is a watch that is not in stock: ${match.otherName}.`;
-  return "Customer sent a photo. The watch was not identified.";
+  const candidates = names.flatMap((name) => searchCatalog(catalog, { query: name }));
+  if (candidates.length === 1) {
+    return { note: `Customer photo may match ${candidates[0].name} in the live catalog. Ask the customer to confirm the model.`, productId: candidates[0].id };
+  }
+  if (candidates.length > 1) {
+    return { note: `Customer photo has multiple possible catalog matches: ${candidates.map((product) => product.name).join(", ")}. Ask which model they mean; do not choose one.`, productId: null };
+  }
+  if (match.otherWatch) return { note: "Customer photo may show a watch outside the catalog. Ask for the product name; do not guess.", productId: null };
+  return { note: "Customer sent a photo. The watch was not identified; ask for the product name and do not guess.", productId: null };
+}
+
+function sharedPostNote(evidence: MediaEvidence[], catalog: Awaited<ReturnType<typeof loadCatalog>>) {
+  const notes: string[] = [];
+  const candidates = new Map<number, string>();
+  for (const item of evidence) {
+    if (!item.accessible) {
+      item.candidateProductIds = [];
+      notes.push("Shared post media could not be read. Ask the customer for a screenshot or product name; do not guess.");
+      continue;
+    }
+    if (item.confidence < 0.55 || !item.visibleProductName) {
+      item.candidateProductIds = [];
+      notes.push("Shared post is not a confident unique product match. Ask the customer for the product name; do not guess.");
+      continue;
+    }
+    const matches = searchCatalog(catalog, { query: item.visibleProductName });
+    item.candidateProductIds = matches.map((product) => product.id);
+    if (matches.length === 1) candidates.set(matches[0].id, matches[0].name);
+    else notes.push("Shared post does not have a unique live-catalog match. Ask for the product name; do not guess.");
+  }
+  if (candidates.size === 1) {
+    const [productId, name] = [...candidates.entries()][0];
+    notes.push(`Shared post visually suggests catalog item ${name}. Treat it as a candidate and ask for confirmation before item-specific details.`);
+    return { note: notes.join(" "), productId };
+  }
+  if (candidates.size > 1) notes.push(`Shared post has multiple catalog candidates: ${[...candidates.values()].join(", ")}. Ask which product they mean.`);
+  return { note: notes.join(" "), productId: null };
+}
+
+function nextContext(
+  current: ConversationContext,
+  input: { text: string; intent: string; needsFollowup: boolean; evidence: MediaEvidence[]; productId: number | null },
+): ConversationContext {
+  return {
+    ...current,
+    ...(input.productId ? { currentProductId: input.productId } : {}),
+    lastIntent: input.intent,
+    unresolvedQuestion: input.needsFollowup ? input.text || "Зураг" : undefined,
+    ...(input.evidence.length > 0 ? {
+      mediaEvidence: {
+        attachmentTypes: input.evidence.map((item) => item.attachmentType),
+        observations: input.evidence.flatMap((item) => item.observations),
+        candidateProductIds: [...new Set(input.evidence.flatMap((item) => item.candidateProductIds ?? []))],
+        confidence: Math.max(...input.evidence.map((item) => item.confidence), 0),
+      },
+    } : {}),
+  };
 }
 
 export async function GET(request: Request) {
@@ -116,35 +181,78 @@ async function processIncoming(
     const orderId: number | null = null;
     let customerName: string | null = claim.draft.customerName ?? null;
     let resultHandoff: Handoff | null = null;
-
+    let nextConversationContext = claim.context ?? blankConversationContext();
+    let evidence: MediaEvidence[] = [];
+    let identifiedProductId: number | null = null;
     let note: string | null = null;
-    if (imageUrl) {
-      const vision = createWatchVision();
-      let match: WatchVisionMatch | null = null;
-      if (vision) {
-        try {
-          match = await vision.identify(imageUrl);
-        } catch (error) {
-          console.warn("[instagram] vision failed", aiFailureLogContext(error));
-        }
-      }
-      note = photoNote(match);
-    }
-
-    if (text || imageUrl) {
+    if (text || message.attachments.length > 0) {
       const catalog = await loadCatalog(supabase);
       const ai = createShopAi();
-      const result = await runAiSellerTurn({
-        text,
-        catalog,
-        turns: claim.recentTurns,
-        photoNote: note,
-        complete: ai ? (request) => ai.sellerReply(request) : null,
-      });
+      if (imageUrl) {
+        const vision = createWatchVision();
+        let match: WatchVisionMatch | null = null;
+        if (vision) {
+          try {
+            match = await vision.identify(imageUrl);
+          } catch (error) {
+            console.warn("[instagram] vision failed", aiFailureLogContext(error));
+          }
+        }
+        const photo = photoNote(match, catalog);
+        note = photo.note;
+        identifiedProductId = photo.productId;
+        evidence.push({
+          attachmentType: "image",
+          accessible: Boolean(match),
+          visibleWatch: Boolean(match && (match.modelId || match.otherWatch || match.candidates?.length)),
+          observations: [photo.note],
+          confidence: match?.confidence ?? 0,
+          ...(photo.productId ? { candidateProductIds: [photo.productId] } : {}),
+        });
+      }
+      const sharedAttachments = message.attachments.filter((item) =>
+        ["share", "ig_post", "ig_reel", "reel"].includes(item.type)
+      );
+      if (ai && sharedAttachments.length > 0) {
+        try {
+          evidence = await ai.analyzeMedia(sharedAttachments, text, claim.recentTurns, claim.context);
+          const post = sharedPostNote(evidence, catalog);
+          note = [note, post.note].filter(Boolean).join(" ") || null;
+          identifiedProductId = post.productId ?? identifiedProductId;
+        } catch (error) {
+          console.warn("[instagram] shared post understanding failed", aiFailureLogContext(error));
+          note = [note, "Shared post could not be confidently matched to the catalog. Ask the customer for the product name; do not guess."]
+            .filter(Boolean).join(" ");
+        }
+      }
+      const result = !ai && imageUrl
+        ? {
+            reply: identifiedProductId
+              ? `${catalog.find((product) => product.id === identifiedProductId)?.name ?? "Энэ загвар"} байж магадгүй. Зөв загвар мөн үү?`
+              : "Зургийг нээж чадсангүй. Ямар загвар вэ?",
+            handoff: null,
+            order: null,
+            intent: "pictures",
+          }
+        : await runAiSellerTurn({
+            text,
+            catalog,
+            turns: claim.recentTurns,
+            photoNote: note,
+            context: claim.context,
+            complete: ai ? (request) => ai.sellerReply(request) : null,
+          });
       reply = result.reply;
       intent = result.intent;
       needsFollowup = Boolean(result.handoff);
       resultHandoff = result.handoff;
+      nextConversationContext = nextContext(nextConversationContext, {
+        text,
+        intent,
+        needsFollowup,
+        evidence,
+        productId: identifiedProductId,
+      });
       if (result.order) {
         draft = {
           ...draft,
@@ -181,7 +289,7 @@ async function processIncoming(
     if (resultHandoff) {
       const question = handoffQuestion(
         resultHandoff,
-        [text, imageUrl ? "Зураг" : ""].filter(Boolean).join("\n"),
+        [text, message.attachments.length > 0 ? "Зураг эсвэл shared post" : ""].filter(Boolean).join("\n"),
       );
       const notice = ownerHandoffText({
         customerLabel: customerName ? `${customerName} (${message.senderId})` : message.senderId,
@@ -216,6 +324,7 @@ async function processIncoming(
         sendStatus: sent.ok ? "sent" : "failed",
         handoff,
         metaMessageId: sent.ok ? sent.messageId : null,
+        context: nextConversationContext,
       });
     } catch (error) {
       if (sent.ok) {

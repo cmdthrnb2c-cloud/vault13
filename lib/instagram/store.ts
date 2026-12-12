@@ -3,7 +3,11 @@ import { linePrice, matchVariant, toBotCatalog } from "@/lib/instagram/catalog";
 import type { InboundInstagramMessage } from "@/lib/instagram/payload";
 import type { IgOrderRequest } from "@/lib/instagram/plan";
 import type { ConversationMessage, PlaceResult } from "@/lib/instagram/turn";
-import type { Draft } from "@/lib/instagram/types";
+import {
+  blankConversationContext,
+  type ConversationContext,
+  type Draft,
+} from "@/lib/instagram/types";
 
 type Client = SupabaseClient;
 
@@ -12,6 +16,7 @@ type ConversationRow = {
   mode: "bot" | "human";
   handedOff: boolean;
   draft: Draft;
+  context: ConversationContext;
   last_order_id: number | null;
   last_customer_message_at: string | null;
 };
@@ -19,6 +24,73 @@ type ConversationRow = {
 function asDraft(value: unknown): Draft {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return value as Draft;
+}
+
+function asFactMap(value: unknown): Record<string, string | number> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).flatMap(([key, entry]) =>
+      typeof entry === "string" || (typeof entry === "number" && Number.isFinite(entry))
+        ? [[key, entry]]
+        : []
+    ),
+  );
+}
+
+function asContext(value: unknown): ConversationContext {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return blankConversationContext();
+  }
+  const row = value as Record<string, unknown>;
+  const currentProductId = Number(row.currentProductId);
+  const selectedQuantity = Number(row.selectedQuantity);
+  const budget = Number(row.budget);
+  const mediaEvidence = row.mediaEvidence && typeof row.mediaEvidence === "object"
+    && !Array.isArray(row.mediaEvidence)
+    ? row.mediaEvidence as Record<string, unknown>
+    : null;
+  const attachmentTypes = Array.isArray(mediaEvidence?.attachmentTypes)
+    ? mediaEvidence.attachmentTypes.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  const observations = Array.isArray(mediaEvidence?.observations)
+    ? mediaEvidence.observations.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  const candidateProductIds = Array.isArray(mediaEvidence?.candidateProductIds)
+    ? mediaEvidence.candidateProductIds.flatMap((entry) => {
+        const id = Number(entry);
+        return Number.isSafeInteger(id) && id > 0 ? [id] : [];
+      })
+    : [];
+  const mediaConfidence = Number(mediaEvidence?.confidence);
+  return {
+    ...(Number.isSafeInteger(currentProductId) && currentProductId > 0
+      ? { currentProductId }
+      : {}),
+    ...(typeof row.selectedColor === "string" ? { selectedColor: row.selectedColor } : {}),
+    ...(typeof row.selectedSize === "string" ? { selectedSize: row.selectedSize } : {}),
+    ...(Number.isSafeInteger(selectedQuantity) && selectedQuantity > 0
+      ? { selectedQuantity }
+      : {}),
+    ...(Number.isSafeInteger(budget) && budget > 0 ? { budget } : {}),
+    ...(typeof row.unresolvedQuestion === "string"
+      ? { unresolvedQuestion: row.unresolvedQuestion }
+      : {}),
+    ...(typeof row.lastIntent === "string" ? { lastIntent: row.lastIntent } : {}),
+    ...(mediaEvidence
+      ? {
+          mediaEvidence: {
+            attachmentTypes,
+            observations,
+            candidateProductIds,
+            confidence: Number.isFinite(mediaConfidence) && mediaConfidence >= 0
+              ? mediaConfidence
+              : 0,
+          },
+        }
+      : {}),
+    confirmed: asFactMap(row.confirmed),
+    assumptions: asFactMap(row.assumptions),
+  };
 }
 
 function asConversation(value: unknown): ConversationRow | null {
@@ -32,6 +104,7 @@ function asConversation(value: unknown): ConversationRow | null {
     mode: row.mode === "human" ? "human" : "bot",
     handedOff: row.handed_off === true,
     draft: asDraft(row.draft),
+    context: asContext(row.context),
     last_order_id: Number.isSafeInteger(lastOrderId) && lastOrderId > 0 ? lastOrderId : null,
     last_customer_message_at: typeof row.last_customer_message_at === "string"
       ? row.last_customer_message_at
@@ -42,7 +115,7 @@ function asConversation(value: unknown): ConversationRow | null {
 async function findConversation(supabase: Client, igUserId: string) {
   const { data, error } = await supabase
     .from("ig_conversations")
-    .select("id, mode, handed_off, draft, last_order_id, last_customer_message_at")
+    .select("id, mode, handed_off, draft, context, last_order_id, last_customer_message_at")
     .eq("ig_user_id", igUserId)
     .maybeSingle();
   if (error) throw error;
@@ -99,6 +172,7 @@ export type ClaimedConversation = {
   lastCustomerMessageAt: string | null;
   lastBotReply: string | null;
   recentTurns: { role: "customer" | "bot"; text: string }[];
+  context: ConversationContext;
 };
 
 async function recentConversationTurns(supabase: Client, conversationId: number) {
@@ -146,7 +220,7 @@ export async function claimCustomerMessage(
         last_customer_message_at: receivedAt,
         last_message_preview: (message.text || "Зураг").slice(0, 180),
       })
-      .select("id, mode, handed_off, draft, last_order_id, last_customer_message_at")
+      .select("id, mode, handed_off, draft, context, last_order_id, last_customer_message_at")
       .single();
 
     if (inserted.error?.code === "23505") {
@@ -181,6 +255,7 @@ export async function claimCustomerMessage(
       lastCustomerMessageAt: conversation.last_customer_message_at,
       lastBotReply: null,
       recentTurns: [],
+      context: conversation.context,
     };
   }
   if (messageInsert.error) throw messageInsert.error;
@@ -206,6 +281,7 @@ export async function claimCustomerMessage(
     lastCustomerMessageAt: lastAt,
     lastBotReply: await latestBotReply(supabase, conversation.id),
     recentTurns: await recentConversationTurns(supabase, conversation.id),
+    context: conversation.context,
   };
 }
 
@@ -325,6 +401,7 @@ export async function saveBotTurn(
       notifyError: string | null;
     } | null;
     metaMessageId?: string | null;
+    context?: ConversationContext;
   }
 ) {
   const now = new Date().toISOString();
@@ -336,6 +413,7 @@ export async function saveBotTurn(
   };
   if (input.orderId) updates.last_order_id = input.orderId;
   if (input.customerName) updates.customer_name = input.customerName;
+  if (input.context) updates.context = input.context;
   if (input.handoff) {
     updates.handed_off = true;
     updates.handoff_reason = input.handoff.reason;

@@ -4,7 +4,7 @@ import type { BotProduct } from "@/lib/instagram/catalog";
 import { linePrice } from "@/lib/instagram/catalog";
 import { STAFF_HANDOFF, type Handoff, type HandoffReason } from "@/lib/instagram/handoff";
 import { SELLER_TEMPERATURE } from "@/lib/instagram/ai";
-import type { ConversationTurn } from "@/lib/instagram/types";
+import type { ConversationContext, ConversationTurn } from "@/lib/instagram/types";
 
 export const STAFF_LINE = STAFF_HANDOFF;
 export const SELLER_SITE = "https://vault13-production.up.railway.app";
@@ -44,6 +44,8 @@ export function sellerSystemPrompt(knowledge: string) {
     "Never invent a price, stock count, date, or spec.",
     "The section \"Latest owner-confirmed facts\" overrides any older line in this knowledge.",
     "Live catalog rows in the user message win over the knowledge file for price and stock.",
+    "Conversation context and recent turns help resolve short follow-ups only. They are not new product facts; verify any product id against the live catalog and ask one clear question when the reference is uncertain.",
+    "Photo and shared-post notes are visual observations, not product confirmation. Only mention a catalog candidate as a possibility and ask the customer to confirm it before giving item-specific details. If the note says the match is unclear, ask for the product name and do not guess.",
     "Only Omega Seamaster Diver 300M is automatic. Casio and BOSS are quartz. Any other movement: hand off, do not guess.",
     "Never say эзэн. Never claim authenticity, оригинал, or жинхэнэ.",
     "Never mention prepayment. Never quote a delivery fee number.",
@@ -61,6 +63,7 @@ export function sellerUserPayload(input: {
   turns: ConversationTurn[];
   catalog: BotProduct[];
   photoNote?: string | null;
+  context?: ConversationContext;
 }) {
   const catalog = input.catalog.slice(0, 40).map((product) => ({
     name: product.name,
@@ -74,6 +77,19 @@ export function sellerUserPayload(input: {
       role: turn.role,
       text: turn.text.slice(0, 300),
     })),
+    conversationContext: input.context ? {
+      ...(input.context.currentProductId ? { currentProductId: input.context.currentProductId } : {}),
+      ...(input.context.lastIntent ? { lastIntent: input.context.lastIntent } : {}),
+      ...(input.context.unresolvedQuestion ? { unresolvedQuestion: input.context.unresolvedQuestion.slice(0, 200) } : {}),
+      ...(input.context.mediaEvidence ? {
+        mediaEvidence: {
+          attachmentTypes: input.context.mediaEvidence.attachmentTypes.slice(0, 4),
+          observations: input.context.mediaEvidence.observations.slice(0, 6).map((item) => item.slice(0, 160)),
+          candidateProductIds: input.context.mediaEvidence.candidateProductIds.slice(0, 4),
+          confidence: input.context.mediaEvidence.confidence,
+        },
+      } : {}),
+    } : null,
     liveCatalog: catalog,
   });
 }
@@ -188,6 +204,7 @@ export async function runAiSellerTurn(input: {
   catalog: BotProduct[];
   turns?: ConversationTurn[];
   photoNote?: string | null;
+  context?: ConversationContext;
   complete: ((request: { system: string; user: string }) => Promise<string | null>) | null;
 }): Promise<SellerResult> {
   const summary = [input.photoNote, input.text].filter(Boolean).join("\n").slice(0, 300) || "зураг";
@@ -200,6 +217,7 @@ export async function runAiSellerTurn(input: {
       turns: input.turns ?? [],
       catalog: input.catalog,
       photoNote: input.photoNote,
+      context: input.context,
     }),
   };
   let raw: string | null = null;

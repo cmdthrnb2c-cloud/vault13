@@ -10,9 +10,11 @@ function clientFor(options: {
   productId?: number | null;
 }) {
   const inserts: Record<string, unknown>[] = [];
+  const updates: Record<string, unknown>[] = [];
   const insertErrors = [...(options.insertErrors ?? [null])];
   const table = {
-    update() {
+    update(row: Record<string, unknown>) {
+      updates.push({ ...row });
       return { eq: async () => ({ error: null }) };
     },
     insert(row: Record<string, unknown>) {
@@ -32,6 +34,7 @@ function clientFor(options: {
   };
   return {
     inserts,
+    updates,
     client: { from: () => table } as unknown as SupabaseClient,
   };
 }
@@ -69,6 +72,25 @@ describe("saving a bot turn without the product column", () => {
     const db = clientFor({ insertErrors: [{ code: "23502", message: "null value in column \"body\"" }] });
     await expect(saveBotTurn(db.client, turn)).rejects.toMatchObject({ code: "23502" });
     expect(db.inserts).toHaveLength(1);
+  });
+
+  it("persists structured conversation context with the bot turn", async () => {
+    const db = clientFor({});
+    const context = {
+      currentProductId: 12,
+      budget: 300000,
+      unresolvedQuestion: "What is the price?",
+      confirmed: { productId: 12 },
+      assumptions: { color: "black" },
+    };
+
+    await saveBotTurn(db.client, {
+      ...turn,
+      context,
+    });
+
+    expect(db.updates).toHaveLength(1);
+    expect(db.updates[0]?.context).toEqual(context);
   });
 });
 

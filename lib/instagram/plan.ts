@@ -92,6 +92,7 @@ type Selection =
 const QUESTION_INTENTS = new Set<IntentName>([
   "greet", "price", "availability", "colors", "sizes", "pictures",
   "warranty", "quality", "delivery", "water_resistance",
+  "compare", "complaint", "change_order", "followup", "general",
 ]);
 
 export function instagramIdempotencyKey(draftId: string) {
@@ -1121,6 +1122,27 @@ function correctionReply(product: BotProduct | null) {
   return `Уучлаарай, «${product.name}» одоо дууссан${priceText}.`;
 }
 
+function compareReply(catalog: BotProduct[], queries: string[]) {
+  const products = queries.flatMap((query) => {
+    const matches = findProducts(catalog, {
+      productQuery: query,
+      category: null,
+      color: null,
+    });
+    return matches.length === 1 ? [matches[0]] : [];
+  });
+  if (products.length !== 2 || products[0].id === products[1].id) {
+    return "Харьцуулах хоёр барааны нэрийг бичээрэй. Жишээ: Omega ба Rolex.";
+  }
+  const lines = products.map((product) => {
+    const price = linePrice(product);
+    const priceText = price ? formatMnt(price) : "үнэ системд алга";
+    const state = isPurchasable(product) ? "бэлэн" : "дууссан";
+    return `«${product.name}» — ${priceText}, ${state}.`;
+  });
+  return [...lines, "Аль загварыг сонгох вэ?"].join("\n");
+}
+
 function dedupeLines(reply: string) {
   const seen = new Set<string>();
   const lines: string[] = [];
@@ -1161,6 +1183,11 @@ function buildTurn(input: {
     !slots.productQuery &&
     slots.intent !== "greet" &&
     slots.intent !== "handoff" &&
+    slots.intent !== "compare" &&
+    slots.intent !== "complaint" &&
+    slots.intent !== "change_order" &&
+    slots.intent !== "followup" &&
+    slots.intent !== "general" &&
     !isWatchBrowse(slots) &&
     !asksFaq(input.text)
   ) {
@@ -1211,6 +1238,51 @@ function buildTurn(input: {
   const current = draft.productId
     ? input.catalog.find((product) => product.id === draft.productId) ?? null
     : null;
+
+  if (slots.intent === "compare") {
+    return {
+      ...shell("compare", draft),
+      reply: compareReply(input.catalog, slots.compareQueries),
+    };
+  }
+
+  if (slots.intent === "complaint") {
+    return {
+      ...shell("complaint", draft),
+      needsFollowup: true,
+      reply: current
+        ? `Уучлаарай, «${current.name}»-ийн асуудлыг ойлголоо. Ямар асуудал гарсан бэ?`
+        : "Уучлаарай, асуудлыг ойлголоо. Аль бараа, ямар асуудал гарсан бэ?",
+    };
+  }
+
+  if (slots.intent === "change_order") {
+    return {
+      ...shell("change_order", draft),
+      needsFollowup: true,
+      reply: draft.awaiting
+        ? "Ямар зүйлийг солих вэ? Өнгө, размер, тоо, хаяг эсвэл хүргэлтийг хэлээрэй."
+        : "Аль захиалгыг солих вэ? Барааны нэр, өнгө, размер, тоог бичээрэй.",
+    };
+  }
+
+  if (slots.intent === "general") {
+    return {
+      ...shell("general", draft),
+      reply: "Сайн байна уу. Юу сонирхож байна? Үнэ, бэлэн эсэх, зураг, хүргэлт эсвэл захиалга гээд бичээрэй.",
+    };
+  }
+
+  if (slots.intent === "followup") {
+    return {
+      ...shell("followup", draft),
+      needsFollowup: true,
+      reply: current
+        ? `«${current.name}»-ийн талаар юу асуух вэ? Үнэ, бэлэн эсэх, өнгө, размер эсвэл зураг гэж бичээрэй.`
+        : "Аль барааны талаар асуух вэ? Нэрийг нь бичээрэй.",
+    };
+  }
+
   if (!draft.awaiting && isCorrection(input.text)) {
     return {
       ...shell("availability", draft),

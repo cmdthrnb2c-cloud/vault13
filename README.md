@@ -74,8 +74,9 @@ Run these in the Supabase SQL editor, in order, after the checkout and color/siz
 2. `supabase/migrations/20261205160000_instagram_handoff.sql`
 3. `supabase/migrations/20261205170000_instagram_comments.sql`
 4. `supabase/migrations/20261208120000_instagram_message_product.sql`
+5. `supabase/migrations/20261210120000_instagram_conversation_context.sql`
 
-The second file only adds handoff columns. The third only adds a table of comment ids so a repeated delivery does not reply twice.
+The second file only adds handoff columns. The third only adds a table of comment ids so a repeated delivery does not reply twice. The fifth adds structured context to each Instagram conversation.
 
 To find the personal account id: message the business Instagram from the personal account, open `/admin/instagram`, and copy the sender id shown there into `OWNER_INSTAGRAM_USER_ID`. Send that personal message at least once every 24 hours so the handoff DM can be delivered. If the window is closed, the chat still appears at the top of `/admin/instagram` until you press “Бот үргэлжлүүлнэ”.
 
