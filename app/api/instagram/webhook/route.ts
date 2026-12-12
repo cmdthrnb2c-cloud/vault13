@@ -32,8 +32,7 @@ import {
   saveBotTurn,
 } from "@/lib/instagram/store";
 import { BURST_HOLD_MS, mergeBurstMessages, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
-import { runAiSellerTurn, STAFF_LINE } from "@/lib/instagram/seller-turn";
-import { IN_STOCK_WATCHES } from "@/lib/instagram/store-facts";
+import { ASK_PHOTO_MODEL, describeCustomerPhoto, directIntroFromPhoto, runAiSellerTurn, STAFF_LINE } from "@/lib/instagram/seller-turn";
 import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
 import { botMayReply } from "@/lib/instagram/window";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
@@ -43,35 +42,6 @@ import { advanceConversationContext } from "@/lib/instagram/context";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-
-function photoNote(match: WatchVisionMatch | null, catalog: Awaited<ReturnType<typeof loadCatalog>>) {
-  if (!match) return { note: "Customer sent a photo. The watch was not identified; ask for the product name and do not guess.", productId: null };
-  const named = match.modelId
-    ? IN_STOCK_WATCHES.find((watch) => watch.id === match.modelId)?.name ?? null
-    : null;
-  if (named) {
-    const products = searchCatalog(catalog, { query: named });
-    if (products.length === 1) {
-      return {
-        note: `Customer photo visually suggests the catalog item ${products[0].name}. Treat this as a candidate, say it may be that item, and ask for confirmation before giving item-specific details.`,
-        productId: products[0].id,
-      };
-    }
-    return { note: `Customer photo resembles ${named}, but there is no unique match in the live catalog. Ask for the product name; do not guess.`, productId: null };
-  }
-  const names = (match.candidates ?? [])
-    .map((id) => IN_STOCK_WATCHES.find((watch) => watch.id === id)?.name ?? null)
-    .filter((name): name is string => Boolean(name));
-  const candidates = names.flatMap((name) => searchCatalog(catalog, { query: name }));
-  if (candidates.length === 1) {
-    return { note: `Customer photo may match ${candidates[0].name} in the live catalog. Ask the customer to confirm the model.`, productId: candidates[0].id };
-  }
-  if (candidates.length > 1) {
-    return { note: `Customer photo has multiple possible catalog matches: ${candidates.map((product) => product.name).join(", ")}. Ask which model they mean; do not choose one.`, productId: null };
-  }
-  if (match.otherWatch) return { note: "Customer photo may show a watch outside the catalog. Ask for the product name; do not guess.", productId: null };
-  return { note: "Customer sent a photo. The watch was not identified; ask for the product name and do not guess.", productId: null };
-}
 
 function sharedPostNote(evidence: MediaEvidence[], catalog: Awaited<ReturnType<typeof loadCatalog>>) {
   const notes: string[] = [];
@@ -271,6 +241,7 @@ async function processIncoming(
     let nextConversationContext = claim.context ?? blankConversationContext();
     let evidence: MediaEvidence[] = [];
     let identifiedProductId: number | null = null;
+    let photoProductId: number | null = null;
     let note: string | null = null;
     if (message.referral) {
       const parts = [message.referral.source, message.referral.type].filter(Boolean);
@@ -290,9 +261,10 @@ async function processIncoming(
             console.warn("[instagram] vision failed", aiFailureLogContext(error));
           }
         }
-        const photo = photoNote(match, catalog);
+        const photo = describeCustomerPhoto(match, catalog);
         note = photo.note;
         identifiedProductId = photo.productId;
+        photoProductId = photo.identified ? photo.productId : null;
         evidence.push({
           attachmentType: "image",
           accessible: Boolean(match),
@@ -359,12 +331,10 @@ async function processIncoming(
       }
       const result = !ai && imageUrl
         ? {
-            reply: identifiedProductId
-              ? `${catalog.find((product) => product.id === identifiedProductId)?.name ?? "Энэ загвар"} байж магадгүй. Зөв загвар мөн үү?`
-              : "Зургийг нээж чадсангүй. Ямар загвар вэ?",
+            reply: directIntroFromPhoto(note, catalog) ?? ASK_PHOTO_MODEL,
             handoff: null,
             order: null,
-            intent: "pictures",
+            intent: "availability",
           }
         : await runAiSellerTurn({
             text,
@@ -384,6 +354,7 @@ async function processIncoming(
         needsFollowup,
         evidence,
         productId: identifiedProductId,
+        rememberProduct: photoProductId != null && identifiedProductId === photoProductId,
       });
       if (result.order) {
         draft = {

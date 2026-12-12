@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ASK_PHOTO_MODEL } from "@/lib/instagram/seller-turn";
 
 const state = vi.hoisted(() => ({
   saveError: null as Error | null,
@@ -170,7 +171,7 @@ describe("webhook after the Instagram reply is sent", () => {
     await runDeferredWork();
     expect(sendInstagramReply).toHaveBeenCalledWith(expect.objectContaining({
       recipientId: "17840000000000001",
-      text: expect.stringContaining("Зургийг нээж чадсангүй"),
+      text: ASK_PHOTO_MODEL,
     }));
     expect(sendOwnerHandoff).not.toHaveBeenCalled();
     expect(saveBotTurn).toHaveBeenCalledWith(
