@@ -151,8 +151,10 @@ export async function POST(request: Request) {
       humanAgent: window === "human_agent" && humanAgentEnabled(),
     });
     const now = new Date().toISOString();
+    const messageId = sent.ok ? sent.messageId : null;
     await supabase.from("ig_messages").insert({
       conversation_id: conversationId,
+      ...(messageId ? { meta_message_id: messageId } : {}),
       direction: "out",
       sender: "admin",
       body: text,

@@ -35,6 +35,8 @@ import {
   saveBotTurn,
 } from "@/lib/instagram/store";
 import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, isDanglingWatchReference, mergeBurstMessages, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
+import { ASK_WHICH_PRODUCT, customerExplicitlyWantsStaff, isGenericAdPrompt, isUnclearCustomerMessage } from "@/lib/instagram/handoff-policy";
+import { loadOwnerReplyExamples } from "@/lib/instagram/owner-examples";
 import { ASK_PHOTO_MODEL, customerExplicitlyOrdering, describeCustomerPhoto, directIntroFromPhoto, runAiSellerTurn, STAFF_LINE } from "@/lib/instagram/seller-turn";
 import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
 import { botMayReply } from "@/lib/instagram/window";
@@ -339,6 +341,7 @@ async function processIncoming(
             .filter(Boolean).join(" ");
         }
       }
+      const ownerExamples = await loadOwnerReplyExamples(supabase);
       const result = !ai && imageUrl
         ? {
             reply: directIntroFromPhoto(note, catalog) ?? ASK_PHOTO_MODEL,
@@ -352,6 +355,7 @@ async function processIncoming(
             turns: claim.recentTurns,
             photoNote: note,
             context: claim.context,
+            ownerExamples,
             complete: ai ? (request) => ai.sellerReply(request) : null,
           });
       reply = result.reply;
@@ -379,10 +383,19 @@ async function processIncoming(
     }
 
     if (!reply) {
-      reply = STAFF_LINE;
-      intent = "handoff";
-      needsFollowup = true;
-      resultHandoff = { reason: "unanswered", summary: text.slice(0, 300) || "хоосон" };
+      const unclear = !customerExplicitlyWantsStaff(text)
+        && (isGenericAdPrompt(text) || isUnclearCustomerMessage(text) || !text);
+      if (unclear) {
+        reply = ASK_WHICH_PRODUCT;
+        intent = "unknown";
+        needsFollowup = false;
+        resultHandoff = null;
+      } else {
+        reply = STAFF_LINE;
+        intent = "handoff";
+        needsFollowup = true;
+        resultHandoff = { reason: "unanswered", summary: text.slice(0, 300) || "хоосон" };
+      }
     }
 
     if (!shouldSendBotReply(reply, claim.lastBotReply)) return;
@@ -506,9 +519,11 @@ async function processComment(
   try {
     const catalog = await loadCatalog(supabase);
     const ai = createShopAi();
+    const ownerExamples = await loadOwnerReplyExamples(supabase);
     const result = await runAiSellerTurn({
       text: comment.text,
       catalog,
+      ownerExamples,
       complete: ai ? (request) => ai.sellerReply(request) : null,
     });
     const publicReply = buildPublicCommentReply(result.reply, publicPricesEnabled());

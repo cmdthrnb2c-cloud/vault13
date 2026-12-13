@@ -520,20 +520,33 @@ export async function pauseConversationAfterHumanReply(
 
   if (input.isEcho) {
     const pendingSince = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+    const body = input.text.slice(0, 1000);
     const { data: pendingBotReply, error: pendingError } = await supabase
       .from("ig_messages").select("id")
       .eq("conversation_id", conversation.id)
       .eq("direction", "out")
       .eq("sender", "bot")
       .eq("send_status", "stored")
-      .eq("body", input.text.slice(0, 1000))
+      .eq("body", body)
       .gte("created_at", pendingSince)
       .limit(1)
       .maybeSingle();
     if (pendingError) throw pendingError;
     if (pendingBotReply) return;
-    if (!input.appId || !input.ownAppId) return;
+    const { data: recentBotReply, error: recentError } = await supabase
+      .from("ig_messages").select("id")
+      .eq("conversation_id", conversation.id)
+      .eq("direction", "out")
+      .eq("sender", "bot")
+      .eq("body", body)
+      .gte("created_at", pendingSince)
+      .limit(1)
+      .maybeSingle();
+    if (recentError) throw recentError;
+    if (recentBotReply) return;
   }
+
+  if (input.appId && input.ownAppId && input.appId === input.ownAppId) return;
 
   const now = new Date();
   const until = new Date(now.getTime() + HUMAN_REPLY_PAUSE_MS).toISOString();

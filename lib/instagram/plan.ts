@@ -24,6 +24,7 @@ import {
   unknownProductPurchaseReply,
   type Handoff,
 } from "@/lib/instagram/handoff";
+import { ASK_WHICH_PRODUCT, isGenericAdPrompt } from "@/lib/instagram/handoff-policy";
 import {
   coversWatchMarkers,
   IN_STOCK_WATCHES,
@@ -1221,6 +1222,13 @@ function buildTurn(input: {
       needsFollowup: true,
       reply: HUMAN_REPLY,
       handoff: { reason: "human", summary: input.text.slice(0, 300) },
+    };
+  }
+
+  if (isGenericAdPrompt(rawText)) {
+    return {
+      ...shell("unknown", draft),
+      reply: ASK_WHICH_PRODUCT,
     };
   }
 

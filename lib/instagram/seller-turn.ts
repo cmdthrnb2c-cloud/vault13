@@ -10,10 +10,22 @@ import {
   SOFT_ORDER_CTA,
 } from "@/lib/instagram/faq";
 import { STAFF_HANDOFF, type Handoff, type HandoffReason } from "@/lib/instagram/handoff";
-import { normalizeCustomerText } from "@/lib/instagram/latin";
+import {
+  ASK_WHICH_PRODUCT,
+  asksAuthenticity,
+  asksComplaint,
+  asksUnconfirmedMovement,
+  asksUnknownPurchase,
+  customerExplicitlyWantsStaff,
+  isAgreedStaffCase,
+  isGenericAdPrompt,
+  isUnclearCustomerMessage,
+} from "@/lib/instagram/handoff-policy";
+import { customerWroteLatin, normalizeCustomerText } from "@/lib/instagram/latin";
 import { formatMnt } from "@/lib/instagram/money";
+import { ownerExamplesPrompt, type OwnerReplyExample } from "@/lib/instagram/owner-examples";
 import { SELLER_TEMPERATURE } from "@/lib/instagram/ai";
-import { IN_STOCK_WATCHES } from "@/lib/instagram/store-facts";
+import { IN_STOCK_WATCHES, matchFallbackPrice } from "@/lib/instagram/store-facts";
 import type { ConversationContext, ConversationTurn } from "@/lib/instagram/types";
 import {
   WATCH_VISION_CANDIDATE_MIN,
@@ -25,6 +37,7 @@ export const STAFF_LINE = STAFF_HANDOFF;
 export const SELLER_SITE = ORDER_WEBSITE;
 export const ASK_WHICH_WATCH = "Аль загвар болохыг хэлээч, эсвэл зургаа явуулаарай.";
 export const ASK_PHOTO_MODEL = "Зургийг сайн таньсангүй. Ямар загвар болохыг бичээд өгөөч?";
+export { ASK_WHICH_PRODUCT };
 
 const REASONS: HandoffReason[] = ["out_of_stock", "unknown_product", "manual_order", "human", "unanswered"];
 
@@ -51,7 +64,7 @@ export function loadVaultKnowledge() {
   return knowledgeCache;
 }
 
-export function sellerSystemPrompt(knowledge: string) {
+export function sellerSystemPrompt(knowledge: string, ownerExamples: OwnerReplyExample[] = []) {
   return [
     "You are the person who sells watches for VAULT13 on Instagram DM.",
     "You write every customer reply yourself. Understand Mongolian Cyrillic, Mongolian Latin, English, and short names (Pepsi, Starbucks, PRX, Gold).",
@@ -75,12 +88,17 @@ export function sellerSystemPrompt(knowledge: string) {
     `On a later turn, after a previous reply already showed the price, if they have not explicitly said they want to order (авъя, захиалъя), include this exact sentence once: ${SOFT_ORDER_CTA} Also tell them they can order at the website.`,
     `Use "${DIRECT_ADDRESS_ASK}" without "Та захиалах бол" only after they explicitly want to order, and only once the price was already sent.`,
     "If they already left a phone number and an address, do not ask for them again.",
-    `If you do not know, set handoff and use this exact reply: ${STAFF_LINE}`,
-    "Never send that staff sentence for an unidentified photo, a model confirmation, or a short «do you have this» message.",
+    "Hand off only when they explicitly ask for a person, or the question is an agreed staff case: unconfirmed movement (anything except Omega automatic, Casio quartz, and BOSS quartz), authenticity, a complaint or damaged item, or a stock, price, or custom-order exception the catalog does not cover.",
+    `For those cases set handoff and use this exact reply: ${STAFF_LINE}`,
+    "Never hand off because a message is vague, in English, or a Meta ad button such as \"Can I learn more about your business?\" or \"Can you check the price of a product?\".",
+    `When the product is not identified, ask which product in one warm Mongolian sentence: ${ASK_WHICH_PRODUCT}`,
+    "Never send the staff sentence for an unidentified photo, a model confirmation, a short «do you have this» message, or a vague message.",
+    "If ownerExamples are present, learn the owner's concise friendly tone and the product they named. Always answer in warm Mongolian Cyrillic. Tissot-300k means Tissot at 300,000₮. Catalog prices and these rules override the examples. Never copy a phone, address, bank account, or customer name.",
+    ownerExamplesPrompt(ownerExamples),
     "Return JSON only: {\"reply\":\"...\",\"handoff\":null|{\"reason\":\"unanswered\"|\"unknown_product\"|\"out_of_stock\"|\"manual_order\"|\"human\"},\"order\":null|{\"model\":string|null,\"name\":string|null,\"phone\":string|null,\"address\":string|null,\"price\":number|null}}.",
     "",
     knowledge,
-  ].join("\n");
+  ].filter((line) => line !== "").join("\n");
 }
 
 export function sellerUserPayload(input: {
@@ -89,6 +107,7 @@ export function sellerUserPayload(input: {
   catalog: BotProduct[];
   photoNote?: string | null;
   context?: ConversationContext;
+  ownerExamples?: OwnerReplyExample[];
 }) {
   const catalog = input.catalog.slice(0, 40).map((product) => {
     const price = linePrice(product);
@@ -121,15 +140,27 @@ export function sellerUserPayload(input: {
       } : {}),
     } : null,
     liveCatalog: catalog,
+    ...(input.ownerExamples && input.ownerExamples.length > 0
+      ? { ownerExamples: input.ownerExamples.slice(0, 6) }
+      : {}),
   });
 }
 
-function staff(summary: string): SellerResult {
+function staff(summary: string, reason: HandoffReason = "unanswered"): SellerResult {
   return {
     reply: STAFF_LINE,
-    handoff: { reason: "unanswered", summary: summary.slice(0, 300) },
+    handoff: { reason, summary: summary.slice(0, 300) },
     order: null,
     intent: "handoff",
+  };
+}
+
+function askWhichProduct(): SellerResult {
+  return {
+    reply: ASK_WHICH_PRODUCT,
+    handoff: null,
+    order: null,
+    intent: "unknown",
   };
 }
 
@@ -219,7 +250,15 @@ function movementAllowed(reply: string) {
   return /casio|касио|boss|босс/i.test(reply);
 }
 
+export function expandAllowedThousands(reply: string, allowed: Set<number>) {
+  return reply.replace(/\b(\d{2,3})\s*k\b/gi, (full, digits: string) => {
+    const value = Number(digits) * 1000;
+    return allowed.has(value) ? formatMnt(value) : full;
+  });
+}
+
 export function guardSellerReply(reply: string, allowed: Set<number>, summary: string): SellerResult | null {
+  if (/\b\d{2,3}\s*k\b/i.test(reply)) return staff(summary);
   if (/эзэн/i.test(reply)) return staff(summary);
   if (/урьдчилгаа|урьдчилж/i.test(reply)) return staff(summary);
   if (/(?:10|15|20)\s*[,.\s]?\s*000\s*₮/.test(reply)) return staff(summary);
@@ -366,9 +405,55 @@ export function customerExplicitlyOrdering(text: string, turns: { role: string; 
   return /(авъя|авья|авмаар|захиалъя|захиална|захиалая|\bbuy\b|i want to buy)/.test(normalized);
 }
 
-function customerAskedForStaff(text: string) {
-  const normalized = normalizeCustomerText(text);
-  return /(хүнтэй|хүнээр|эзэнтэй|оператор|operator|менежер|холбогд|холбооч|жинхэнэ|оригинал|authentic)/.test(normalized);
+function productHint(input: {
+  text: string;
+  catalog: BotProduct[];
+  photoNote?: string | null;
+  context?: ConversationContext;
+}) {
+  const photo = watchNameFromPhotoNote(input.photoNote ?? null);
+  const current = input.context?.currentProductId
+    ? input.catalog.find((product) => product.id === input.context?.currentProductId)?.name ?? null
+    : null;
+  return [photo, current].filter(Boolean).join(" ") || null;
+}
+
+function forcedStaffTurn(input: {
+  text: string;
+  catalog: BotProduct[];
+  photoNote?: string | null;
+  context?: ConversationContext;
+}): SellerResult | null {
+  const summary = input.text.slice(0, 300);
+  if (customerExplicitlyWantsStaff(input.text)) return staff(summary, "human");
+  if (asksUnconfirmedMovement(input.text, productHint(input))) return staff(summary);
+  if (asksAuthenticity(input.text) || asksComplaint(input.text)) return staff(summary);
+  if (asksUnknownPurchase(input.text, input.catalog)) return staff(summary, "unknown_product");
+  return null;
+}
+
+function shouldAskWhichProduct(input: {
+  text: string;
+  catalog: BotProduct[];
+  photoNote?: string | null;
+  context?: ConversationContext;
+}) {
+  if (photoIsIdentified(input.photoNote)) return false;
+  if (customerExplicitlyWantsStaff(input.text) || isAgreedStaffCase(input.text, input.catalog, productHint(input))) {
+    return false;
+  }
+  return isGenericAdPrompt(input.text);
+}
+
+function groundedLatinReply(reply: string, catalog: BotProduct[]) {
+  if (!customerWroteLatin(reply)) return null;
+  const fallback = matchFallbackPrice(reply);
+  if (!fallback) return ASK_WHICH_PRODUCT;
+  const hits = searchCatalog(catalog, { query: fallback.label });
+  const product = hits.length === 1 ? catalog.find((item) => item.id === hits[0].id) ?? null : null;
+  const catalogPrice = product ? linePrice(product) : null;
+  const price = catalogPrice && catalogPrice > 0 ? catalogPrice : fallback.price;
+  return `${product?.name ?? fallback.label} — ${formatMnt(price)}.`;
 }
 
 export function formatBareTugrik(reply: string) {
@@ -382,13 +467,18 @@ export function prematureClarification(input: {
   text: string;
   photoNote?: string | null;
   reply: string;
+  catalog?: BotProduct[];
+  hint?: string | null;
 }) {
-  if (input.reply.trim() !== STAFF_LINE || customerAskedForStaff(input.text)) return null;
+  if (input.reply.trim() !== STAFF_LINE) return null;
+  if (customerExplicitlyWantsStaff(input.text)) return null;
+  if (isAgreedStaffCase(input.text, input.catalog ?? [], input.hint ?? null)) return null;
   if (photoIsIdentified(input.photoNote)) return null;
   const named = watchNameFromPhotoNote(input.photoNote ?? null);
   if (named) return `${named} байж магадгүй байна. Энэ мөн үү?`;
   if (photoWasUnidentified(input.photoNote ?? null)) return ASK_PHOTO_MODEL;
   if (isDanglingWatchReference(input.text)) return ASK_WHICH_WATCH;
+  if (isGenericAdPrompt(input.text) || isUnclearCustomerMessage(input.text)) return ASK_WHICH_PRODUCT;
   return null;
 }
 
@@ -471,25 +561,49 @@ export function shapeCustomerReply(input: {
   return { reply: next.replace(/\s{2,}/g, " ").trim(), handoff: input.handoff };
 }
 
+function unclearWithoutModel(input: {
+  text: string;
+  catalog: BotProduct[];
+  photoNote?: string | null;
+  context?: ConversationContext;
+}) {
+  if (photoWasUnidentified(input.photoNote ?? null) && !input.text.trim()) {
+    return {
+      reply: ASK_PHOTO_MODEL,
+      handoff: null,
+      order: null,
+      intent: "availability",
+    } satisfies SellerResult;
+  }
+  if (shouldAskWhichProduct(input) || isUnclearCustomerMessage(input.text)) return askWhichProduct();
+  return null;
+}
+
 export async function runAiSellerTurn(input: {
   text: string;
   catalog: BotProduct[];
   turns?: ConversationTurn[];
   photoNote?: string | null;
   context?: ConversationContext;
+  ownerExamples?: OwnerReplyExample[];
   complete: ((request: { system: string; user: string }) => Promise<string | null>) | null;
 }): Promise<SellerResult> {
   const summary = [input.photoNote, input.text].filter(Boolean).join("\n").slice(0, 300) || "зураг";
-  if (!input.complete) return staff(summary);
+  const forced = forcedStaffTurn(input);
+  if (forced) return forced;
+  if (shouldAskWhichProduct(input)) return askWhichProduct();
+  if (!input.complete) return unclearWithoutModel(input) ?? staff(summary);
   const knowledge = loadVaultKnowledge();
+  const ownerExamples = input.ownerExamples ?? [];
   const request = {
-    system: sellerSystemPrompt(knowledge),
+    system: sellerSystemPrompt(knowledge, ownerExamples),
     user: sellerUserPayload({
       text: input.text,
       turns: input.turns ?? [],
       catalog: input.catalog,
       photoNote: input.photoNote,
       context: input.context,
+      ownerExamples,
     }),
   };
   let raw: string | null = null;
@@ -497,7 +611,7 @@ export async function runAiSellerTurn(input: {
     raw = await input.complete(request);
   } catch (error) {
     console.warn("[instagram] seller reply failed", error instanceof Error ? error.message : "error");
-    return staff(summary);
+    return unclearWithoutModel(input) ?? staff(summary);
   }
   const parsed = parseSellerJson(raw);
   const identifiedReply = directIntroFromPhoto(input.photoNote, input.catalog);
@@ -513,10 +627,12 @@ export async function runAiSellerTurn(input: {
       });
       return { reply: shaped.reply, handoff: null, order: null, intent: "availability" };
     }
-    return staff(summary);
+    return unclearWithoutModel(input) ?? staff(summary);
   }
-  const blocked = guardSellerReply(parsed.reply, allowedPrices(knowledge, input.catalog), summary);
-  const formatted = formatBareTugrik(parsed.reply);
+  const allowed = allowedPrices(knowledge, input.catalog);
+  const modelReply = expandAllowedThousands(parsed.reply, allowed);
+  const blocked = guardSellerReply(modelReply, allowed, summary);
+  const formatted = formatBareTugrik(modelReply);
   const modelCoversWatch = Boolean(
     identifiedReply
     && identifiedName
@@ -534,16 +650,34 @@ export async function runAiSellerTurn(input: {
     return { reply: shaped.reply, handoff: null, order: null, intent: "availability" };
   }
   if (blocked) return blocked;
+  const latin = groundedLatinReply(modelReply, input.catalog);
+  if (latin) {
+    if (latin === ASK_WHICH_PRODUCT) return askWhichProduct();
+    const shaped = shapeCustomerReply({
+      reply: latin,
+      text: input.text,
+      turns: input.turns ?? [],
+      order: null,
+      handoff: null,
+    });
+    return { reply: shaped.reply, handoff: null, order: null, intent: "availability" };
+  }
+  const hint = productHint(input);
   const clarification = prematureClarification({
     text: input.text,
     photoNote: input.photoNote,
-    reply: parsed.reply,
+    reply: modelReply,
+    catalog: input.catalog,
+    hint,
   });
   if (clarification) {
     return { reply: clarification, handoff: null, order: null, intent: "availability" };
   }
   let handoff = parsed.handoff;
   const order = parsed.order;
+  if ((isUnclearCustomerMessage(input.text) || isGenericAdPrompt(input.text)) && handoff && !isAgreedStaffCase(input.text, input.catalog, hint)) {
+    return askWhichProduct();
+  }
   if (order?.phone && order.address) {
     const note = [
       order.model,
@@ -554,9 +688,9 @@ export async function runAiSellerTurn(input: {
     ].filter(Boolean).join(". ");
     handoff = { reason: "manual_order", summary: note.slice(0, 300) };
   }
-  if (parsed.reply === STAFF_LINE && !handoff) handoff = { reason: "unanswered", summary };
+  if (modelReply === STAFF_LINE && !handoff) handoff = { reason: "unanswered", summary };
   const shaped = shapeCustomerReply({
-    reply: parsed.reply,
+    reply: modelReply,
     text: input.text,
     turns: input.turns ?? [],
     order,
