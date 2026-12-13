@@ -88,4 +88,94 @@ describe("Instagram schema compatibility", () => {
 
     expect(writes).toEqual([]);
   });
+
+  it("records an owner echo when Instagram omits the app id", async () => {
+    const writes: { table: string; kind: string; value?: { sender?: string; body?: string } }[] = [];
+    const supabase = {
+      from(table: string) {
+        const query = {
+          select() { return this; },
+          eq() { return this; },
+          gte() { return this; },
+          limit() { return this; },
+          async maybeSingle() {
+            if (table === "ig_conversations") {
+              return {
+                data: { id: 9, mode: "bot", handed_off: false, draft: {}, context: {}, handoff_reason: null },
+                error: null,
+              };
+            }
+            return { data: null, error: null };
+          },
+          insert(value: { sender?: string; body?: string }) {
+            writes.push({ table, kind: "insert", value });
+            return { error: null };
+          },
+          update(value: unknown) {
+            writes.push({ table, kind: "update", value: value as { sender?: string; body?: string } });
+            return { eq: async () => ({ error: null }) };
+          },
+        };
+        return query;
+      },
+    } as unknown as SupabaseClient;
+
+    await pauseConversationAfterHumanReply(supabase, {
+      igUserId: "customer-9",
+      metaMessageId: "owner-no-app",
+      text: "Sain baina uu Tissot-300k",
+      attachments: [],
+      isEcho: true,
+      appId: null,
+      ownAppId: null,
+    });
+
+    expect(writes.some((write) =>
+      write.kind === "insert"
+      && write.value?.sender === "admin"
+      && write.value.body === "Sain baina uu Tissot-300k"
+    )).toBe(true);
+  });
+
+  it("does not store an echo from this app as an owner reply", async () => {
+    const writes: { kind: string }[] = [];
+    const supabase = {
+      from(table: string) {
+        return {
+          select() { return this; },
+          eq() { return this; },
+          gte() { return this; },
+          limit() { return this; },
+          async maybeSingle() {
+            if (table === "ig_conversations") {
+              return {
+                data: { id: 9, mode: "bot", handed_off: false, draft: {}, context: {}, handoff_reason: null },
+                error: null,
+              };
+            }
+            return { data: null, error: null };
+          },
+          insert() {
+            writes.push({ kind: "insert" });
+            return { error: null };
+          },
+          update() {
+            return { eq: async () => ({ error: null }) };
+          },
+        };
+      },
+    } as unknown as SupabaseClient;
+
+    await pauseConversationAfterHumanReply(supabase, {
+      igUserId: "customer-9",
+      metaMessageId: "our-echo",
+      text: "Bot reply that was not pending",
+      attachments: [],
+      isEcho: true,
+      appId: "our-app",
+      ownAppId: "our-app",
+    });
+
+    expect(writes).toEqual([]);
+  });
 });

@@ -224,6 +224,12 @@ export function movementReply(product: BotProduct | null) {
       handoff: false,
     };
   }
+  if (product && /casio|касио/i.test(product.name)) {
+    return { reply: `«${product.name}» кварц. Батарейгаар ажилладаг.`, handoff: false };
+  }
+  if (product && /\bboss\b|босс/i.test(product.name)) {
+    return { reply: `«${product.name}» кварц. Батарейгаар ажилладаг.`, handoff: false };
+  }
   return { reply: OWNER_WILL_ANSWER, handoff: true };
 }
 

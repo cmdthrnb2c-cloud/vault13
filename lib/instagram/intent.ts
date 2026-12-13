@@ -1,5 +1,6 @@
 import { colorKey, hasToken, normalizeText, textTokens } from "@/lib/instagram/catalog";
 import { deliveryChoice } from "@/lib/instagram/faq";
+import { customerExplicitlyWantsStaff } from "@/lib/instagram/handoff-policy";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import type { Draft } from "@/lib/instagram/types";
 
@@ -224,7 +225,7 @@ function isNegation(text: string) {
 }
 
 function isHandoff(text: string) {
-  return /(хүнтэй|хүнээр|эзэнтэй|оператор|operator|менежер|real person|холбогд|холбооч)/.test(text);
+  return customerExplicitlyWantsStaff(text);
 }
 
 function isGreet(text: string) {
