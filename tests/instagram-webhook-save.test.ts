@@ -64,6 +64,10 @@ vi.mock("@/lib/instagram/store", () => ({
     if (state.saveError) throw state.saveError;
   }),
   recordPendingBotReply: vi.fn(async () => 44),
+  earlierBotReply: vi.fn(async () => null),
+  discardPendingBotReply: vi.fn(async () => {}),
+  customerImageFollowed: vi.fn(async () => false),
+  customerImagePreceded: vi.fn(async () => false),
   claimComment: vi.fn(),
   finishComment: vi.fn(),
   handoffCommentAuthor: vi.fn(),

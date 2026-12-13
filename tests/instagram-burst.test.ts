@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   isDanglingWatchReference,
+  isNearDuplicateProductReply,
   mergeBurstMessages,
   shouldHoldForFollowingPhoto,
   shouldSendBotReply,
 } from "@/lib/instagram/burst";
+import { ORDER_WEBSITE, SOFT_ORDER_CTA } from "@/lib/instagram/faq";
 import { STAFF_HANDOFF } from "@/lib/instagram/handoff";
+
+const PEPSI = "Rolex GMT-Master II Pepsi — 904L ган, сафир шил, хот дотор үнэгүй хүргэлт. 250,000₮.";
+const PEPSI_WITH_CTA = `${PEPSI} ${SOFT_ORDER_CTA} Сайтаас ч захиалж болно: ${ORDER_WEBSITE}`;
 
 describe("split text and photo bursts", () => {
   it("answers a dangling ene baigaa yu together with the photo that follows", () => {
@@ -33,6 +38,47 @@ describe("split text and photo bursts", () => {
     expect(merged).toEqual([{ payload: "photo", text: "ene baigaa yu" }]);
   });
 
+  it("answers a photo together with the short question that follows it", () => {
+    expect(isDanglingWatchReference("ene bnu")).toBe(true);
+    expect(isDanglingWatchReference("hed ve")).toBe(true);
+    expect(isDanglingWatchReference("une hed be")).toBe(true);
+    expect(isDanglingWatchReference("Omega хэд вэ?")).toBe(false);
+
+    const merged = mergeBurstMessages([
+      {
+        senderId: "customer",
+        text: "",
+        hasImage: true,
+        at: 1_700_000_000_000,
+        payload: "photo",
+      },
+      {
+        senderId: "customer",
+        text: "ene bnu",
+        hasImage: false,
+        at: 1_700_000_000_900,
+        payload: "text",
+      },
+    ]);
+
+    expect(merged).toEqual([{ payload: "photo", text: "ene bnu" }]);
+
+    const priceQuestions = mergeBurstMessages([
+      { senderId: "customer", text: "", hasImage: true, at: 1, payload: "photo" },
+      { senderId: "customer", text: "hed ve", hasImage: false, at: 2, payload: "text" },
+      { senderId: "customer", text: "une hed be", hasImage: false, at: 3, payload: "ask" },
+    ]);
+    expect(priceQuestions).toEqual([{ payload: "photo", text: "hed ve\nune hed be" }]);
+  });
+
+  it("keeps a short question that arrives long after the photo", () => {
+    const merged = mergeBurstMessages([
+      { senderId: "customer", text: "", hasImage: true, at: 1_000, payload: "photo" },
+      { senderId: "customer", text: "ene bnu", hasImage: false, at: 20_000, payload: "text" },
+    ]);
+    expect(merged.map((item) => item.payload)).toEqual(["photo", "text"]);
+  });
+
   it("still answers a dangling message when no photo follows", () => {
     const merged = mergeBurstMessages([
       { senderId: "customer", text: "ene baigaa yu", hasImage: false, at: 10, payload: "text" },
@@ -52,5 +98,22 @@ describe("split text and photo bursts", () => {
     expect(shouldSendBotReply(STAFF_HANDOFF, STAFF_HANDOFF)).toBe(false);
     expect(shouldSendBotReply(STAFF_HANDOFF, "Rolex Datejust — 250,000₮.")).toBe(true);
     expect(shouldSendBotReply("Rolex Datejust — 250,000₮.", STAFF_HANDOFF)).toBe(true);
+  });
+
+  it("blocks a second product reply for the same watch and lets a real follow-up through", () => {
+    expect(isNearDuplicateProductReply(PEPSI_WITH_CTA, PEPSI)).toBe(true);
+    expect(isNearDuplicateProductReply(PEPSI, PEPSI_WITH_CTA)).toBe(true);
+    expect(isNearDuplicateProductReply(
+      "Omega Seamaster Diver 300M — 904L ган, сафир шил, автомат, хот дотор үнэгүй хүргэлт. 350,000₮.",
+      PEPSI,
+    )).toBe(false);
+    expect(isNearDuplicateProductReply(
+      `Rolex GMT-Master II Pepsi бэлэн байна. ${SOFT_ORDER_CTA}`,
+      PEPSI,
+    )).toBe(false);
+
+    expect(shouldSendBotReply(PEPSI_WITH_CTA, null, PEPSI)).toBe(false);
+    expect(shouldSendBotReply(PEPSI_WITH_CTA, PEPSI, null)).toBe(true);
+    expect(shouldSendBotReply(`Rolex GMT-Master II Pepsi бэлэн байна. ${SOFT_ORDER_CTA}`, PEPSI, PEPSI)).toBe(true);
   });
 });
