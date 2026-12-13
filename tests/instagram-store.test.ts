@@ -1,6 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
-import { loadCatalog } from "@/lib/instagram/store";
+import { BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS } from "@/lib/instagram/burst";
+import {
+  customerImageFollowed,
+  customerImagePreceded,
+  discardPendingBotReply,
+  earlierBotReply,
+  loadCatalog,
+} from "@/lib/instagram/store";
 
 function clientWithProducts(data: unknown, error: Error | null = null) {
   const order = vi.fn().mockResolvedValue({ data, error });
@@ -47,5 +54,145 @@ describe("Instagram catalog loading", () => {
     const query = clientWithProducts(null, error);
 
     await expect(loadCatalog(query.client)).rejects.toBe(error);
+  });
+});
+
+type Row = Record<string, unknown>;
+
+function messageClient(rows: Row[]) {
+  return {
+    from() {
+      const filters: ((row: Row) => boolean)[] = [];
+      let sortColumn: string | null = null;
+      let sortAscending = true;
+      let max: number | null = null;
+      const matched = () => {
+        let found = rows.filter((row) => filters.every((keep) => keep(row)));
+        if (sortColumn) {
+          const column = sortColumn;
+          found = [...found].sort((left, right) => {
+            const a = left[column];
+            const b = right[column];
+            if (typeof a === "number" && typeof b === "number") return sortAscending ? a - b : b - a;
+            if (a === b) return 0;
+            const order = String(a) > String(b) ? 1 : -1;
+            return sortAscending ? order : -order;
+          });
+        }
+        return max == null ? found : found.slice(0, max);
+      };
+      const query = {
+        select() { return query; },
+        eq(column: string, value: unknown) {
+          filters.push((row) => row[column] === value);
+          return query;
+        },
+        lt(column: string, value: unknown) {
+          filters.push((row) => Number(row[column]) < Number(value));
+          return query;
+        },
+        gt(column: string, value: unknown) {
+          filters.push((row) => Number(row[column]) > Number(value));
+          return query;
+        },
+        gte(column: string, value: unknown) {
+          filters.push((row) => String(row[column]) >= String(value));
+          return query;
+        },
+        order(column: string, options?: { ascending?: boolean }) {
+          sortColumn = column;
+          sortAscending = options?.ascending !== false;
+          return query;
+        },
+        limit(count: number) {
+          max = count;
+          return query;
+        },
+        delete() { return query; },
+        maybeSingle: async () => ({ data: matched()[0] ?? null, error: null }),
+        then(
+          onFulfilled?: (value: { data: Row[]; error: null }) => unknown,
+          onRejected?: (reason: unknown) => unknown,
+        ) {
+          return Promise.resolve({ data: matched(), error: null }).then(onFulfilled, onRejected);
+        },
+      };
+      return query;
+    },
+  } as unknown as SupabaseClient;
+}
+
+describe("photo burst lookups", () => {
+  const now = Date.parse("2026-12-13T05:00:10.000Z");
+  const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+  const photo = {
+    id: 1,
+    conversation_id: 7,
+    meta_message_id: "photo",
+    direction: "in",
+    sender: "customer",
+    created_at: at(-2_000),
+    attachments: [{ type: "image", url: "https://cdn.example/pepsi.jpg" }],
+    body: "",
+  };
+  const question = {
+    id: 2,
+    conversation_id: 7,
+    meta_message_id: "ene-bnu",
+    direction: "in",
+    sender: "customer",
+    created_at: at(0),
+    attachments: [],
+    body: "ene bnu",
+  };
+  const sent = {
+    id: 4,
+    conversation_id: 7,
+    meta_message_id: "out-1",
+    direction: "out",
+    sender: "bot",
+    send_status: "sent",
+    created_at: at(-1_000),
+    attachments: [],
+    body: "Rolex GMT-Master II Pepsi — 250,000₮.",
+  };
+  const older = {
+    ...sent,
+    id: 3,
+    meta_message_id: "out-old",
+    created_at: at(-60_000),
+    body: "Omega Seamaster Diver 300M — 350,000₮.",
+  };
+
+  function client() {
+    return messageClient([photo, question, older, sent]);
+  }
+
+  it("sees a photo that arrived just before ene bnu and ignores an older one", async () => {
+    const supabase = client();
+    expect(await customerImagePreceded(supabase, 7, "ene-bnu", BURST_WINDOW_MS)).toBe(true);
+    expect(await customerImagePreceded(supabase, 7, "ene-bnu", 1_000)).toBe(false);
+    expect(await customerImageFollowed(supabase, 7, "ene-bnu")).toBe(false);
+  });
+
+  it("sees a photo that arrives after a short question", async () => {
+    const laterPhoto = { ...photo, id: 5, meta_message_id: "later-photo", created_at: at(500) };
+    const supabase = messageClient([question, laterPhoto]);
+    expect(await customerImageFollowed(supabase, 7, "ene-bnu")).toBe(true);
+    expect(await customerImagePreceded(supabase, 7, "ene-bnu", BURST_WINDOW_MS)).toBe(false);
+  });
+
+  it("returns the latest bot reply inside the duplicate window", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    try {
+      const supabase = client();
+      expect(await earlierBotReply(supabase, 7, 8, DUPLICATE_REPLY_WINDOW_MS)).toBe(sent.body);
+      expect(await earlierBotReply(supabase, 7, 4, DUPLICATE_REPLY_WINDOW_MS)).toBeNull();
+      expect(await earlierBotReply(supabase, 7, 8, 500)).toBeNull();
+      await expect(discardPendingBotReply(supabase, 9)).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

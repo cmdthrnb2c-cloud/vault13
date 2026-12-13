@@ -374,6 +374,13 @@ export async function findOutgoingProductId(supabase: Client, metaMessageId: str
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
+function hasImageAttachment(value: unknown) {
+  const attachments = Array.isArray(value) ? value : [];
+  return attachments.some((item) =>
+    Boolean(item) && typeof item === "object" && (item as { type?: unknown }).type === "image"
+  );
+}
+
 export async function customerImageFollowed(
   supabase: Client,
   conversationId: number,
@@ -394,12 +401,66 @@ export async function customerImageFollowed(
     .eq("direction", "in")
     .gt("id", currentId);
   if (error) throw error;
-  return (data ?? []).some((row) => {
-    const attachments = Array.isArray(row.attachments) ? row.attachments : [];
-    return attachments.some((item) =>
-      Boolean(item) && typeof item === "object" && (item as { type?: unknown }).type === "image"
-    );
-  });
+  return (data ?? []).some((row) => hasImageAttachment(row.attachments));
+}
+
+export async function customerImagePreceded(
+  supabase: Client,
+  conversationId: number,
+  beforeMetaMessageId: string,
+  windowMs: number,
+) {
+  const { data: current, error: currentError } = await supabase
+    .from("ig_messages")
+    .select("id, created_at")
+    .eq("meta_message_id", beforeMetaMessageId)
+    .maybeSingle();
+  if (currentError) throw currentError;
+  const currentId = Number(current?.id);
+  const createdAt = Date.parse(typeof current?.created_at === "string" ? current.created_at : "");
+  if (!Number.isSafeInteger(currentId) || currentId <= 0 || !Number.isFinite(createdAt)) return false;
+  const since = new Date(createdAt - windowMs).toISOString();
+  const { data, error } = await supabase
+    .from("ig_messages")
+    .select("attachments")
+    .eq("conversation_id", conversationId)
+    .eq("direction", "in")
+    .lt("id", currentId)
+    .gte("created_at", since);
+  if (error) throw error;
+  return (data ?? []).some((row) => hasImageAttachment(row.attachments));
+}
+
+export async function earlierBotReply(
+  supabase: Client,
+  conversationId: number,
+  beforeMessageId: number,
+  windowMs: number,
+) {
+  const since = new Date(Date.now() - windowMs).toISOString();
+  const { data, error } = await supabase
+    .from("ig_messages")
+    .select("body")
+    .eq("conversation_id", conversationId)
+    .eq("direction", "out")
+    .eq("sender", "bot")
+    .lt("id", beforeMessageId)
+    .gte("created_at", since)
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return typeof data?.body === "string" && data.body.trim() ? data.body : null;
+}
+
+export async function discardPendingBotReply(supabase: Client, messageId: number) {
+  const { error } = await supabase
+    .from("ig_messages")
+    .delete()
+    .eq("id", messageId)
+    .eq("sender", "bot")
+    .eq("send_status", "stored");
+  if (error) throw error;
 }
 
 export async function releaseClaim(supabase: Client, metaMessageId: string) {

@@ -27,12 +27,15 @@ import {
   loadCatalog,
   pauseConversationAfterHumanReply,
   customerImageFollowed,
+  customerImagePreceded,
+  discardPendingBotReply,
+  earlierBotReply,
   recordPendingBotReply,
   releaseClaim,
   saveBotTurn,
 } from "@/lib/instagram/store";
-import { BURST_HOLD_MS, mergeBurstMessages, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
-import { ASK_PHOTO_MODEL, describeCustomerPhoto, directIntroFromPhoto, runAiSellerTurn, STAFF_LINE } from "@/lib/instagram/seller-turn";
+import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, isDanglingWatchReference, mergeBurstMessages, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
+import { ASK_PHOTO_MODEL, customerExplicitlyOrdering, describeCustomerPhoto, directIntroFromPhoto, runAiSellerTurn, STAFF_LINE } from "@/lib/instagram/seller-turn";
 import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
 import { botMayReply } from "@/lib/instagram/window";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
@@ -218,10 +221,17 @@ async function processIncoming(
 
   try {
     const text = message.text.trim();
+    const hasImage = message.attachments.some((item) => item.type === "image");
     if (shouldHoldForFollowingPhoto(text, message.attachments)) {
+      try {
+        if (await customerImagePreceded(supabase, claim.conversationId, message.mid, BURST_WINDOW_MS)) return;
+      } catch (error) {
+        console.warn("[instagram] burst lookup failed", error instanceof Error ? error.message : "error");
+      }
       await new Promise((resolve) => setTimeout(resolve, BURST_HOLD_MS));
       try {
         if (await customerImageFollowed(supabase, claim.conversationId, message.mid)) return;
+        if (await customerImagePreceded(supabase, claim.conversationId, message.mid, BURST_WINDOW_MS)) return;
       } catch (error) {
         console.warn("[instagram] burst lookup failed", error instanceof Error ? error.message : "error");
       }
@@ -382,6 +392,29 @@ async function processIncoming(
       reply,
       intent,
     });
+    const guardDuplicate = (hasImage || isDanglingWatchReference(text))
+      && !customerExplicitlyOrdering(text, claim.recentTurns);
+    if (guardDuplicate) {
+      let recentReply: string | null = null;
+      try {
+        recentReply = await earlierBotReply(
+          supabase,
+          claim.conversationId,
+          pendingMessageId,
+          DUPLICATE_REPLY_WINDOW_MS,
+        );
+      } catch (error) {
+        console.warn("[instagram] duplicate reply lookup failed", error instanceof Error ? error.message : "error");
+      }
+      if (!shouldSendBotReply(reply, claim.lastBotReply, recentReply)) {
+        try {
+          await discardPendingBotReply(supabase, pendingMessageId);
+        } catch (error) {
+          console.warn("[instagram] duplicate reply was not discarded", error instanceof Error ? error.message : "error");
+        }
+        return;
+      }
+    }
 
     const sent = await sendInstagramReply({
       recipientId: message.senderId,
