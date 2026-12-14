@@ -282,8 +282,31 @@ export function photoIsIdentified(note: string | null | undefined) {
   return /this watch is identified/i.test(note ?? "");
 }
 
-function identifiedPhotoNote(name: string) {
+export function identifiedPhotoNote(name: string) {
   return `Customer photo matches the live catalog item ${name}. This watch is identified. Answer immediately with its full model name, short confirmed specs, and formatted price. Do not ask the customer to confirm.`;
+}
+
+export function catalogPriceLine(query: string, catalog: BotProduct[]) {
+  const clue = query.trim();
+  if (!clue) return null;
+  const fallback = matchFallbackPrice(clue);
+  const products = searchCatalog(catalog, { query: clue }).flatMap((hit) => {
+    const product = catalog.find((item) => item.id === hit.id);
+    return product ? [product] : [];
+  });
+  const prices = [...new Set(products.flatMap((product) => {
+    const price = linePrice(product);
+    return price && price > 0 ? [price] : [];
+  }))];
+  if (products.length > 1 && prices.length === 1) {
+    return { name: fallback?.label ?? products[0].name, price: prices[0] };
+  }
+  if (products.length === 1) {
+    const price = linePrice(products[0]);
+    if (price) return { name: products[0].name, price };
+  }
+  if (products.length === 0 && fallback) return { name: fallback.label, price: fallback.price };
+  return null;
 }
 
 function inStockName(id: string | null | undefined) {
@@ -369,7 +392,13 @@ function priceForWatchName(name: string, catalog: BotProduct[]) {
     const price = linePrice(exact[0]);
     if (price) return price;
   }
-  return IN_STOCK_WATCHES.find((watch) => normalizeText(watch.name) === normalizeText(name))?.price ?? null;
+  const listed = IN_STOCK_WATCHES.find((watch) => normalizeText(watch.name) === normalizeText(name))?.price;
+  if (listed) return listed;
+  const line = catalogPriceLine(name, catalog);
+  if (line && normalizeText(line.name) === normalizeText(name)) return line.price;
+  const fallback = matchFallbackPrice(name);
+  if (fallback && normalizeText(fallback.label) === normalizeText(name)) return fallback.price;
+  return null;
 }
 
 export function directIntroFromPhoto(note: string | null | undefined, catalog: BotProduct[]) {
@@ -592,7 +621,20 @@ export async function runAiSellerTurn(input: {
   const forced = forcedStaffTurn(input);
   if (forced) return forced;
   if (shouldAskWhichProduct(input)) return askWhichProduct();
-  if (!input.complete) return unclearWithoutModel(input) ?? staff(summary);
+  const identifiedNow = directIntroFromPhoto(input.photoNote, input.catalog);
+  if (!input.complete) {
+    if (identifiedNow) {
+      const shaped = shapeCustomerReply({
+        reply: identifiedNow,
+        text: input.text,
+        turns: input.turns ?? [],
+        order: null,
+        handoff: null,
+      });
+      return { reply: shaped.reply, handoff: null, order: null, intent: "availability" };
+    }
+    return unclearWithoutModel(input) ?? staff(summary);
+  }
   const knowledge = loadVaultKnowledge();
   const ownerExamples = input.ownerExamples ?? [];
   const request = {

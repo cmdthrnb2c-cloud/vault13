@@ -376,9 +376,11 @@ export async function findOutgoingProductId(supabase: Client, metaMessageId: str
 
 function hasImageAttachment(value: unknown) {
   const attachments = Array.isArray(value) ? value : [];
-  return attachments.some((item) =>
-    Boolean(item) && typeof item === "object" && (item as { type?: unknown }).type === "image"
-  );
+  return attachments.some((item) => {
+    if (!item || typeof item !== "object") return false;
+    const type = (item as { type?: unknown }).type;
+    return type === "image" || type === "share" || type === "ig_post" || type === "ig_reel" || type === "reel" || type === "ig_ad";
+  });
 }
 
 export async function customerImageFollowed(

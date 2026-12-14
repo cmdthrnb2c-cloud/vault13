@@ -14,7 +14,13 @@ export const DUPLICATE_REPLY_WINDOW_MS = 15000;
 
 const WATCH_WORD = /rolex|omega|tissot|casio|tomi|boss|prx|submariner|datejust|gmt|pepsi|seamaster|yacht|ролекс|омега|тиссот|касио|томи|прх|субмаринер|дейтжаст|дэйтжаст/;
 
-const DANGLING_REFERENCE = /^(?:энэ|тэр)?\s*(?:байгаа юу|энэ байгаа юу|энэ юу вэ|энэ юу|юу вэ|юу|байна уу|хэд вэ|хэд бэ|үнэ хэд вэ|үнэ хэд бэ|үнэ вэ|үнэ нь хэд вэ|үнэ нь хэд бэ)$/;
+const DANGLING_REFERENCE = /^(?:энэ|тэр)?\s*(?:байгаа юу|энэ байгаа юу|энэ юу вэ|энэ юу|юу вэ|юу|байна уу|хэд вэ|хэд бэ|үнэ хэд вэ|үнэ хэд бэ|үнэ нь хэд вэ|үнэ нь хэд бэ|үнэ хэд|үнэ вэ|үнэ)$/;
+
+const PRODUCT_MEDIA = new Set(["image", "share", "ig_post", "ig_reel", "reel", "ig_ad"]);
+
+export function isProductMediaType(type: string) {
+  return PRODUCT_MEDIA.has(type);
+}
 
 export function isDanglingWatchReference(text: string) {
   const normalized = normalizeCustomerText(text).replace(/\s+/g, " ").trim();
@@ -23,8 +29,8 @@ export function isDanglingWatchReference(text: string) {
 }
 
 export function shouldHoldForFollowingPhoto(text: string, attachments: Pick<InstagramAttachment, "type">[]) {
-  const hasImage = attachments.some((item) => item.type === "image");
-  return !hasImage && isDanglingWatchReference(text);
+  const hasMedia = attachments.some((item) => isProductMediaType(item.type));
+  return !hasMedia && isDanglingWatchReference(text);
 }
 
 function productReplyCore(reply: string) {
@@ -68,7 +74,9 @@ export function shouldSendBotReply(
 ) {
   const next = reply.trim();
   if (!next) return false;
-  if (next === STAFF_HANDOFF && (lastBotReply ?? "").trim() === STAFF_HANDOFF) return false;
+  const last = (lastBotReply ?? "").trim();
+  if (last && next === last) return false;
+  if (next === STAFF_HANDOFF && last === STAFF_HANDOFF) return false;
   if (recentBotReply && isNearDuplicateProductReply(next, recentBotReply)) return false;
   return true;
 }

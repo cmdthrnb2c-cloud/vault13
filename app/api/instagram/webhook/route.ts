@@ -34,10 +34,10 @@ import {
   releaseClaim,
   saveBotTurn,
 } from "@/lib/instagram/store";
-import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, isDanglingWatchReference, mergeBurstMessages, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
+import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, isDanglingWatchReference, isProductMediaType, mergeBurstMessages, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
 import { ASK_WHICH_PRODUCT, customerExplicitlyWantsStaff, isGenericAdPrompt, isUnclearCustomerMessage } from "@/lib/instagram/handoff-policy";
 import { loadOwnerReplyExamples } from "@/lib/instagram/owner-examples";
-import { ASK_PHOTO_MODEL, customerExplicitlyOrdering, describeCustomerPhoto, directIntroFromPhoto, runAiSellerTurn, STAFF_LINE } from "@/lib/instagram/seller-turn";
+import { ASK_PHOTO_MODEL, catalogPriceLine, customerExplicitlyOrdering, describeCustomerPhoto, directIntroFromPhoto, identifiedPhotoNote, photoIsIdentified, runAiSellerTurn, STAFF_LINE } from "@/lib/instagram/seller-turn";
 import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
 import { botMayReply } from "@/lib/instagram/window";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
@@ -57,33 +57,24 @@ function sharedPostNote(evidence: MediaEvidence[], catalog: Awaited<ReturnType<t
     const captionNote = captionClue
       ? `Unverified caption clue from the customer-shared post: ${JSON.stringify(captionClue)}.`
       : "";
-    if (!item.accessible) {
+    if (!item.accessible || item.confidence < 0.55 || !item.visibleProductName) {
       const captionMatches = captionClue ? searchCatalog(catalog, { query: captionClue }) : [];
+      const line = captionClue ? catalogPriceLine(captionClue, catalog) : null;
       item.candidateProductIds = captionMatches.map((product) => product.id);
-      if (captionMatches.length === 1) {
+      if (line && captionMatches.length !== 1) {
+        notes.push(identifiedPhotoNote(line.name));
+      } else if (captionMatches.length === 1) {
         candidates.set(captionMatches[0].id, captionMatches[0].name);
         captionMatchedIds.add(captionMatches[0].id);
-        notes.push(`The post caption uniquely matches live catalog item ${captionMatches[0].name}. Treat that as the product reference and answer price or availability from its catalog row without asking the customer to name it again.`);
+        notes.push(identifiedPhotoNote(captionMatches[0].name));
       } else if (captionMatches.length > 1) {
         notes.push(`The post caption could match multiple catalog items: ${captionMatches.map((product) => product.name).join(", ")}. Ask which one they mean.`);
       } else {
         notes.push([
-          "Shared post media could not be read.",
+          item.accessible ? "" : "Shared post media could not be read.",
           captionNote,
           "Use the caption as a clue; if it does not identify a unique live-catalog item, ask for the model name or a screenshot.",
         ].filter(Boolean).join(" "));
-      }
-      continue;
-    }
-    if (item.confidence < 0.55 || !item.visibleProductName) {
-      const captionMatches = captionClue ? searchCatalog(catalog, { query: captionClue }) : [];
-      item.candidateProductIds = captionMatches.map((product) => product.id);
-      if (captionMatches.length === 1) {
-        candidates.set(captionMatches[0].id, captionMatches[0].name);
-        captionMatchedIds.add(captionMatches[0].id);
-        notes.push(`The post caption uniquely matches live catalog item ${captionMatches[0].name}. Treat that as the product reference and answer price or availability from its catalog row without asking the customer to name it again.`);
-      } else {
-        notes.push([captionNote, "Shared post is not a confident unique product match. Ask one focused question if the customer has not identified it."].filter(Boolean).join(" "));
       }
       continue;
     }
@@ -179,7 +170,7 @@ export async function POST(request: Request) {
       const replies = mergeBurstMessages(queuedMessages.map((item) => ({
         senderId: item.message.senderId,
         text: item.message.text,
-        hasImage: item.message.attachments.some((attachment) => attachment.type === "image"),
+        hasImage: item.message.attachments.some((attachment) => isProductMediaType(attachment.type)),
         at: item.message.timestamp,
         payload: item,
       })));
@@ -223,8 +214,7 @@ async function processIncoming(
 
   try {
     const text = message.text.trim();
-    const hasImage = message.attachments.some((item) => item.type === "image");
-    if (shouldHoldForFollowingPhoto(text, message.attachments)) {
+    if (shouldHoldForFollowingPhoto(text, message.attachments) && !message.referral?.adTitle) {
       try {
         if (await customerImagePreceded(supabase, claim.conversationId, message.mid, BURST_WINDOW_MS)) return;
       } catch (error) {
@@ -327,19 +317,35 @@ async function processIncoming(
           const post = sharedPostNote(postEvidence, catalog);
           note = [note, post.note].filter(Boolean).join(" ") || null;
           identifiedProductId = post.productId ?? identifiedProductId;
+          const captionClue = enrichedAttachments.map((item) => item.caption?.trim()).filter(Boolean).join(" ");
+          const line = captionClue ? catalogPriceLine(captionClue, catalog) : null;
+          if (line && !photoIsIdentified(note)) {
+            note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
+          }
         } catch (error) {
           console.warn("[instagram] shared post understanding failed", aiFailureLogContext(error));
           const captions = sharedAttachments.map((item) => item.caption?.trim()).filter(Boolean).join(" ").slice(0, 500);
+          const line = captions ? catalogPriceLine(captions, catalog) : null;
           const captionMatches = captions ? searchCatalog(catalog, { query: captions }) : [];
           const captionMatch = captionMatches.length === 1 ? captionMatches[0] : null;
           if (captionMatch) identifiedProductId = captionMatch.id;
           note = [note,
-            captionMatch
-              ? `The post caption uniquely matches live catalog item ${captionMatch.name}; use its catalog row for requested price or availability.`
+            line
+              ? identifiedPhotoNote(line.name)
               : captions ? `Unverified customer-shared post caption: ${JSON.stringify(captions)}.` : "",
-            captionMatch ? "" : "Shared post could not be confidently matched to the catalog. Ask one focused question if the customer has not identified it."]
+            line ? "" : "Shared post could not be confidently matched to the catalog. Ask one focused question if the customer has not identified it."]
             .filter(Boolean).join(" ");
         }
+      }
+      const adTitle = message.referral?.adTitle?.trim() ?? "";
+      if (adTitle && !photoIsIdentified(note)) {
+        const line = catalogPriceLine(adTitle, catalog);
+        if (line) note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
+      }
+      if (!photoIsIdentified(note) && (!text || isDanglingWatchReference(text))) {
+        const remembered = claim.recentTurns.map((turn) => turn.text).join("\n");
+        const line = catalogPriceLine([remembered, adTitle].filter(Boolean).join("\n"), catalog);
+        if (line) note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
       }
       const ownerExamples = await loadOwnerReplyExamples(supabase);
       const result = !ai && imageUrl
@@ -405,10 +411,8 @@ async function processIncoming(
       reply,
       intent,
     });
-    const guardDuplicate = (hasImage || isDanglingWatchReference(text))
-      && !customerExplicitlyOrdering(text, claim.recentTurns);
-    if (guardDuplicate) {
-      let recentReply: string | null = null;
+    let recentReply: string | null = null;
+    if (!customerExplicitlyOrdering(text, claim.recentTurns)) {
       try {
         recentReply = await earlierBotReply(
           supabase,
@@ -419,14 +423,14 @@ async function processIncoming(
       } catch (error) {
         console.warn("[instagram] duplicate reply lookup failed", error instanceof Error ? error.message : "error");
       }
-      if (!shouldSendBotReply(reply, claim.lastBotReply, recentReply)) {
-        try {
-          await discardPendingBotReply(supabase, pendingMessageId);
-        } catch (error) {
-          console.warn("[instagram] duplicate reply was not discarded", error instanceof Error ? error.message : "error");
-        }
-        return;
+    }
+    if (!shouldSendBotReply(reply, claim.lastBotReply, recentReply)) {
+      try {
+        await discardPendingBotReply(supabase, pendingMessageId);
+      } catch (error) {
+        console.warn("[instagram] duplicate reply was not discarded", error instanceof Error ? error.message : "error");
       }
+      return;
     }
 
     const sent = await sendInstagramReply({
