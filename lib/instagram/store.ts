@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { linePrice, matchVariant, toBotCatalog } from "@/lib/instagram/catalog";
+import { RECENT_IDENTICAL_REPLY_MS, isRealCustomerMessage } from "@/lib/instagram/burst";
 import type { InboundInstagramMessage } from "@/lib/instagram/payload";
 import type { IgOrderRequest } from "@/lib/instagram/plan";
 import type { ConversationMessage, PlaceResult } from "@/lib/instagram/turn";
@@ -440,6 +441,74 @@ export async function customerImagePreceded(
     .gte("created_at", since);
   if (error) throw error;
   return (data ?? []).some((row) => hasImageAttachment(row.attachments));
+}
+
+export async function isRecordedOutgoingMessage(supabase: Client, metaMessageId: string) {
+  if (!metaMessageId) return false;
+  const { data, error } = await supabase
+    .from("ig_messages")
+    .select("id")
+    .eq("meta_message_id", metaMessageId)
+    .eq("direction", "out")
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return Boolean(data);
+}
+
+export async function hasCustomerMessageSinceLastBotReply(supabase: Client, conversationId: number) {
+  const { data: lastBot, error: botError } = await supabase
+    .from("ig_messages")
+    .select("id")
+    .eq("conversation_id", conversationId)
+    .eq("direction", "out")
+    .eq("sender", "bot")
+    .neq("send_status", "stored")
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (botError) throw botError;
+  const lastBotId = Number(lastBot?.id);
+  let customers = supabase
+    .from("ig_messages")
+    .select("body, attachments, meta_message_id")
+    .eq("conversation_id", conversationId)
+    .eq("direction", "in")
+    .eq("sender", "customer");
+  if (Number.isSafeInteger(lastBotId) && lastBotId > 0) customers = customers.gt("id", lastBotId);
+  const { data, error } = await customers;
+  if (error) throw error;
+  const since = new Date(Date.now() - RECENT_IDENTICAL_REPLY_MS).toISOString();
+  const { data: recent, error: recentError } = await supabase
+    .from("ig_messages")
+    .select("body, meta_message_id")
+    .eq("conversation_id", conversationId)
+    .eq("direction", "out")
+    .eq("sender", "bot")
+    .eq("send_status", "sent")
+    .gte("created_at", since);
+  if (recentError) throw recentError;
+  const bodies = (recent ?? []).flatMap((row) => typeof row.body === "string" ? [row.body] : []);
+  const mids = new Set((recent ?? []).flatMap((row) => typeof row.meta_message_id === "string" ? [row.meta_message_id] : []));
+  return (data ?? []).some((row) => isRealCustomerMessage({
+    body: typeof row.body === "string" ? row.body : "",
+    attachments: row.attachments,
+    metaMessageId: typeof row.meta_message_id === "string" ? row.meta_message_id : null,
+  }, bodies, mids));
+}
+
+export async function recentBotReplyBodies(supabase: Client, conversationId: number, windowMs: number) {
+  const since = new Date(Date.now() - windowMs).toISOString();
+  const { data, error } = await supabase
+    .from("ig_messages")
+    .select("body")
+    .eq("conversation_id", conversationId)
+    .eq("direction", "out")
+    .eq("sender", "bot")
+    .eq("send_status", "sent")
+    .gte("created_at", since);
+  if (error) throw error;
+  return (data ?? []).flatMap((row) => typeof row.body === "string" && row.body.trim() ? [row.body] : []);
 }
 
 export async function earlierBotReply(
