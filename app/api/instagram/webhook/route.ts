@@ -404,7 +404,7 @@ async function processIncoming(
       }
     }
 
-    if (!shouldSendBotReply(reply, claim.lastBotReply)) return;
+    if (!shouldSendBotReply(reply, claim.lastBotReply, null, claim.lastBotReplyAt)) return;
 
     const pendingMessageId = await recordPendingBotReply(supabase, {
       conversationId: claim.conversationId,
@@ -424,7 +424,7 @@ async function processIncoming(
         console.warn("[instagram] duplicate reply lookup failed", error instanceof Error ? error.message : "error");
       }
     }
-    if (!shouldSendBotReply(reply, claim.lastBotReply, recentReply)) {
+    if (!shouldSendBotReply(reply, claim.lastBotReply, recentReply, claim.lastBotReplyAt)) {
       try {
         await discardPendingBotReply(supabase, pendingMessageId);
       } catch (error) {

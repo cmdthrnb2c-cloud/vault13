@@ -105,8 +105,14 @@ describe("split text and photo bursts", () => {
     expect(shouldSendBotReply("Rolex Datejust — 250,000₮.", STAFF_HANDOFF)).toBe(true);
   });
 
-  it("blocks a second identical fallback question", () => {
-    expect(shouldSendBotReply(ASK_WHICH_PRODUCT, ASK_WHICH_PRODUCT)).toBe(false);
+  it("blocks an identical reply one second after the previous one", () => {
+    const now = Date.now();
+    expect(shouldSendBotReply(ASK_WHICH_PRODUCT, ASK_WHICH_PRODUCT, null, now - 1000, now)).toBe(false);
+  });
+
+  it("sends an identical reply one hour after the previous one", () => {
+    const now = Date.now();
+    expect(shouldSendBotReply(ASK_WHICH_PRODUCT, ASK_WHICH_PRODUCT, null, now - 60 * 60 * 1000, now)).toBe(true);
     expect(shouldSendBotReply(ASK_WHICH_PRODUCT, null, ASK_WHICH_PRODUCT)).toBe(false);
     expect(shouldSendBotReply(ASK_WHICH_PRODUCT, "Rolex Datejust — 250,000₮.")).toBe(true);
   });

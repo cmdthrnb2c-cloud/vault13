@@ -71,11 +71,18 @@ export function shouldSendBotReply(
   reply: string,
   lastBotReply: string | null,
   recentBotReply: string | null = null,
+  lastBotReplyAt: number | string | null = null,
+  now = Date.now(),
 ) {
   const next = reply.trim();
   if (!next) return false;
   const last = (lastBotReply ?? "").trim();
-  if (last && next === last) return false;
+  const sentAt = typeof lastBotReplyAt === "string" ? Date.parse(lastBotReplyAt) : lastBotReplyAt;
+  const withinWindow = typeof sentAt === "number"
+    && Number.isFinite(sentAt)
+    && now >= sentAt
+    && now - sentAt <= DUPLICATE_REPLY_WINDOW_MS;
+  if (last && next === last && withinWindow) return false;
   if (next === STAFF_HANDOFF && last === STAFF_HANDOFF) return false;
   if (recentBotReply && isNearDuplicateProductReply(next, recentBotReply)) return false;
   return true;
