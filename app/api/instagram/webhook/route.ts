@@ -30,11 +30,14 @@ import {
   customerImagePreceded,
   discardPendingBotReply,
   earlierBotReply,
+  hasCustomerMessageSinceLastBotReply,
+  isRecordedOutgoingMessage,
+  recentBotReplyBodies,
   recordPendingBotReply,
   releaseClaim,
   saveBotTurn,
 } from "@/lib/instagram/store";
-import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, isDanglingWatchReference, isProductMediaType, mergeBurstMessages, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
+import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, RECENT_IDENTICAL_REPLY_MS, isDanglingWatchReference, isProductMediaType, mergeBurstMessages, repeatsRecentBotReply, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
 import { ASK_WHICH_PRODUCT, customerExplicitlyWantsStaff, isGenericAdPrompt, isUnclearCustomerMessage } from "@/lib/instagram/handoff-policy";
 import { loadOwnerReplyExamples } from "@/lib/instagram/owner-examples";
 import { ASK_PHOTO_MODEL, catalogPriceLine, customerExplicitlyOrdering, describeCustomerPhoto, directIntroFromPhoto, identifiedPhotoNote, photoIsIdentified, runAiSellerTurn, STAFF_LINE } from "@/lib/instagram/seller-turn";
@@ -128,16 +131,26 @@ export async function POST(request: Request) {
 
   const parsedMessages = readInboundMessages(payload);
   const businessId = process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID?.trim() || "";
-  const messages = parsedMessages.filter((message) => !message.isEcho && message.senderId !== businessId);
+  const ownAppId = process.env.META_APP_ID?.trim() || null;
   const businessMessages = businessId
     ? parsedMessages.filter((message) => message.senderId === businessId)
     : [];
+  const humanEchoes = parsedMessages.filter((message) =>
+    message.isEcho && message.senderId !== businessId && !(ownAppId && message.appId === ownAppId)
+  );
   const comments = readInboundComments(payload);
-  if (messages.length === 0 && businessMessages.length === 0 && comments.length === 0) return Response.json({ ok: true });
+  const hasInbound = parsedMessages.some((message) =>
+    !message.isEcho
+    && !(businessId && message.senderId === businessId)
+    && !(ownAppId && message.appId === ownAppId)
+  );
+  if (!hasInbound && businessMessages.length === 0 && humanEchoes.length === 0 && comments.length === 0) {
+    return Response.json({ ok: true });
+  }
 
   try {
     const supabase = createSupabaseAdminClient();
-    for (const echo of businessMessages) {
+    for (const echo of [...businessMessages, ...humanEchoes]) {
       await pauseConversationAfterHumanReply(supabase, {
         igUserId: echo.recipientId,
         metaMessageId: echo.mid,
@@ -145,11 +158,21 @@ export async function POST(request: Request) {
         attachments: echo.attachments,
         isEcho: echo.isEcho,
         appId: echo.appId,
-        ownAppId: process.env.META_APP_ID?.trim() || null,
+        ownAppId,
       });
     }
-    const queuedMessages: { message: typeof messages[number]; claim: Awaited<ReturnType<typeof claimCustomerMessage>> }[] = [];
-    for (const message of messages) {
+    const queuedMessages: { message: ReturnType<typeof readInboundMessages>[number]; claim: Awaited<ReturnType<typeof claimCustomerMessage>> }[] = [];
+    for (const message of parsedMessages) {
+      if (message.isEcho || message.contextOnly) {
+        if (message.contextOnly) {
+          const claim = await claimCustomerMessage(supabase, message);
+          if (!claim.duplicate) queuedMessages.push({ message, claim });
+        }
+        continue;
+      }
+      if (businessId && message.senderId === businessId) continue;
+      if (ownAppId && message.appId === ownAppId) continue;
+      if (await isRecordedOutgoingMessage(supabase, message.mid)) continue;
       const claim = await claimCustomerMessage(supabase, message);
       if (!claim.duplicate) queuedMessages.push({ message, claim });
     }
@@ -200,6 +223,25 @@ export async function POST(request: Request) {
   }
 
   return Response.json({ ok: true });
+}
+
+async function customerMayReceiveReply(
+  supabase: ReturnType<typeof createSupabaseAdminClient>,
+  conversationId: number,
+  reply: string,
+) {
+  try {
+    if (!(await hasCustomerMessageSinceLastBotReply(supabase, conversationId))) return false;
+  } catch (error) {
+    console.warn("[instagram] customer reply check failed", error instanceof Error ? error.message : "error");
+  }
+  try {
+    const recent = await recentBotReplyBodies(supabase, conversationId, RECENT_IDENTICAL_REPLY_MS);
+    if (repeatsRecentBotReply(reply, recent)) return false;
+  } catch (error) {
+    console.warn("[instagram] recent reply check failed", error instanceof Error ? error.message : "error");
+  }
+  return true;
 }
 
 async function processIncoming(
@@ -404,6 +446,7 @@ async function processIncoming(
       }
     }
 
+    if (!(await customerMayReceiveReply(supabase, claim.conversationId, reply))) return;
     if (!shouldSendBotReply(reply, claim.lastBotReply, null, claim.lastBotReplyAt)) return;
 
     const pendingMessageId = await recordPendingBotReply(supabase, {
@@ -423,6 +466,14 @@ async function processIncoming(
       } catch (error) {
         console.warn("[instagram] duplicate reply lookup failed", error instanceof Error ? error.message : "error");
       }
+    }
+    if (!(await customerMayReceiveReply(supabase, claim.conversationId, reply))) {
+      try {
+        await discardPendingBotReply(supabase, pendingMessageId);
+      } catch (error) {
+        console.warn("[instagram] duplicate reply was not discarded", error instanceof Error ? error.message : "error");
+      }
+      return;
     }
     if (!shouldSendBotReply(reply, claim.lastBotReply, recentReply, claim.lastBotReplyAt)) {
       try {

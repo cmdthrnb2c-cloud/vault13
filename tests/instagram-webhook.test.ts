@@ -2,7 +2,22 @@ import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabase-server", () => ({
-  createSupabaseAdminClient: vi.fn(),
+  createSupabaseAdminClient: vi.fn(() => ({
+    from() {
+      return {
+        select() { return this; },
+        eq() { return this; },
+        gte() { return this; },
+        gt() { return this; },
+        neq() { return this; },
+        limit() { return this; },
+        order() { return this; },
+        maybeSingle: async () => ({ data: null, error: null }),
+        insert() { return { error: null }; },
+        update() { return { eq: async () => ({ error: null }) }; },
+      };
+    },
+  })),
 }));
 
 import { GET, POST } from "@/app/api/instagram/webhook/route";

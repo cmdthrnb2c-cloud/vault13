@@ -105,6 +105,9 @@ vi.mock("@/lib/instagram/store", () => ({
   recordPendingBotReply: vi.fn(async () => 44),
   earlierBotReply: vi.fn(async () => state.earlierReply),
   discardPendingBotReply: vi.fn(async () => {}),
+  hasCustomerMessageSinceLastBotReply: vi.fn(async () => true),
+  recentBotReplyBodies: vi.fn(async () => []),
+  isRecordedOutgoingMessage: vi.fn(async () => false),
   customerImageFollowed: vi.fn(async (_supabase: unknown, _conversationId: number, mid: string) => {
     if (state.suppressBurstLookup) return false;
     return [...state.imageMids].some((imageMid) => imageMid !== mid);

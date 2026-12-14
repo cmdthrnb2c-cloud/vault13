@@ -88,6 +88,34 @@ export function shouldSendBotReply(
   return true;
 }
 
+export const RECENT_IDENTICAL_REPLY_MS = 2 * 60 * 1000;
+
+export function repeatsRecentBotReply(reply: string, recentBodies: string[]) {
+  const next = reply.trim();
+  if (!next) return false;
+  return recentBodies.some((body) => body.trim() === next);
+}
+
+export function isRealCustomerMessage(
+  row: { body?: string | null; attachments?: unknown; metaMessageId?: string | null },
+  recentBotBodies: string[],
+  outgoingMids: ReadonlySet<string>,
+) {
+  const body = typeof row.body === "string" ? row.body.trim() : "";
+  if (body.startsWith("[Instagram referral context]")) return false;
+  if (row.metaMessageId && outgoingMids.has(row.metaMessageId)) return false;
+  if (body && recentBotBodies.some((recent) => recent.trim() === body)) return false;
+  if (body) return true;
+  const attachments = Array.isArray(row.attachments) ? row.attachments : [];
+  return attachments.some((item) => {
+    if (!item || typeof item !== "object") return false;
+    const attachment = item as { type?: unknown; caption?: unknown };
+    if (attachment.type === "image") return true;
+    const caption = typeof attachment.caption === "string" ? attachment.caption.trim() : "";
+    return caption.length > 0 && (attachment.type === "share" || attachment.type === "ig_post" || attachment.type === "ig_reel" || attachment.type === "reel" || attachment.type === "ig_ad");
+  });
+}
+
 export type BurstItem<T> = {
   senderId: string;
   text: string;
