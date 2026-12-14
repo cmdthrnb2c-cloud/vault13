@@ -108,7 +108,6 @@ export function readInboundMessages(payload: unknown): InboundInstagramMessage[]
           const payloadRow = row ? asRecord(row.payload) : null;
           const type = row && typeof row.type === "string" ? row.type : "file";
           const url = payloadRow && typeof payloadRow.url === "string" ? payloadRow.url : "";
-          if (!url && type !== "story_mention" && type !== "ig_story") return [];
           const caption = payloadRow && typeof payloadRow.caption === "string"
             ? payloadRow.caption
             : payloadRow && typeof payloadRow.title === "string"
@@ -116,6 +115,7 @@ export function readInboundMessages(payload: unknown): InboundInstagramMessage[]
               : payloadRow && typeof payloadRow.text === "string"
                 ? payloadRow.text
               : undefined;
+          if (!url && !caption && type !== "story_mention" && type !== "ig_story") return [];
           const permalink = payloadRow && typeof payloadRow.permalink === "string"
             ? payloadRow.permalink
             : undefined;

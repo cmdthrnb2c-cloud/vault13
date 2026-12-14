@@ -8,6 +8,7 @@ import {
 } from "@/lib/instagram/burst";
 import { ORDER_WEBSITE, SOFT_ORDER_CTA } from "@/lib/instagram/faq";
 import { STAFF_HANDOFF } from "@/lib/instagram/handoff";
+import { ASK_WHICH_PRODUCT } from "@/lib/instagram/handoff-policy";
 
 const PEPSI = "Rolex GMT-Master II Pepsi — 904L ган, сафир шил, хот дотор үнэгүй хүргэлт. 250,000₮.";
 const PEPSI_WITH_CTA = `${PEPSI} ${SOFT_ORDER_CTA} Сайтаас ч захиалж болно: ${ORDER_WEBSITE}`;
@@ -42,6 +43,10 @@ describe("split text and photo bursts", () => {
     expect(isDanglingWatchReference("ene bnu")).toBe(true);
     expect(isDanglingWatchReference("hed ve")).toBe(true);
     expect(isDanglingWatchReference("une hed be")).toBe(true);
+    expect(isDanglingWatchReference("Une")).toBe(true);
+    expect(isDanglingWatchReference("une hed")).toBe(true);
+    expect(isDanglingWatchReference("hedve")).toBe(true);
+    expect(isDanglingWatchReference("bga yu")).toBe(true);
     expect(isDanglingWatchReference("Omega хэд вэ?")).toBe(false);
 
     const merged = mergeBurstMessages([
@@ -98,6 +103,28 @@ describe("split text and photo bursts", () => {
     expect(shouldSendBotReply(STAFF_HANDOFF, STAFF_HANDOFF)).toBe(false);
     expect(shouldSendBotReply(STAFF_HANDOFF, "Rolex Datejust — 250,000₮.")).toBe(true);
     expect(shouldSendBotReply("Rolex Datejust — 250,000₮.", STAFF_HANDOFF)).toBe(true);
+  });
+
+  it("blocks an identical reply one second after the previous one", () => {
+    const now = Date.now();
+    expect(shouldSendBotReply(ASK_WHICH_PRODUCT, ASK_WHICH_PRODUCT, null, now - 1000, now)).toBe(false);
+  });
+
+  it("sends an identical reply one hour after the previous one", () => {
+    const now = Date.now();
+    expect(shouldSendBotReply(ASK_WHICH_PRODUCT, ASK_WHICH_PRODUCT, null, now - 60 * 60 * 1000, now)).toBe(true);
+    expect(shouldSendBotReply(ASK_WHICH_PRODUCT, null, ASK_WHICH_PRODUCT)).toBe(false);
+    expect(shouldSendBotReply(ASK_WHICH_PRODUCT, "Rolex Datejust — 250,000₮.")).toBe(true);
+  });
+
+  it("joins a shared post with the price question that follows it", () => {
+    expect(shouldHoldForFollowingPhoto("Une", [])).toBe(true);
+    expect(shouldHoldForFollowingPhoto("Une", [{ type: "share" }])).toBe(false);
+    const merged = mergeBurstMessages([
+      { senderId: "customer", text: "", hasImage: true, at: 1, payload: "share" },
+      { senderId: "customer", text: "Une", hasImage: false, at: 2, payload: "price" },
+    ]);
+    expect(merged).toEqual([{ payload: "share", text: "Une" }]);
   });
 
   it("blocks a second product reply for the same watch and lets a real follow-up through", () => {

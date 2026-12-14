@@ -234,6 +234,7 @@ export type ClaimedConversation = {
   recentOrderId: number | null;
   lastCustomerMessageAt: string | null;
   lastBotReply: string | null;
+  lastBotReplyAt: string | null;
   recentTurns: { role: "customer" | "bot" | "admin"; text: string }[];
   context: ConversationContext;
 };
@@ -261,7 +262,7 @@ async function recentConversationTurns(supabase: Client, conversationId: number)
 async function latestBotReply(supabase: Client, conversationId: number) {
   const { data, error } = await supabase
     .from("ig_messages")
-    .select("body")
+    .select("body, created_at")
     .eq("conversation_id", conversationId)
     .eq("direction", "out")
     .eq("sender", "bot")
@@ -269,7 +270,12 @@ async function latestBotReply(supabase: Client, conversationId: number) {
     .limit(1)
     .maybeSingle();
   if (error) throw error;
-  return typeof data?.body === "string" && data.body.trim() ? data.body : null;
+  const body = typeof data?.body === "string" && data.body.trim() ? data.body : null;
+  if (!body) return null;
+  return {
+    body,
+    createdAt: typeof data?.created_at === "string" ? data.created_at : null,
+  };
 }
 
 export async function claimCustomerMessage(
@@ -318,6 +324,7 @@ export async function claimCustomerMessage(
       recentOrderId: conversation.last_order_id,
       lastCustomerMessageAt: conversation.last_customer_message_at,
       lastBotReply: null,
+      lastBotReplyAt: null,
       recentTurns: [],
       context: conversation.context,
     };
@@ -335,6 +342,7 @@ export async function claimCustomerMessage(
   if (conversation.mode !== "human") conversationUpdates.updated_at = lastAt;
   await updateConversationFields(supabase, { column: "id", value: conversation.id }, conversationUpdates);
 
+  const latest = await latestBotReply(supabase, conversation.id);
   return {
     duplicate: false,
     conversationId: conversation.id,
@@ -344,7 +352,8 @@ export async function claimCustomerMessage(
     draft: conversation.draft,
     recentOrderId: conversation.last_order_id,
     lastCustomerMessageAt: lastAt,
-    lastBotReply: await latestBotReply(supabase, conversation.id),
+    lastBotReply: latest?.body ?? null,
+    lastBotReplyAt: latest?.createdAt ?? null,
     recentTurns: await recentConversationTurns(supabase, conversation.id),
     context: conversation.context,
   };
@@ -376,9 +385,11 @@ export async function findOutgoingProductId(supabase: Client, metaMessageId: str
 
 function hasImageAttachment(value: unknown) {
   const attachments = Array.isArray(value) ? value : [];
-  return attachments.some((item) =>
-    Boolean(item) && typeof item === "object" && (item as { type?: unknown }).type === "image"
-  );
+  return attachments.some((item) => {
+    if (!item || typeof item !== "object") return false;
+    const type = (item as { type?: unknown }).type;
+    return type === "image" || type === "share" || type === "ig_post" || type === "ig_reel" || type === "reel" || type === "ig_ad";
+  });
 }
 
 export async function customerImageFollowed(

@@ -15,6 +15,8 @@ const WORD_MAP: Record<string, string> = {
   hed: "хэд",
   hede: "хэд",
   heden: "хэдэн",
+  hedve: "хэд вэ",
+  hedbe: "хэд бэ",
   une: "үнэ",
   vne: "үнэ",
   unii: "үнээ",
