@@ -364,9 +364,9 @@ const saveProduct = async () => {
        image,
        images,
        videos,
-       variants: ["CLOTHING", "FOOTWEAR"].includes(productForm.category)
-         ? variants
-         : [],
+       ...(["CLOTHING", "FOOTWEAR"].includes(productForm.category)
+         ? { variants }
+         : {}),
      }),
    });
    const result = await response.json();
