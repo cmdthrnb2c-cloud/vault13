@@ -1089,10 +1089,9 @@ if (!loggedIn) {
                             onChange={(event) => {
                               const variants = [...productForm.variants];
                               const sizes = [...variant.sizes];
-                              sizes[sizeIndex] = {
-                                ...sizeItem,
-                                stock: Math.max(0, Number(event.target.value)),
-                              };
+                              const sizeIndex = sizes.findIndex((item) => item.size === sizeItem.size);
+                              if (sizeIndex < 0) return;
+                              sizes[sizeIndex] = { ...sizeItem, stock: Math.max(0, Number(event.target.value)) };
                               variants[variantIndex] = { ...variant, sizes };
                               setProductForm({ ...productForm, variants });
                             }}
