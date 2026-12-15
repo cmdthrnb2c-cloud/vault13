@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { BrandLogo } from "./BrandLogo";
 import { useState, useEffect, useRef } from "react";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
 type Product = {
@@ -119,9 +120,9 @@ return (
       {/* NAVBAR */}
       <nav className="fixed top-0 z-50 w-full border-b border-white/10 bg-[#0a0a0a]/95 backdrop-blur-md">
         <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-6">
-          <div className="text-xl font-black tracking-[0.3em] md:text-2xl">
-            VAULT 13
-          </div>
+          <Link href="/" aria-label="VAULT 13 home" className="inline-flex items-center">
+            <BrandLogo />
+          </Link>
           <button
             onClick={() => setCartOpen(true)}
             className="border border-white px-4 py-2 text-xs tracking-widest hover:bg-white hover:text-black"

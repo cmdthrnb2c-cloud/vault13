@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
+import { BrandLogo } from "./BrandLogo";
 type ProductVariant = {
   color: string;
   price?: number;
@@ -259,14 +260,14 @@ return (
       {/* NAVBAR */}
       <nav className="fixed top-0 z-50 w-full border-b border-white/10 bg-[#080808]/90 backdrop-blur-xl">
         <div className="mx-auto flex min-h-[76px] max-w-7xl items-center justify-between gap-5 px-5 sm:px-8">
-          <a href="/" className="shrink-0 text-xl font-semibold tracking-[0.24em] sm:text-2xl">VAULT<span className="text-[#c9ad72]">13</span></a>
+          <a href="/" aria-label="VAULT 13 home" className="shrink-0"><BrandLogo /></a>
           <div className="hidden items-center gap-8 text-[11px] font-medium tracking-[0.16em] text-white/65 md:flex">
-            <a href="/" className="transition hover:text-white">VAULT 13</a><a href="/watches" className={`transition hover:text-white ${store === "watches" ? "text-[#d7bd8d]" : ""}`}>WATCHES</a><a href="/culture" className={`transition hover:text-white ${store === "culture" ? "text-[#d7bd8d]" : ""}`}>CULTURE</a><a href="#shop" className="transition hover:text-white">ДЭЛГҮҮР</a><a href="#contact" className="transition hover:text-white">ХОЛБОО БАРИХ</a>
+            <a href="/watches" className={`transition hover:text-white ${store === "watches" ? "text-[#d7bd8d]" : ""}`}>WATCHES</a><a href="/culture" className={`transition hover:text-white ${store === "culture" ? "text-[#d7bd8d]" : ""}`}>CULTURE</a><a href="#shop" className="transition hover:text-white">ДЭЛГҮҮР</a><a href="#contact" className="transition hover:text-white">ХОЛБОО БАРИХ</a>
           </div>
           <button onClick={() => setCartOpen(true)} className="shrink-0 rounded-full border border-white/20 px-4 py-2.5 text-[10px] font-semibold tracking-[0.14em] transition hover:border-white/50 hover:bg-white hover:text-black sm:px-5">САГС ({cart})</button>
         </div>
         <div className="flex gap-6 overflow-x-auto border-t border-white/[0.06] px-5 py-3 text-[10px] tracking-[0.14em] text-white/55 md:hidden">
-          <a href="/" className="shrink-0">VAULT 13</a><a href="/watches" className="shrink-0">WATCHES</a><a href="/culture" className="shrink-0">CULTURE</a><a href="#shop" className="shrink-0">ДЭЛГҮҮР</a><a href="#contact" className="shrink-0">ХОЛБОО БАРИХ</a>
+          <a href="/watches" className="shrink-0">WATCHES</a><a href="/culture" className="shrink-0">CULTURE</a><a href="#shop" className="shrink-0">ДЭЛГҮҮР</a><a href="#contact" className="shrink-0">ХОЛБОО БАРИХ</a>
         </div>
       </nav>
 
@@ -488,7 +489,7 @@ onClick={(e) => {
             <p className="mt-3 text-xs text-white/45">Улаанбаатар, Монгол</p><p className="mt-2 text-xs text-white/45">Instagram: @vault13</p>
           </div>
         </div>
-        <div className="mx-auto mt-14 flex max-w-7xl flex-col justify-between gap-3 border-t border-white/10 pt-6 text-[10px] tracking-[0.12em] text-white/30 sm:flex-row"><span>VAULT 13</span><span>© 2026 ALL RIGHTS RESERVED</span></div>
+        <div className="mx-auto mt-14 flex max-w-7xl flex-col justify-between gap-3 border-t border-white/10 pt-6 sm:flex-row"><BrandLogo className="opacity-70" /><span className="self-end text-[10px] tracking-[0.12em] text-white/30 sm:self-center">© 2026 ALL RIGHTS RESERVED</span></div>
       </footer>
   {selectedProduct && (
     <div
