@@ -55,7 +55,7 @@ type QPayUrl = {
     category: "WATCHES",
     price: "250,000₮",
     image:
-       storefrontMedia.watch_hero || "/products/hero-watch.jpg",
+       "/products/ROLEX-GMT-PEPSI.jpg",
       stock: 5,
   },
   {
@@ -274,7 +274,7 @@ return (
       {/* HERO */}
       <section id="home" className={`relative flex min-h-[76vh] items-end overflow-hidden bg-[#080808] pt-32 sm:min-h-[84vh] ${store === "culture" ? "border-b border-[#b99a63]/20" : ""}`}>
         {store === "watches" ? (
-          <div className="absolute inset-0 bg-cover bg-[center_58%] opacity-80" style={{ backgroundImage: `url("${"/products/ROLEX-GMT-PEPSI.jpg"}")` }} />
+          <div className="absolute inset-0 bg-cover bg-[center_58%] opacity-80" style={{ backgroundImage: `url("${storefrontMedia.watch_hero || "/products/hero-watch.jpg"}")` }} />
         ) : (
           <>
             <div className="absolute inset-0 bg-cover bg-center opacity-65" style={{ backgroundImage: `url("${storefrontMedia.culture_hero || "/products/hero-culture.jpg"}")` }} />
