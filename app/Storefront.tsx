@@ -55,7 +55,7 @@ type QPayUrl = {
     category: "WATCHES",
     price: "250,000₮",
     image:
-       "/products/ROLEX-GMT-PEPSI.jpg",
+       storefrontMedia.watch_hero || "/products/hero-watch.jpg",
       stock: 5,
   },
   {
