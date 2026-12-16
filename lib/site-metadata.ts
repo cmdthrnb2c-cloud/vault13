@@ -43,10 +43,17 @@ export const watchesMetadata: Metadata = {
     siteName: SITE_NAME,
     type: "website",
     locale: "mn_MN",
+    images: [
+      {
+        url: "/products/ROLEX-GMT-PEPSI.jpg",
+        alt: "ROLEX GMT-MASTER II PEPSI",
+      },
+    ],
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
     title: SITE_NAME,
     description: WATCHES_DESCRIPTION,
+    images: ["/products/ROLEX-GMT-PEPSI.jpg"],
   },
 };
