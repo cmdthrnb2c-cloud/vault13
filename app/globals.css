@@ -27,35 +27,150 @@ body {
 
 
 .vault-home,
-.vault-culture {
+.vault-culture,
+.vault-watches {
   font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Times New Roman", serif;
-  background: #0c0b0b;
+  background: #100d0d;
   color: #f3eee6;
 }
 
+.vault-home {
+  background-image: radial-gradient(ellipse at 82% 14%, rgba(110, 36, 48, 0.2), transparent 42%);
+}
+
 .vault-culture {
-  background: #0c0b0b;
+  background: #100d0d;
 }
 
-.vault-spark {
-  background-image:
-    radial-gradient(circle at 18% 28%, rgba(142, 42, 56, 0.28) 0 1px, transparent 2px),
-    radial-gradient(circle at 72% 22%, rgba(243, 238, 230, 0.35) 0 1px, transparent 2px),
-    radial-gradient(circle at 46% 68%, rgba(196, 164, 132, 0.28) 0 1px, transparent 2px),
-    radial-gradient(circle at 84% 74%, rgba(142, 42, 56, 0.22) 0 1px, transparent 2px);
-  background-size: 180px 180px;
-  opacity: 0.55;
-  animation: vault-glint 14s linear infinite;
+.vault-storefront {
+  background-color: #100d0d;
+  background-image: radial-gradient(ellipse at 82% 14%, rgba(110, 36, 48, 0.2), transparent 42%);
+  color: #f3eee6;
 }
 
-@keyframes vault-glint {
-  from { background-position: 0 0; }
-  to { background-position: 0 180px; }
+.vault-storefront nav {
+  border-color: rgba(110, 36, 48, 0.38);
+  background-color: rgba(16, 13, 13, 0.92);
+}
+
+.vault-storefront footer {
+  border-color: rgba(110, 36, 48, 0.38);
+  background-color: #100d0d;
+}
+
+.vault-store-hero {
+  isolation: isolate;
+}
+
+.vault-store-hero-image {
+  transform: scale(1.02);
+  animation: vault-store-hero-drift 32s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.vault-watches-hero-blend {
+  background:
+    linear-gradient(105deg, rgba(16, 13, 13, 0.44) 0%, rgba(110, 36, 48, 0.26) 52%, rgba(16, 13, 13, 0.18) 100%),
+    linear-gradient(0deg, rgba(16, 13, 13, 0.92), transparent 46%);
+}
+
+.vault-product-area {
+  background-image: radial-gradient(at 84% 8%, rgba(110, 36, 48, 0.14), transparent 42%);
+}
+
+.vault-culture-hero-blend {
+  background:
+    linear-gradient(104deg, rgba(16, 13, 13, 0.9) 0%, rgba(110, 36, 48, 0.58) 48%, rgba(16, 13, 13, 0.18) 100%),
+    radial-gradient(ellipse at 78% 18%, rgba(110, 36, 48, 0.26), transparent 50%),
+    linear-gradient(0deg, rgba(16, 13, 13, 0.76), transparent 52%);
+}
+
+@keyframes vault-store-hero-drift {
+  from { transform: scale(1.02) translate3d(-0.4%, 0, 0); }
+  to { transform: scale(1.09) translate3d(0.7%, -0.6%, 0); }
+}
+
+.vault-snowflake {
+  position: absolute;
+  display: block;
+  color: #f3eee6;
+  font-family: "Apple Symbols", "Segoe UI Symbol", sans-serif;
+  line-height: 1;
+  user-select: none;
+  text-shadow: 0 0 7px rgba(243, 238, 230, 0.5), 0 0 16px rgba(243, 238, 230, 0.18);
+  will-change: transform;
+  animation: vault-snowfall linear infinite;
+}
+
+.vault-snowflake--drift-0 { --snow-drift: -20px; }
+.vault-snowflake--drift-1 { --snow-drift: 14px; }
+.vault-snowflake--drift-2 { --snow-drift: -9px; }
+.vault-snowflake--drift-3 { --snow-drift: 22px; }
+
+@keyframes vault-snowfall {
+  from { transform: translate3d(0, -14vh, 0) rotate(0deg); }
+  to { transform: translate3d(var(--snow-drift), 114vh, 0) rotate(360deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vault-spark {
+  .vault-snowflake,
+  .vault-store-hero-image {
     animation: none;
+  }
+
+  .vault-store-hero-image {
+    transform: none;
+  }
+}
+
+.culture-panel-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.625rem;
+  height: 24rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+@media (min-width: 768px) {
+  .culture-panel-row {
+    height: 28rem;
+  }
+}
+
+.culture-panel {
+  position: relative;
+  flex: 0 0 4.75rem;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 0.85rem;
+  transition: flex-grow 520ms ease, flex-basis 520ms ease;
+}
+
+.culture-panel.is-open {
+  flex: 1 0 18rem;
+}
+
+.culture-panel:focus-visible {
+  outline: 2px solid #6e2430;
+  outline-offset: -3px;
+}
+
+.culture-panel-copy {
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 380ms ease 80ms, transform 380ms ease 80ms;
+}
+
+.culture-panel.is-open .culture-panel-copy {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .culture-panel,
+  .culture-panel-copy {
+    transition: none;
   }
 }
 
@@ -73,8 +188,8 @@ body {
 
 .vault-culture #shop .rounded-3xl {
   border-radius: 2px;
-  border-color: rgba(196, 164, 132, 0.16);
-  background: #121010;
+  border-color: rgba(110, 36, 48, 0.3);
+  background: #161112;
 }
 
 .vault-home .fixed.inset-0 > .max-w-md,

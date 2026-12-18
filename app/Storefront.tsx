@@ -2,8 +2,10 @@
 
 import { useState, useEffect, useRef } from "react";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
+import { cartLineQuantity, cartTotal, cartUnitPrice } from "@/lib/cart";
 import Link from "next/link";
 import { BrandLogo } from "./BrandLogo";
+import { Snowfall } from "./Snowfall";
 type ProductVariant = {
   color: string;
   price?: number;
@@ -27,10 +29,42 @@ type Product = {
   variants?: ProductVariant[];
   variantColor?: string;
   variantSize?: string;
+  quantity?: number;
 };
+
+const isWatchProduct = (product: Product) => {
+  const explicitStore = String(product.store ?? "").trim().toLowerCase();
+  const category = String(product.category ?? "").trim().toUpperCase();
+  return explicitStore
+    ? ["watch", "watches"].includes(explicitStore)
+    : ["WATCH", "WATCHES", "ЦАГ"].includes(category);
+};
+
+const deliveryDescription =
+  "Улаанбаатар хот дотор хүргэлт үнэгүй, захиалсан өдөртөө очно. Хөдөө орон нутаг руу унаанд тавьж явуулна. Унааны төлбөрийг харилцагч төлнө.";
 
 const preorderDescription =
   "100% урьдчилгаа төлбөртэй. Захиалга баталгаажсан өдрөөс хойш 6–9 хоногт ирнэ.";
+
+function CategoryMark({ name }: { name: string }) {
+  const common = { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.2, "aria-hidden": true as const };
+  if (name === "FOOTWEAR") {
+    return <svg {...common}><path d="M2 10.5h8.2l3.3-2.2.5 1.4-2.2 1.3H2.8A1.5 1.5 0 0 1 2 9.6v.9Z" /><path d="M2 10.5V7.2c0-.8.7-1.5 1.6-1.5h2.2" /></svg>;
+  }
+  if (name === "CLOTHING") {
+    return <svg {...common}><path d="M5.2 2.5 8 3.8l2.8-1.3L13.5 5 11 6.4V13H5V6.4L2.5 5l2.7-2.5Z" /></svg>;
+  }
+  if (name === "FILM_CINEMA") {
+    return <svg {...common}><rect x="2" y="3.5" width="12" height="9" rx="1" /><path d="M5 3.5v9M11 3.5v9M2 6.5h3M11 6.5h3M2 9.5h3M11 9.5h3" /></svg>;
+  }
+  if (name === "MUSIC_VINYL") {
+    return <svg {...common}><circle cx="8" cy="8" r="5.2" /><circle cx="8" cy="8" r="1.3" /></svg>;
+  }
+  if (name === "ACCESSORIES") {
+    return <svg {...common}><path d="M4 6.5h8v6.2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6.5Z" /><path d="M6 6.5V5a2 2 0 0 1 4 0v1.5" /></svg>;
+  }
+  return <svg {...common}><path d="M6 12.5V4.2L12.5 3v7.2" /><circle cx="4.5" cy="12" r="1.5" /><circle cx="11" cy="10.2" r="1.5" /></svg>;
+}
 
 const isPreorderProduct = (product: Product) =>
   ["PREORDER", "ЗАХИАЛГААР"].includes(
@@ -137,12 +171,14 @@ const [storefrontMedia, setStorefrontMedia] = useState<Record<string, string>>({
     .catch((error) => console.error("Storefront media load error:", error));
 }, []);
 const [selectedCategory, setSelectedCategory] = useState("ALL");
+const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
 const selectCategory = (category: string) => {
   setSelectedCategory(category);
 
 setTimeout(() => {
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.getElementById("shop")?.scrollIntoView({
-      behavior: "smooth",
+      behavior: reduceMotion ? "auto" : "smooth",
       block: "start",
     });
   }, 100);
@@ -155,7 +191,8 @@ const [cartItems, setCartItems] = useState<Product[]>(() => {
 });
 useEffect(() => {
   localStorage.setItem("vault13-cart", JSON.stringify(cartItems));
-  const syncCartCount = window.setTimeout(() => setCart(cartItems.length), 0);
+  const itemCount = cartItems.reduce((sum, item) => sum + cartLineQuantity(item.quantity), 0);
+  const syncCartCount = window.setTimeout(() => setCart(itemCount), 0);
   return () => window.clearTimeout(syncCartCount);
 }, [cartItems]);
 const [cartAddedNotice, setCartAddedNotice] = useState(false);
@@ -196,6 +233,8 @@ useEffect(() => {
 const [activeProductImage, setActiveProductImage] = useState("");
 const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
 const [selectedSize, setSelectedSize] = useState("");
+const [selectedQuantity, setSelectedQuantity] = useState(1);
+const [popularIds, setPopularIds] = useState<number[]>([]);
 
 const selectedVariant = selectedProduct?.variants?.[selectedVariantIndex] ?? null;
 const isVariantProduct = Boolean(
@@ -207,9 +246,35 @@ const selectedVariantPreorder = selectedVariant?.availability === "PREORDER";
 const selectedSizeStock =
   selectedVariant?.sizes.find((item) => item.size === selectedSize)?.stock ?? 0;
 
+const reservedForSelection = selectedProduct
+  ? cartItems.reduce((sum, item) => {
+      const sameProduct = selectedProduct.id
+        ? Number(item.id) === Number(selectedProduct.id)
+        : item.name === selectedProduct.name;
+      if (!sameProduct) return sum;
+      if (isVariantProduct) {
+        if (!selectedVariant || !selectedSize) return sum;
+        if (item.variantColor !== selectedVariant.color || item.variantSize !== selectedSize) return sum;
+      }
+      return sum + cartLineQuantity(item.quantity);
+    }, 0)
+  : 0;
+
+const cultureQuantityCap = (() => {
+  if (store !== "culture" || !selectedProduct) return 99;
+  if (isVariantProduct) {
+    if (selectedVariantPreorder) return 99;
+    if (!selectedSize) return 99;
+    return Math.min(99, Math.max(0, selectedSizeStock - reservedForSelection));
+  }
+  if (isPreorderProduct(selectedProduct)) return 99;
+  return Math.min(99, Math.max(0, selectedProduct.stock - reservedForSelection));
+})();
+
 const addSelectedProductToCart = () => {
   if (!selectedProduct) return false;
 
+  const quantity = store === "culture" ? Math.min(99, Math.max(1, selectedQuantity)) : 1;
   let cartItem: Product = selectedProduct;
 
   if (isVariantProduct) {
@@ -233,8 +298,17 @@ const addSelectedProductToCart = () => {
     };
   }
 
+  if (store === "culture" && (cultureQuantityCap < 1 || quantity > cultureQuantityCap)) {
+    alert("Үлдэгдэл хүрэлцэхгүй байна.");
+    return false;
+  }
+
+  if (store === "culture") {
+    cartItem = { ...cartItem, quantity };
+  }
+
   setCartItems((prev) => [...prev, cartItem]);
-  setCart((prev) => prev + 1);
+  setCart((prev) => prev + quantity);
   showCartAddedNotice();
   setSelectedProduct(null);
   return true;
@@ -247,6 +321,7 @@ useEffect(() => {
   const resetSelection = window.setTimeout(() => {
     setSelectedVariantIndex(0);
     setSelectedSize("");
+    setSelectedQuantity(1);
     setActiveProductImage(
       selectedProduct.variants?.[0]?.images?.[0] || selectedProduct.image
     );
@@ -256,6 +331,33 @@ useEffect(() => {
     document.body.style.overflow = previousOverflow;
   };
 }, [selectedProduct]);
+useEffect(() => {
+  if (store !== "culture") return;
+  const clampQuantity = window.setTimeout(() => {
+    setSelectedQuantity((current) => {
+      if (cultureQuantityCap <= 0) return 1;
+      return Math.min(Math.max(1, current), cultureQuantityCap);
+    });
+  }, 0);
+  return () => window.clearTimeout(clampQuantity);
+}, [store, cultureQuantityCap]);
+useEffect(() => {
+  fetch("/api/popular-products", { cache: "no-store" })
+    .then((response) => response.json())
+    .then((result) => {
+      const ranked = Array.isArray(result.ranked) ? result.ranked : [];
+      setPopularIds(
+        ranked
+          .map((item: { id?: number }) => Number(item.id))
+          .filter((id: number) => Number.isSafeInteger(id))
+      );
+    })
+    .catch((error) => console.error("Popular products load error:", error));
+}, [store]);
+const popularProducts = popularIds
+  .map((id) => products.find((product) => Number(product.id) === id))
+  .filter((product): product is Product => product !== undefined && (store === "watches" ? isWatchProduct(product) : !isWatchProduct(product)))
+  .slice(0, 4);
 const [cartOpen, setCartOpen] = useState(false);
 const [checkoutOpen, setCheckoutOpen] = useState(false);
 const [customerName, setCustomerName] = useState("");
@@ -270,7 +372,8 @@ const [isCreatingQpayInvoice, setIsCreatingQpayInvoice] = useState(false);
 const qpayInvoiceRequestInFlight = useRef(false);
 return (
 
- <main className={`min-h-screen bg-[#0a0a0a] text-white ${store === "culture" ? "vault-culture" : ""}`}>
+ <main className={`vault-storefront relative min-h-screen bg-[#100d0d] text-[#f3eee6] ${store === "culture" ? "vault-culture" : "vault-watches"}`}>
+      <Snowfall className="z-[70]" />
       {cartAddedNotice && (
         <div
           role="status"
@@ -280,47 +383,52 @@ return (
         </div>
       )}
       {/* NAVBAR */}
-      <nav className="fixed top-0 z-50 w-full border-b border-white/10 bg-[#080808]/90 backdrop-blur-xl">
+      <nav className="fixed top-0 z-50 w-full border-b border-[#6e2430]/35 bg-[#100d0d]/92 backdrop-blur-xl">
         <div className="mx-auto flex min-h-[76px] max-w-7xl items-center justify-between gap-5 px-5 sm:px-8">
           <Link href="/" aria-label="VAULT 13 home" className="shrink-0"><BrandLogo /></Link>
-          <div className="hidden items-center gap-8 text-[11px] font-medium tracking-[0.16em] text-white/65 md:flex">
-            <a href="/watches" className={`transition hover:text-white ${store === "watches" ? "text-[#d7bd8d]" : ""}`}>WATCHES</a><a href="/culture" className={`transition hover:text-white ${store === "culture" ? "text-[#d7bd8d]" : ""}`}>CULTURE</a><a href="#shop" className="transition hover:text-white">ДЭЛГҮҮР</a><a href="#contact" className="transition hover:text-white">ХОЛБОО БАРИХ</a>
+          <div className="hidden items-center gap-4 text-[10px] font-medium tracking-[0.16em] text-white/65 lg:gap-8 md:flex">
+            <a href="/watches" className={`transition hover:text-white ${store === "watches" ? "text-[#d7bd8d]" : ""}`}>WATCHES</a><a href="/culture" className={`transition hover:text-white ${store === "culture" ? "text-[#d7bd8d]" : ""}`}>CULTURE</a><a href="#popular" className="transition hover:text-white">ЭРЭЛТТЭЙ</a><a href="#shop" className="transition hover:text-white">ДЭЛГҮҮР</a><a href="#faq" className="transition hover:text-white">FAQ</a><a href="#contact" className="transition hover:text-white">ХОЛБОО БАРИХ</a><a href={store === "culture" ? "https://ig.me/m/vault_13_culture" : "https://ig.me/m/vault__13_watches"} className="text-[#d8c7b2] transition hover:text-white">DM ↗</a>
           </div>
           <button onClick={() => setCartOpen(true)} className="shrink-0 rounded-full border border-white/20 px-4 py-2.5 text-[10px] font-semibold tracking-[0.14em] transition hover:border-white/50 hover:bg-white hover:text-black sm:px-5">САГС ({cart})</button>
         </div>
         <div className="flex gap-6 overflow-x-auto border-t border-white/[0.06] px-5 py-3 text-[10px] tracking-[0.14em] text-white/55 md:hidden">
-          <a href="/watches" className="shrink-0">WATCHES</a><a href="/culture" className="shrink-0">CULTURE</a><a href="#shop" className="shrink-0">ДЭЛГҮҮР</a><a href="#contact" className="shrink-0">ХОЛБОО БАРИХ</a>
+          <a href="/watches" className="shrink-0">WATCHES</a><a href="/culture" className="shrink-0">CULTURE</a><a href="#popular" className="shrink-0">ЭРЭЛТТЭЙ</a><a href="#shop" className="shrink-0">ДЭЛГҮҮР</a><a href="#faq" className="shrink-0">FAQ</a><a href="#contact" className="shrink-0">ХОЛБОО БАРИХ</a><a href={store === "culture" ? "https://ig.me/m/vault_13_culture" : "https://ig.me/m/vault__13_watches"} className="shrink-0">DM ↗</a>
         </div>
       </nav>
 
       {/* HERO */}
       {store === "culture" ? (
-      <section id="home" className="border-b border-[#c4a484]/15 bg-[#100d0d] px-5 pb-8 pt-36 sm:px-8 sm:pb-12 sm:pt-40">
-        <div className="mx-auto grid max-w-7xl gap-6 md:grid-cols-[1.15fr_0.85fr] md:items-end">
-          <div>
-            <p className="text-[10px] tracking-[0.28em] text-[#c4a484]">VAULT 13 · CULTURE</p>
-            <h1 className="mt-4 font-serif text-[clamp(2.7rem,12vw,5.6rem)] leading-[0.9] tracking-[-0.03em]">Culture<br /><span className="text-[#c4a484]">цуглуулга.</span></h1>
-            <p className="mt-4 max-w-md text-sm leading-7 text-white/60">Хувцас, гутал, merch болон vinyl. Ангиллаа сонгоод бараагаа үзээрэй.</p>
-            <a href="#shop" className="mt-6 inline-flex min-h-12 items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white">БАРАА ҮЗЭХ</a>
-          </div>
-          <div className="relative min-h-36 overflow-hidden border border-[#c4a484]/20 sm:min-h-52">
-            <div className="absolute inset-0 bg-cover bg-center opacity-75" style={{ backgroundImage: `url("${storefrontMedia.culture_hero || "/products/hero-culture.jpg"}")` }} />
-            <div className="vault-spark pointer-events-none absolute inset-0" aria-hidden="true" />
-          </div>
+      <section id="home" className="vault-store-hero relative isolate flex min-h-[68svh] items-end overflow-hidden border-b border-[#c4a484]/15 bg-[#100d0d] pt-32 max-md:mt-[7.3125rem] max-md:aspect-[1200/757] sm:min-h-[74vh] sm:pt-36">
+        <div
+          className="vault-store-hero-image absolute inset-0 bg-cover bg-center"
+          style={{ backgroundImage: 'url("https://ixxgoahpmfokdsbsalfl.supabase.co/storage/v1/object/public/product-images/1795434249816-6c4dcb37-556e-426f-bd78-61a0bb710dd1.jpeg")' }}
+          aria-hidden="true"
+        />
+        <div className="vault-culture-hero-blend absolute inset-0" aria-hidden="true" />
+        <div className="relative mx-auto w-full max-w-7xl px-5 pb-10 sm:px-8 sm:pb-14 lg:pb-16">
+          <p className="mb-3 text-[9px] font-semibold tracking-[0.32em] text-[#d8c7b2] sm:text-[10px]">VAULT 13 · CULTURE</p>
+          <h1 className="max-w-3xl font-serif text-[clamp(3.2rem,12vw,7rem)] leading-[0.88] tracking-[-0.045em] text-[#f3eee6]">
+            Culture,<br /><span className="italic text-[#d2bba6]">collected.</span>
+          </h1>
+          <p className="mt-5 max-w-xl text-sm leading-7 text-white/80 sm:text-base">
+            Apparel, footwear, band merch and vinyl—curated for those who know what they love.
+          </p>
+          <a href="#shop" className="mt-6 inline-flex min-h-12 items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white transition hover:bg-[#6e2430]/85">
+            EXPLORE THE COLLECTION
+          </a>
         </div>
       </section>
       ) : (
-      <section id="home" className="relative flex min-h-[76vh] items-end overflow-hidden bg-[#080808] pt-32 sm:min-h-[84vh]">
+      <section id="home" className="vault-store-hero relative isolate flex min-h-[76vh] items-end overflow-hidden bg-[#100d0d] pt-32 sm:min-h-[84vh]">
         {store === "watches" ? (
-          <div className="absolute inset-0 bg-cover bg-[center_58%] opacity-80" style={{ backgroundImage: `url("${storefrontMedia.watch_hero || "/products/hero-watch.jpg"}")` }} />
+          <div className="vault-store-hero-image absolute inset-0 bg-cover bg-[center_58%]" role="img" aria-label="Watch collection" style={{ backgroundImage: `url("${storefrontMedia.watch_hero || "/products/hero-watch.jpg"}")` }} />
         ) : (
           <>
             <div className="absolute inset-0 bg-cover bg-center opacity-65" style={{ backgroundImage: `url("${storefrontMedia.culture_hero || "/products/hero-culture.jpg"}")` }} />
-            <div className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-black/20" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#100d0d] via-[#6e2430]/30 to-[#100d0d]/20" />
           </>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/20 to-black/10" />
-        <div className="absolute inset-0 bg-gradient-to-r from-black/35 via-transparent to-transparent" />
+        <div className="vault-watches-hero-blend absolute inset-0" aria-hidden="true" />
         <div className="relative mx-auto w-full max-w-7xl px-5 pb-14 sm:px-8 sm:pb-20">
           <p className="mb-3 text-[9px] font-semibold tracking-[0.32em] text-white/75 sm:text-[10px]">VAULT 13 · {store === "watches" ? "WATCHES" : "MUSIC · MERCH · STREETWEAR"}</p>
           <h1 className="max-w-2xl text-[2.65rem] font-semibold leading-[0.98] tracking-[-0.055em] sm:text-6xl lg:text-7xl">{store === "watches" ? <>ЦАГНЫ<br /><span className="text-[#d7bd8d]">СОНГОЛТ.</span></> : <>MUSIC.<br /><span className="text-[#d7bd8d]">MERCH.</span><br />CULTURE.</>}</h1>
@@ -331,7 +439,7 @@ return (
 
       {/* CATEGORIES */}
       {store === "culture" ? (
-        <section className="border-b border-white/10 bg-[#080808] px-5 py-12 sm:px-8 sm:py-16">
+        <section className="border-b border-[#6e2430]/35 bg-[#6e2430]/[0.08] px-5 py-12 sm:px-8 sm:py-16">
           <div className="mx-auto max-w-7xl">
             <div className="mb-7 flex items-end justify-between gap-4">
               <div>
@@ -340,7 +448,7 @@ return (
               </div>
               <button onClick={() => setSelectedCategory("ALL")} className="shrink-0 text-[10px] font-semibold tracking-[0.15em] text-white/50 transition hover:text-[#d7bd8d]">БҮГДИЙГ ҮЗЭХ ↗</button>
             </div>
-            <div className="vault-culture-cats grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 sm:gap-4">
+            <div className="culture-panel-row" role="list">
               {[
                 ["MUSIC & BAND MERCH", "MUSIC / MERCH", "culture-music-merch.jpg", "MUSIC_MERCH", "culture_music_merch"],
                 ["FOOTWEAR", "SNEAKERS / BOOTS", "culture-footwear.jpg", "FOOTWEAR", "culture_footwear"],
@@ -348,25 +456,66 @@ return (
                 ["FILM & CINEMA", "POSTERS / COLLECTIBLES", "culture-film-cinema.jpg", "FILM_CINEMA", "culture_film_cinema"],
                 ["MUSIC & VINYL", "VINYL / CD / CASSETTE", "culture-vinyl.jpg", "MUSIC_VINYL", "culture_music_vinyl"],
                 ["ACCESSORIES", "CAPS / BAGS / MORE", "culture-accessories.jpg", "ACCESSORIES", "culture_accessories"],
-              ].map(([title, subtitle, image, value, assetKey]) => (
-                <button
-                  key={value}
-                  onClick={() => selectCategory(value)}
-                  className="group relative flex aspect-[4/5] min-h-[150px] flex-col justify-end overflow-hidden rounded-2xl border border-white/10 bg-[#151515] p-4 text-left transition hover:-translate-y-1 hover:border-[#c9ad72]/60 sm:p-5"
-                  style={{ backgroundImage: `linear-gradient(0deg, rgba(0,0,0,.94), rgba(0,0,0,.08)), url("${storefrontMedia[assetKey] || `/products/${image}`}")`, backgroundPosition: "center", backgroundSize: "cover" }}
-                >
-                  <span className="absolute inset-0 bg-black/15 transition group-hover:bg-black/0" />
-                  <span className="relative text-[11px] font-bold leading-4 tracking-[0.08em] text-white sm:text-xs">{title}</span>
-                  <span className="relative mt-2 text-[8px] tracking-[0.12em] text-white/55">{subtitle}</span>
-                  <span className="relative mt-4 text-[10px] text-[#d7bd8d]">ҮЗЭХ ↗</span>
-                </button>
-              ))}
+              ].map(([title, subtitle, image, value, assetKey]) => {
+                const open = expandedCategory === value;
+                const activateCategory = (panel: HTMLElement) => {
+                  if (expandedCategory === value) {
+                    selectCategory(value);
+                    return;
+                  }
+                  setExpandedCategory(value);
+                  window.setTimeout(() => {
+                    const row = panel.parentElement;
+                    if (!row) return;
+                    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                    const panelBox = panel.getBoundingClientRect();
+                    const rowBox = row.getBoundingClientRect();
+                    const overflowRight = panelBox.right - rowBox.right + 16;
+                    const overflowLeft = rowBox.left + 16 - panelBox.left;
+                    if (overflowRight > 8) row.scrollBy({ left: overflowRight, behavior: reduceMotion ? "auto" : "smooth" });
+                    else if (overflowLeft > 8) row.scrollBy({ left: -overflowLeft, behavior: reduceMotion ? "auto" : "smooth" });
+                  }, 560);
+                };
+                return (
+                  <div
+                    key={value}
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={open}
+                    aria-label={title}
+                    onMouseEnter={() => {
+                      if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+                      setExpandedCategory(value);
+                    }}
+                    onFocus={() => setExpandedCategory(value)}
+                    onClick={(event) => activateCategory(event.currentTarget)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      activateCategory(event.currentTarget);
+                    }}
+                    className={`culture-panel border bg-[#161112] text-left ${open ? "is-open border-[#6e2430]/60" : "border-[#6e2430]/35"} ${selectedCategory === value ? "border-[#8e2a38]" : ""}`}
+                    style={{ backgroundImage: `linear-gradient(180deg, rgba(12,11,11,0.55), rgba(12,11,11,0.9)), url("${storefrontMedia[assetKey] || `/products/${image}`}")`, backgroundPosition: "center", backgroundSize: "cover" }}
+                  >
+                    <span className={`pointer-events-none absolute top-6 max-h-[70%] text-[11px] font-semibold leading-4 tracking-[0.14em] text-[#f3eee6] [writing-mode:vertical-rl] ${open ? "left-5" : "left-1/2 -translate-x-1/2"}`}>
+                      {title}
+                    </span>
+                    <span className={`pointer-events-none absolute bottom-5 text-[#d7bd8d] ${open ? "left-5" : "left-1/2 -translate-x-1/2"}`} aria-hidden="true">
+                      <CategoryMark name={value} />
+                    </span>
+                    <div className="culture-panel-copy absolute inset-x-0 bottom-0 px-5 pb-14 pl-14" aria-hidden={!open}>
+                      <p className="max-w-full text-sm leading-6 tracking-[0.04em] text-white/75">{subtitle}</p>
+                      <span className="mt-4 inline-flex text-[10px] font-semibold tracking-[0.16em] text-[#d7bd8d]">ҮЗЭХ ↗</span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
             <div className="mt-7 flex gap-3 overflow-x-auto pb-1">
               {["ALL", "MUSIC_MERCH", "FOOTWEAR", "CLOTHING", "FILM_CINEMA", "MUSIC_VINYL", "ACCESSORIES"].map((value, index) => {
                 const labels = ["БҮГД", "BAND MERCH", "FOOTWEAR", "CLOTHING", "FILM", "VINYL", "ACCESSORIES"];
                 return (
-                  <button key={value} onClick={() => selectCategory(value)} className={`shrink-0 rounded-full px-4 py-2.5 text-[9px] font-semibold tracking-[0.12em] transition ${selectedCategory === value ? "bg-white text-black" : "border border-white/10 text-white/55 hover:border-white/30 hover:text-white"}`}>
+                  <button key={value} onClick={() => selectCategory(value)} className={`shrink-0 rounded-full px-4 py-2.5 text-[9px] font-semibold tracking-[0.12em] transition ${selectedCategory === value ? "border border-[#8e2a38] bg-[#6e2430] text-white" : "border border-white/10 text-white/55 hover:border-[#6e2430] hover:text-white"}`}>
                     {labels[index]}
                   </button>
                 );
@@ -375,10 +524,10 @@ return (
           </div>
         </section>
       ) : (
-        <section className="border-b border-white/10 bg-[#080808] py-5">
+        <section className="border-b border-[#6e2430]/30 bg-[#6e2430]/[0.08] py-5">
           <div className="mx-auto flex max-w-7xl gap-3 overflow-x-auto px-5 sm:px-8">
             {[["ALL", "БҮГД"], ["WATCHES", "ЦАГ"]].map(([value, label]) => (
-              <button key={value} onClick={() => selectCategory(value)} className={`shrink-0 rounded-full px-5 py-3 text-[10px] font-semibold tracking-[0.13em] transition ${selectedCategory === value ? "bg-white text-black" : "border border-white/10 text-white/55 hover:border-white/30 hover:text-white"}`}>
+              <button key={value} onClick={() => selectCategory(value)} className={`shrink-0 rounded-full px-5 py-3 text-[10px] font-semibold tracking-[0.13em] transition ${selectedCategory === value ? "border border-[#8e2a38] bg-[#6e2430] text-white" : "border border-white/10 text-white/55 hover:border-[#6e2430] hover:text-white"}`}>
                 {label}
               </button>
             ))}
@@ -386,8 +535,43 @@ return (
         </section>
       )}
 
+      <section id="popular" className="vault-popular-section scroll-mt-28 border-y border-[#6e2430]/35 bg-[#6e2430]/[0.14] px-5 py-10 sm:px-8 sm:py-14">
+        <div className="mx-auto max-w-7xl">
+          <div className="mb-6 flex items-end justify-between gap-4">
+            <div>
+              <p className="mb-2 text-[9px] tracking-[0.26em] text-[#d8c7b2]">ЗАХИАЛГЫН ТООГООР</p>
+              <h2 className="font-serif text-3xl sm:text-5xl">Эрэлттэй</h2>
+            </div>
+            {popularProducts.length > 0 && <span className="pb-1 text-[9px] tracking-[0.16em] text-white/50">TOP {popularProducts.length}</span>}
+          </div>
+          {popularProducts.length > 0 ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-5">
+              {popularProducts.map((product, index) => (
+                <button
+                  key={`popular-${product.id ?? product.name}`}
+                  type="button"
+                  onClick={() => setSelectedProduct(product)}
+                  className="vault-product-card group min-w-0 text-left"
+                  style={{ animationDelay: `${index * 90}ms` }}
+                >
+                  <span className="relative block aspect-[4/5] overflow-hidden border border-white/15 bg-[#100d0d]">
+                    <img src={product.image} alt={product.name} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.04]" />
+                    <span className="absolute left-3 top-3 flex h-8 w-8 items-center justify-center rounded-full border border-white/35 bg-[#6e2430]/90 font-serif text-sm">0{index + 1}</span>
+                  </span>
+                  <span className="mt-3 block text-[8px] tracking-[0.18em] text-white/45">{product.category}</span>
+                  <span className="mt-1 block line-clamp-2 min-h-10 text-xs leading-5 text-[#f3eee6] sm:text-sm">{product.name}</span>
+                  <span className="mt-1 block text-xs text-[#d8c7b2]">{formatPrice(product.price)}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="max-w-xl text-sm leading-6 text-white/55">Захиалгын мэдээлэл бүрдэх үед эрэлттэй барааг энд харуулна.</p>
+          )}
+        </div>
+      </section>
+
       {/* PRODUCTS */}
-      <section id="shop" className="mx-auto max-w-7xl px-5 py-16 sm:px-8 sm:py-20">
+      <section id="shop" className="vault-product-area scroll-mt-28 mx-auto max-w-7xl px-5 py-14 sm:px-8 sm:py-18">
        {store === "culture" && (
   <button
     onClick={() => {
@@ -402,15 +586,10 @@ return (
   </button>
 )}
         <div className="mb-8 flex items-end justify-between gap-4">
-          <div><p className="mb-2 text-[10px] font-semibold tracking-[0.25em] text-[#c9ad72]">VAULT 13 / {store === "watches" ? "WATCHES" : "CULTURE"}</p><h2 className="text-3xl font-semibold tracking-[-0.04em] sm:text-5xl">{store === "watches" ? "Сонгогдсон цагнууд" : selectedCategory === "ALL" ? "ALL PRODUCTS" : "Сонгосон ангилал"}</h2></div>
+          <div><p className="mb-2 text-[10px] font-semibold tracking-[0.25em] text-[#d8c7b2]">VAULT 13 / {store === "watches" ? "WATCHES" : "CULTURE"}</p><h2 className="font-serif text-3xl tracking-[-0.04em] sm:text-5xl">{store === "watches" ? "Сонгосон цагнууд" : selectedCategory === "ALL" ? "ALL PRODUCTS" : "Сонгосон ангилал"}</h2></div>
           <span className="pb-1 text-[10px] tracking-[0.16em] text-white/35">V13</span>
         </div>
-      </section>
-
-      {/* ABOUT moved to footer */}
-
-      {/* FOOTER */}{/* PRODUCTS */}
-<div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-3">
   {products
   .filter((product) => {
     const explicitStore = String(product.store ?? "").trim().toLowerCase();
@@ -427,7 +606,7 @@ return (
       MUSIC_VINYL: ["VINYL", "CD", "CASSETTE", "MUSIC"],
       ACCESSORIES: ["ACCESSORIES", "CAP", "CAPS", "BEANIE", "BAG", "BAGS"],
     };
-    const matchesCategory = selectedCategory === "ALL" ||
+    const matchesCategory = selectedCategory === "ALL" || (selectedCategory === "WATCHES" && isWatch) ||
       category === selectedCategory ||
       (categoryGroups[selectedCategory]?.includes(category) ?? false);
     return belongsToStore && matchesCategory;
@@ -438,7 +617,7 @@ return (
     return (
     <div
       key={index}
-      className="group cursor-pointer overflow-hidden rounded-3xl border border-white/[0.07] bg-[#101010] p-2 transition duration-300 hover:-translate-y-1 hover:border-white/50/35 sm:p-3"
+      className="vault-product-card group cursor-pointer overflow-hidden rounded-3xl border border-[#6e2430]/30 bg-[#161112] p-2 transition duration-300 hover:-translate-y-1 hover:border-[#6e2430] sm:p-3"
       onClick={() => setSelectedProduct(product)}
     >
     <div className="relative aspect-[4/5] overflow-hidden bg-[#151515]">
@@ -453,7 +632,7 @@ return (
     e.stopPropagation();
     setSelectedProduct(product);
   }}
-  className="pointer-events-none absolute inset-0 m-auto h-12 w-40 bg-white text-black font-bold opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100"
+  type="button" className="absolute bottom-3 left-3 border border-white/25 bg-[#6e2430]/90 px-3 py-2 text-[9px] font-semibold tracking-[0.14em] text-white transition group-hover:bg-[#6e2430]"
 >
   ДЭЛГЭРЭНГҮЙ
 </button>
@@ -469,9 +648,7 @@ return (
           {product.name}
         </h3>
 
-        {store === "culture" && (
-          <p className="mt-2 text-sm text-[#e6d5c3]">{formatPrice(product.price)}</p>
-        )}
+        <p className="mt-2 text-sm text-[#e6d5c3]">{formatPrice(product.price)}</p>
 
 <div className="mt-3">
   {isPreorderProduct(product) ? (
@@ -483,18 +660,6 @@ return (
   )}
 </div>
 
-{store === "culture" && (
-  <button
-    type="button"
-    onClick={(e) => {
-      e.stopPropagation();
-      setSelectedProduct(product);
-    }}
-    className="mt-3 inline-flex text-[9px] tracking-[0.16em] text-[#d7c0a8]"
-  >
-    ДЭЛГЭРЭНГҮЙ
-  </button>
-)}
 
 {canAddToCart ? (
   <button
@@ -516,14 +681,14 @@ onClick={(e) => {
   }
 }}
 
-    className="mt-5 w-full rounded-full border border-white/20 py-3 text-[10px] font-semibold tracking-[0.14em] transition hover:border-white hover:bg-white hover:text-black"
+    className="mt-5 w-full border border-[#6e2430]/70 bg-[#6e2430]/[0.12] py-3 text-[10px] font-semibold tracking-[0.14em] text-white transition hover:bg-[#6e2430]"
   >
     САГСАНД НЭМЭХ
   </button>
 ) : (
   <button
     disabled
-    className="mt-5 w-full cursor-not-allowed rounded-full bg-white/10 py-3 text-[10px] font-bold tracking-[0.14em] text-white/40"
+    className="mt-5 w-full cursor-not-allowed rounded-full border border-[#6e2430]/30 bg-[#6e2430]/[0.08] py-3 text-[10px] font-semibold tracking-[0.14em] text-white/40"
   >
     SOLD OUT
   </button>
@@ -533,8 +698,9 @@ onClick={(e) => {
   );
 })}
 </div>
-      {store === "culture" && (
-        <section id="faq" className="border-t border-[#c4a484]/15 bg-[#100e0e] px-5 py-12 sm:px-8 sm:py-16">
+        </section>
+
+        <section id="faq" className="scroll-mt-28 border-t border-[#6e2430]/30 bg-[#6e2430]/[0.08] px-5 py-12 sm:px-8 sm:py-16">
           <div className="mx-auto max-w-7xl">
             <p className="text-[10px] tracking-[0.26em] text-[#c4a484]">ТУСЛАМЖ</p>
             <h2 className="mt-3 font-serif text-3xl sm:text-5xl">Түгээмэл асуулт</h2>
@@ -552,12 +718,11 @@ onClick={(e) => {
               ))}
             </div>
             <div className="mt-8 flex flex-wrap gap-3">
-              <a href="https://ig.me/m/vault_13_culture" className="inline-flex min-h-12 items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white">INSTAGRAM DM ↗</a>
+              <a href={store === "culture" ? "https://ig.me/m/vault_13_culture" : "https://ig.me/m/vault__13_watches"} className="inline-flex min-h-12 items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white">{store === "culture" ? "CULTURE DM ↗" : "WATCHES DM ↗"}</a>
               <a href="tel:97078707" className="inline-flex min-h-12 items-center border border-[#c4a484]/40 px-5 text-[10px] tracking-[0.16em] text-[#eadccb]">9707 8707</a>
             </div>
           </div>
         </section>
-      )}
 
       <footer id="contact" className="mt-20 border-t border-white/10 bg-[#080808] px-5 py-14 sm:px-8 sm:py-20">
         <div className="mx-auto grid max-w-7xl gap-12 md:grid-cols-[1.1fr_0.9fr]">
@@ -792,7 +957,7 @@ onClick={(e) => {
                         : "Дууссан"}
                   </span>
                 </div>
-                {isPreorderProduct(selectedProduct) && (
+                {store !== "culture" && isPreorderProduct(selectedProduct) && (
                   <div className="mt-4 rounded-xl border border-[#b99a63]/30 bg-[#b99a63]/[0.08] p-4">
                     <p className="text-[10px] font-bold tracking-[0.16em] text-[#d7bd8d]">УРЬДЧИЛСАН ЗАХИАЛГЫН НӨХЦӨЛ</p>
                     <p className="mt-2 text-sm leading-6 text-white/80">{preorderDescription}</p>
@@ -800,13 +965,61 @@ onClick={(e) => {
                 )}
               </div>
 
+              {store === "culture" && (
+                <div className="mt-6 space-y-4 border border-[#6e2430]/60 bg-[#6e2430]/15 p-4 sm:p-5">
+                  <div>
+                    <p className="text-[10px] font-semibold tracking-[0.2em] text-[#d7bd8d]">УРЬДЧИЛСАН ЗАХИАЛГА</p>
+                    <p className="mt-2 text-sm leading-6 text-white/80">{preorderDescription}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold tracking-[0.2em] text-[#d7bd8d]">ХҮРГЭЛТ</p>
+                    <p className="mt-2 text-sm leading-6 text-white/80">{deliveryDescription}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold tracking-[0.2em] text-[#d7bd8d]">INSTAGRAM</p>
+                    <a href="https://ig.me/m/vault_13_culture" className="mt-2 inline-block text-sm text-[#e6d5c3]">@vault_13_culture</a>
+                  </div>
+                </div>
+              )}
+
+              {store === "culture" && (
+                <div className="mt-6">
+                  <p className="mb-3 text-xs font-semibold tracking-wider text-[#d7bd8d]">ТОО ШИРХЭГ</p>
+                  <div className="inline-flex items-center border border-white/20">
+                    <button
+                      type="button"
+                      aria-label="Тоо хасах"
+                      disabled={selectedQuantity <= 1 || cultureQuantityCap < 1}
+                      onClick={() => setSelectedQuantity((current) => Math.max(1, current - 1))}
+                      className="h-12 w-12 text-lg text-white/80 disabled:cursor-not-allowed disabled:opacity-30"
+                    >
+                      −
+                    </button>
+                    <span className="min-w-12 text-center text-sm" aria-live="polite">{cultureQuantityCap < 1 ? 0 : selectedQuantity}</span>
+                    <button
+                      type="button"
+                      aria-label="Тоо нэмэх"
+                      disabled={cultureQuantityCap < 1 || selectedQuantity >= cultureQuantityCap}
+                      onClick={() => setSelectedQuantity((current) => Math.min(cultureQuantityCap, current + 1))}
+                      className="h-12 w-12 text-lg text-white/80 disabled:cursor-not-allowed disabled:opacity-30"
+                    >
+                      +
+                    </button>
+                  </div>
+                  {cultureQuantityCap < 1 ? (
+                    <p className="mt-3 text-xs text-white/45">Энэ сонголтын үлдэгдэл сагсанд байна.</p>
+                  ) : null}
+                </div>
+              )}
+
               <div className="mt-6 grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2 md:mt-auto md:pt-8">
                 <button
                   type="button"
                   disabled={
-                    isVariantProduct
+                    (isVariantProduct
                       ? !selectedSize || (!selectedVariantPreorder && selectedSizeStock <= 0)
-                      : !isPreorderProduct(selectedProduct) && selectedProduct.stock <= 0
+                      : !isPreorderProduct(selectedProduct) && selectedProduct.stock <= 0) ||
+                    (store === "culture" && cultureQuantityCap < 1)
                   }
                   onClick={addSelectedProductToCart}
                   className="w-full border border-[#b99a63]/70 px-5 py-4 text-[11px] font-semibold tracking-[0.16em] text-[#d7bd8d] transition hover:bg-[#b99a63]/10 disabled:cursor-not-allowed disabled:opacity-40"
@@ -816,9 +1029,10 @@ onClick={(e) => {
                 <button
                   type="button"
                   disabled={
-                    isVariantProduct
+                    (isVariantProduct
                       ? !selectedSize || (!selectedVariantPreorder && selectedSizeStock <= 0)
-                      : !isPreorderProduct(selectedProduct) && selectedProduct.stock <= 0
+                      : !isPreorderProduct(selectedProduct) && selectedProduct.stock <= 0) ||
+                    (store === "culture" && cultureQuantityCap < 1)
                   }
                   onClick={() => {
                     if (!addSelectedProductToCart()) return;
@@ -890,6 +1104,11 @@ onClick={(e) => {
                 </p>
               )}
               <p className="text-gray-400 mt-1">{formatPrice(item.price)}</p>
+              {cartLineQuantity(item.quantity) > 1 && (
+                <p className="text-sm text-gray-400">
+                  Тоо: {cartLineQuantity(item.quantity)} · {(cartUnitPrice(item.price) * cartLineQuantity(item.quantity)).toLocaleString()}₮
+                </p>
+              )}
               {isPreorderProduct(item) && (
                 <p className="mt-2 text-sm text-gray-400">
                   УРЬДЧИЛСАН ЗАХИАЛГА<br />
@@ -905,7 +1124,7 @@ onClick={(e) => {
             onClick={() => {
               const updatedItems = cartItems.filter((_, itemIndex) => itemIndex !== index);
               setCartItems(updatedItems);
-              setCart(updatedItems.length);
+              setCart(updatedItems.reduce((sum, cartItem) => sum + cartLineQuantity(cartItem.quantity), 0));
             }}
             className="shrink-0 border border-red-400/60 px-3 py-1 text-sm font-semibold text-red-300 hover:border-red-400 hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -920,10 +1139,7 @@ onClick={(e) => {
   <div className="flex justify-between font-bold">
     <span>НИЙТ</span>
  <span>
-  {cartItems.reduce((total, item) => {
-  const price = parseInt(String(item.price).replace(/\D/g, ""), 10);
-  return total + price;
-}, 0).toLocaleString()}₮
+  {cartTotal(cartItems).toLocaleString()}₮
     </span>
   </div>
 </div>
@@ -1017,9 +1233,7 @@ onClick={(e) => {
   onClick={async () => {
     if (qpayInvoiceRequestInFlight.current) return;
 
-    const total = cartItems.reduce((sum, item) => {
-      return sum + Number(String(item.price).replace(/[^\d]/g, ""));
-    }, 0);
+    const total = cartTotal(cartItems);
 
     if (total <= 0) {
       alert("Сагсны төлбөрийн дүн 0 байна.");
@@ -1045,7 +1259,7 @@ onClick={(e) => {
 
         return {
           id: productId,
-          quantity: 1,
+          quantity: cartLineQuantity(item.quantity),
           ...(item.variantColor ? { variantColor: item.variantColor } : {}),
           ...(item.variantSize ? { variantSize: item.variantSize } : {}),
         };
@@ -1133,9 +1347,7 @@ onClick={(e) => {
         return;
       }
 
-      const total = cartItems.reduce((sum, item) => {
-        return sum + Number(String(item.price).replace(/[^\d]/g, ""));
-      }, 0);
+      const total = cartTotal(cartItems);
       if (!qpayOrderId || !qpayCheckoutToken) {
         alert("Захиалгын баталгаажуулах мэдээлэл олдсонгүй. Дахин нэхэмжлэл үүсгэнэ үү.");
         return;
