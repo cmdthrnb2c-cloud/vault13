@@ -622,23 +622,22 @@ return (
       onClick={() => setSelectedProduct(product)}
     >
     <div className="vault-card-image relative aspect-[4/5] overflow-hidden bg-[#151515]">
+      <button
+        type="button"
+        aria-label={`${product.name} барааг үзэх`}
+        onClick={(e) => {
+          e.stopPropagation();
+          setSelectedProduct(product);
+        }}
+        className="block h-full w-full focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#c4a484]"
+      >
         <img
-
-  src={product.image}
-  alt={product.name}
-  onClick={() => setSelectedProduct(product)}
-  className="h-full w-full cursor-pointer object-cover transition duration-700 group-hover:scale-[1.04]"
-/><button
-  onClick={(e) => {
-    e.stopPropagation();
-    setSelectedProduct(product);
-  }}
-  type="button" aria-label={`${product.name} дэлгэрэнгүй`} className="vault-card-action absolute bottom-3 left-3 inline-flex min-h-10 items-center gap-2 rounded-full border border-white/30 bg-[#6e2430]/95 px-3 py-2 text-[9px] font-semibold tracking-[0.1em] text-white transition hover:bg-[#8e2a38]"
->
-  ДЭЛГЭРЭНГҮЙ <span aria-hidden="true" className="text-sm leading-none">↗</span>
-</button>
-
-      </div>
+          src={product.image}
+          alt={product.name}
+          className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.04]"
+        />
+      </button>
+    </div>
 
       <div className="px-3 pb-4 pt-3 sm:px-4 sm:pb-5 sm:pt-4">
         <p className="text-xs tracking-widest text-gray-500">
@@ -752,7 +751,7 @@ onClick={(e) => {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={`${selectedProduct.name} дэлгэрэнгүй`}
+        aria-label={`Барааны мэдээлэл — ${selectedProduct.name}`}
         className="relative flex h-[100dvh] max-h-[100dvh] w-full max-w-6xl flex-col overflow-hidden border border-[#b99a63]/20 bg-[#050505] shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
