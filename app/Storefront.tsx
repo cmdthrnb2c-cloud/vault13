@@ -376,7 +376,7 @@ return (
 
       {/* HERO */}
       {store === "culture" ? (
-      <section id="home" className="border-b border-[#c4a484]/15 bg-[#100d0d] px-5 pb-8 pt-36 sm:px-8 sm:pb-12 sm:pt-40">
+      <section id="home" className="border-b border-[#c4a484]/15 bg-[#100d0d] px-5 pb-8 pt-52 sm:px-8 sm:pb-12 md:pt-56">
         <div className="mx-auto grid max-w-7xl gap-6 md:grid-cols-[1.15fr_0.85fr] md:items-end">
           <div>
             <p className="text-[10px] tracking-[0.28em] text-[#c4a484]">VAULT 13 · CULTURE</p>
