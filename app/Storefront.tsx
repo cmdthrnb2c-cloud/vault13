@@ -342,7 +342,6 @@ useEffect(() => {
   return () => window.clearTimeout(clampQuantity);
 }, [store, cultureQuantityCap]);
 useEffect(() => {
-  if (store !== "culture") return;
   fetch("/api/popular-products", { cache: "no-store" })
     .then((response) => response.json())
     .then((result) => {
@@ -355,9 +354,9 @@ useEffect(() => {
     })
     .catch((error) => console.error("Popular products load error:", error));
 }, [store]);
-const popularCultureProducts = popularIds
+const popularProducts = popularIds
   .map((id) => products.find((product) => Number(product.id) === id))
-  .filter((product): product is Product => product !== undefined && !isWatchProduct(product))
+  .filter((product): product is Product => product !== undefined && (store === "watches" ? isWatchProduct(product) : !isWatchProduct(product)))
   .slice(0, 4);
 const [cartOpen, setCartOpen] = useState(false);
 const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -373,7 +372,7 @@ const [isCreatingQpayInvoice, setIsCreatingQpayInvoice] = useState(false);
 const qpayInvoiceRequestInFlight = useRef(false);
 return (
 
- <main className={`vault-storefront relative min-h-screen bg-[#100d0d] text-[#f3eee6] ${store === "culture" ? "vault-culture" : ""}`}>
+ <main className={`vault-storefront relative min-h-screen bg-[#100d0d] text-[#f3eee6] ${store === "culture" ? "vault-culture" : "vault-watches"}`}>
       <Snowfall className="z-[70]" />
       {cartAddedNotice && (
         <div
@@ -387,13 +386,13 @@ return (
       <nav className="fixed top-0 z-50 w-full border-b border-[#6e2430]/35 bg-[#100d0d]/92 backdrop-blur-xl">
         <div className="mx-auto flex min-h-[76px] max-w-7xl items-center justify-between gap-5 px-5 sm:px-8">
           <Link href="/" aria-label="VAULT 13 home" className="shrink-0"><BrandLogo /></Link>
-          <div className="hidden items-center gap-8 text-[11px] font-medium tracking-[0.16em] text-white/65 md:flex">
-            <a href="/watches" className={`transition hover:text-white ${store === "watches" ? "text-[#d7bd8d]" : ""}`}>WATCHES</a><a href="/culture" className={`transition hover:text-white ${store === "culture" ? "text-[#d7bd8d]" : ""}`}>CULTURE</a><a href="#shop" className="transition hover:text-white">ДЭЛГҮҮР</a><a href="#contact" className="transition hover:text-white">ХОЛБОО БАРИХ</a>
+          <div className="hidden items-center gap-4 text-[10px] font-medium tracking-[0.16em] text-white/65 lg:gap-8 md:flex">
+            <a href="/watches" className={`transition hover:text-white ${store === "watches" ? "text-[#d7bd8d]" : ""}`}>WATCHES</a><a href="/culture" className={`transition hover:text-white ${store === "culture" ? "text-[#d7bd8d]" : ""}`}>CULTURE</a><a href="#popular" className="transition hover:text-white">ЭРЭЛТТЭЙ</a><a href="#shop" className="transition hover:text-white">ДЭЛГҮҮР</a><a href="#faq" className="transition hover:text-white">FAQ</a><a href="#contact" className="transition hover:text-white">ХОЛБОО БАРИХ</a><a href={store === "culture" ? "https://ig.me/m/vault_13_culture" : "https://ig.me/m/vault__13_watches"} className="text-[#d8c7b2] transition hover:text-white">DM ↗</a>
           </div>
           <button onClick={() => setCartOpen(true)} className="shrink-0 rounded-full border border-white/20 px-4 py-2.5 text-[10px] font-semibold tracking-[0.14em] transition hover:border-white/50 hover:bg-white hover:text-black sm:px-5">САГС ({cart})</button>
         </div>
         <div className="flex gap-6 overflow-x-auto border-t border-white/[0.06] px-5 py-3 text-[10px] tracking-[0.14em] text-white/55 md:hidden">
-          <a href="/watches" className="shrink-0">WATCHES</a><a href="/culture" className="shrink-0">CULTURE</a><a href="#shop" className="shrink-0">ДЭЛГҮҮР</a><a href="#contact" className="shrink-0">ХОЛБОО БАРИХ</a>
+          <a href="/watches" className="shrink-0">WATCHES</a><a href="/culture" className="shrink-0">CULTURE</a><a href="#popular" className="shrink-0">ЭРЭЛТТЭЙ</a><a href="#shop" className="shrink-0">ДЭЛГҮҮР</a><a href="#faq" className="shrink-0">FAQ</a><a href="#contact" className="shrink-0">ХОЛБОО БАРИХ</a><a href={store === "culture" ? "https://ig.me/m/vault_13_culture" : "https://ig.me/m/vault__13_watches"} className="shrink-0">DM ↗</a>
         </div>
       </nav>
 
@@ -420,9 +419,9 @@ return (
         </div>
       </section>
       ) : (
-      <section id="home" className="relative flex min-h-[76vh] items-end overflow-hidden bg-[#100d0d] pt-32 sm:min-h-[84vh]">
+      <section id="home" className="vault-store-hero relative isolate flex min-h-[76vh] items-end overflow-hidden bg-[#100d0d] pt-32 sm:min-h-[84vh]">
         {store === "watches" ? (
-          <div className="absolute inset-0 bg-cover bg-[center_58%] opacity-80" style={{ backgroundImage: `url("${storefrontMedia.watch_hero || "/products/hero-watch.jpg"}")` }} />
+          <div className="vault-store-hero-image absolute inset-0 bg-cover bg-[center_58%]" role="img" aria-label="Watch collection" style={{ backgroundImage: `url("${storefrontMedia.watch_hero || "/products/hero-watch.jpg"}")` }} />
         ) : (
           <>
             <div className="absolute inset-0 bg-cover bg-center opacity-65" style={{ backgroundImage: `url("${storefrontMedia.culture_hero || "/products/hero-culture.jpg"}")` }} />
@@ -536,41 +535,43 @@ return (
         </section>
       )}
 
-      {store === "culture" && (
-        <section id="popular" className="vault-popular-section border-y border-[#6e2430]/35 bg-[#6e2430]/[0.14] px-5 py-12 sm:px-8 sm:py-16">
-          <div className="mx-auto max-w-7xl">
-            <p className="mb-2 text-[10px] font-semibold tracking-[0.25em] text-[#c9ad72]">ЗАХИАЛГЫН ТООГООР</p>
-            <h2 className="text-2xl font-semibold tracking-[-0.04em] sm:text-4xl">Эрэлттэй</h2>
-            {popularCultureProducts.length === 0 ? (
-              <p className="mt-6 text-sm text-white/45">Захиалгын эрэмбэ одоогоор алга.</p>
-            ) : (
-              <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
-                {popularCultureProducts.map((product) => (
-                  <article key={`popular-${product.id ?? product.name}`} className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedProduct(product)}
-                      className="block w-full text-left"
-                    >
-                      <div className="aspect-[4/5] overflow-hidden border border-[#6e2430]/30 bg-[#161112]">
-                        <img src={product.image} alt={product.name} className="h-full w-full object-cover" />
-                      </div>
-                      <h3 className="mt-3 line-clamp-2 text-sm font-semibold leading-6">{product.name}</h3>
-                      <p className="mt-1 text-sm text-[#e6d5c3]">{formatPrice(product.price)}</p>
-                      <p className="mt-1 text-[9px] tracking-[0.14em] text-white/45">
-                        {isPreorderProduct(product) ? "Урьдчилсан захиалга" : product.stock > 0 ? "Бэлэн" : "Дууссан"}
-                      </p>
-                    </button>
-                  </article>
-                ))}
-              </div>
-            )}
+      <section id="popular" className="vault-popular-section scroll-mt-28 border-y border-[#6e2430]/35 bg-[#6e2430]/[0.14] px-5 py-10 sm:px-8 sm:py-14">
+        <div className="mx-auto max-w-7xl">
+          <div className="mb-6 flex items-end justify-between gap-4">
+            <div>
+              <p className="mb-2 text-[9px] tracking-[0.26em] text-[#d8c7b2]">ЗАХИАЛГЫН ТООГООР</p>
+              <h2 className="font-serif text-3xl sm:text-5xl">Эрэлттэй</h2>
+            </div>
+            {popularProducts.length > 0 && <span className="pb-1 text-[9px] tracking-[0.16em] text-white/50">TOP {popularProducts.length}</span>}
           </div>
-        </section>
-      )}
+          {popularProducts.length > 0 ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-5">
+              {popularProducts.map((product, index) => (
+                <button
+                  key={`popular-${product.id ?? product.name}`}
+                  type="button"
+                  onClick={() => setSelectedProduct(product)}
+                  className="vault-product-card group min-w-0 text-left"
+                  style={{ animationDelay: `${index * 90}ms` }}
+                >
+                  <span className="relative block aspect-[4/5] overflow-hidden border border-white/15 bg-[#100d0d]">
+                    <img src={product.image} alt={product.name} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.04]" />
+                    <span className="absolute left-3 top-3 flex h-8 w-8 items-center justify-center rounded-full border border-white/35 bg-[#6e2430]/90 font-serif text-sm">0{index + 1}</span>
+                  </span>
+                  <span className="mt-3 block text-[8px] tracking-[0.18em] text-white/45">{product.category}</span>
+                  <span className="mt-1 block line-clamp-2 min-h-10 text-xs leading-5 text-[#f3eee6] sm:text-sm">{product.name}</span>
+                  <span className="mt-1 block text-xs text-[#d8c7b2]">{formatPrice(product.price)}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="max-w-xl text-sm leading-6 text-white/55">Захиалгын мэдээлэл бүрдэх үед эрэлттэй барааг энд харуулна.</p>
+          )}
+        </div>
+      </section>
 
       {/* PRODUCTS */}
-      <section id="shop" className="vault-product-area mx-auto max-w-7xl px-5 py-16 sm:px-8 sm:py-20">
+      <section id="shop" className="vault-product-area scroll-mt-28 mx-auto max-w-7xl px-5 py-14 sm:px-8 sm:py-18">
        {store === "culture" && (
   <button
     onClick={() => {
@@ -585,15 +586,10 @@ return (
   </button>
 )}
         <div className="mb-8 flex items-end justify-between gap-4">
-          <div><p className="mb-2 text-[10px] font-semibold tracking-[0.25em] text-[#c9ad72]">VAULT 13 / {store === "watches" ? "WATCHES" : "CULTURE"}</p><h2 className="text-3xl font-semibold tracking-[-0.04em] sm:text-5xl">{store === "watches" ? "Сонгогдсон цагнууд" : selectedCategory === "ALL" ? "ALL PRODUCTS" : "Сонгосон ангилал"}</h2></div>
+          <div><p className="mb-2 text-[10px] font-semibold tracking-[0.25em] text-[#d8c7b2]">VAULT 13 / {store === "watches" ? "WATCHES" : "CULTURE"}</p><h2 className="font-serif text-3xl tracking-[-0.04em] sm:text-5xl">{store === "watches" ? "Сонгосон цагнууд" : selectedCategory === "ALL" ? "ALL PRODUCTS" : "Сонгосон ангилал"}</h2></div>
           <span className="pb-1 text-[10px] tracking-[0.16em] text-white/35">V13</span>
         </div>
-      </section>
-
-      {/* ABOUT moved to footer */}
-
-      {/* FOOTER */}{/* PRODUCTS */}
-<div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-3">
   {products
   .filter((product) => {
     const explicitStore = String(product.store ?? "").trim().toLowerCase();
@@ -610,7 +606,7 @@ return (
       MUSIC_VINYL: ["VINYL", "CD", "CASSETTE", "MUSIC"],
       ACCESSORIES: ["ACCESSORIES", "CAP", "CAPS", "BEANIE", "BAG", "BAGS"],
     };
-    const matchesCategory = selectedCategory === "ALL" ||
+    const matchesCategory = selectedCategory === "ALL" || (selectedCategory === "WATCHES" && isWatch) ||
       category === selectedCategory ||
       (categoryGroups[selectedCategory]?.includes(category) ?? false);
     return belongsToStore && matchesCategory;
@@ -636,7 +632,7 @@ return (
     e.stopPropagation();
     setSelectedProduct(product);
   }}
-  className="pointer-events-none absolute inset-0 m-auto h-12 w-40 border border-white/25 bg-[#6e2430]/90 font-semibold tracking-[0.14em] text-white opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 group-hover:bg-[#6e2430]"
+  type="button" className="absolute bottom-3 left-3 border border-white/25 bg-[#6e2430]/90 px-3 py-2 text-[9px] font-semibold tracking-[0.14em] text-white transition group-hover:bg-[#6e2430]"
 >
   ДЭЛГЭРЭНГҮЙ
 </button>
@@ -652,9 +648,7 @@ return (
           {product.name}
         </h3>
 
-        {store === "culture" && (
-          <p className="mt-2 text-sm text-[#e6d5c3]">{formatPrice(product.price)}</p>
-        )}
+        <p className="mt-2 text-sm text-[#e6d5c3]">{formatPrice(product.price)}</p>
 
 <div className="mt-3">
   {isPreorderProduct(product) ? (
@@ -666,18 +660,6 @@ return (
   )}
 </div>
 
-{store === "culture" && (
-  <button
-    type="button"
-    onClick={(e) => {
-      e.stopPropagation();
-      setSelectedProduct(product);
-    }}
-    className="mt-3 inline-flex text-[9px] tracking-[0.16em] text-[#d7c0a8]"
-  >
-    ДЭЛГЭРЭНГҮЙ
-  </button>
-)}
 
 {canAddToCart ? (
   <button
@@ -699,7 +681,7 @@ onClick={(e) => {
   }
 }}
 
-    className="mt-5 w-full rounded-full border border-[#6e2430]/70 bg-[#6e2430]/[0.12] py-3 text-[10px] font-semibold tracking-[0.14em] text-white transition hover:bg-[#6e2430]"
+    className="mt-5 w-full border border-[#6e2430]/70 bg-[#6e2430]/[0.12] py-3 text-[10px] font-semibold tracking-[0.14em] text-white transition hover:bg-[#6e2430]"
   >
     САГСАНД НЭМЭХ
   </button>
@@ -716,8 +698,9 @@ onClick={(e) => {
   );
 })}
 </div>
-      {store === "culture" && (
-        <section id="faq" className="border-t border-[#c4a484]/15 bg-[#100e0e] px-5 py-12 sm:px-8 sm:py-16">
+        </section>
+
+        <section id="faq" className="scroll-mt-28 border-t border-[#6e2430]/30 bg-[#6e2430]/[0.08] px-5 py-12 sm:px-8 sm:py-16">
           <div className="mx-auto max-w-7xl">
             <p className="text-[10px] tracking-[0.26em] text-[#c4a484]">ТУСЛАМЖ</p>
             <h2 className="mt-3 font-serif text-3xl sm:text-5xl">Түгээмэл асуулт</h2>
@@ -735,12 +718,11 @@ onClick={(e) => {
               ))}
             </div>
             <div className="mt-8 flex flex-wrap gap-3">
-              <a href="https://ig.me/m/vault_13_culture" className="inline-flex min-h-12 items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white">INSTAGRAM DM ↗</a>
+              <a href={store === "culture" ? "https://ig.me/m/vault_13_culture" : "https://ig.me/m/vault__13_watches"} className="inline-flex min-h-12 items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white">{store === "culture" ? "CULTURE DM ↗" : "WATCHES DM ↗"}</a>
               <a href="tel:97078707" className="inline-flex min-h-12 items-center border border-[#c4a484]/40 px-5 text-[10px] tracking-[0.16em] text-[#eadccb]">9707 8707</a>
             </div>
           </div>
         </section>
-      )}
 
       <footer id="contact" className="mt-20 border-t border-white/10 bg-[#080808] px-5 py-14 sm:px-8 sm:py-20">
         <div className="mx-auto grid max-w-7xl gap-12 md:grid-cols-[1.1fr_0.9fr]">

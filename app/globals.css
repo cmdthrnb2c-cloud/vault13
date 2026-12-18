@@ -27,7 +27,8 @@ body {
 
 
 .vault-home,
-.vault-culture {
+.vault-culture,
+.vault-watches {
   font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Times New Roman", serif;
   background: #100d0d;
   color: #f3eee6;
