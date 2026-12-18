@@ -59,6 +59,57 @@ body {
   }
 }
 
+.culture-panel-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.625rem;
+  height: 24rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+@media (min-width: 768px) {
+  .culture-panel-row {
+    height: 28rem;
+  }
+}
+
+.culture-panel {
+  position: relative;
+  flex: 0 0 4.75rem;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 0.85rem;
+  transition: flex-grow 520ms ease, flex-basis 520ms ease;
+}
+
+.culture-panel.is-open {
+  flex: 1 0 18rem;
+}
+
+.culture-panel:focus-visible {
+  outline: 2px solid #c4a484;
+  outline-offset: -3px;
+}
+
+.culture-panel-copy {
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 380ms ease 80ms, transform 380ms ease 80ms;
+}
+
+.culture-panel.is-open .culture-panel-copy {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .culture-panel,
+  .culture-panel-copy {
+    transition: none;
+  }
+}
+
 @media (max-width: 767px) {
   .vault-culture .vault-culture-cats button {
     aspect-ratio: 16 / 10;

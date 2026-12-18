@@ -45,6 +45,26 @@ const deliveryDescription =
 const preorderDescription =
   "100% урьдчилгаа төлбөртэй. Захиалга баталгаажсан өдрөөс хойш 6–9 хоногт ирнэ.";
 
+function CategoryMark({ name }: { name: string }) {
+  const common = { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.2, "aria-hidden": true as const };
+  if (name === "FOOTWEAR") {
+    return <svg {...common}><path d="M2 10.5h8.2l3.3-2.2.5 1.4-2.2 1.3H2.8A1.5 1.5 0 0 1 2 9.6v.9Z" /><path d="M2 10.5V7.2c0-.8.7-1.5 1.6-1.5h2.2" /></svg>;
+  }
+  if (name === "CLOTHING") {
+    return <svg {...common}><path d="M5.2 2.5 8 3.8l2.8-1.3L13.5 5 11 6.4V13H5V6.4L2.5 5l2.7-2.5Z" /></svg>;
+  }
+  if (name === "FILM_CINEMA") {
+    return <svg {...common}><rect x="2" y="3.5" width="12" height="9" rx="1" /><path d="M5 3.5v9M11 3.5v9M2 6.5h3M11 6.5h3M2 9.5h3M11 9.5h3" /></svg>;
+  }
+  if (name === "MUSIC_VINYL") {
+    return <svg {...common}><circle cx="8" cy="8" r="5.2" /><circle cx="8" cy="8" r="1.3" /></svg>;
+  }
+  if (name === "ACCESSORIES") {
+    return <svg {...common}><path d="M4 6.5h8v6.2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6.5Z" /><path d="M6 6.5V5a2 2 0 0 1 4 0v1.5" /></svg>;
+  }
+  return <svg {...common}><path d="M6 12.5V4.2L12.5 3v7.2" /><circle cx="4.5" cy="12" r="1.5" /><circle cx="11" cy="10.2" r="1.5" /></svg>;
+}
+
 const isPreorderProduct = (product: Product) =>
   ["PREORDER", "ЗАХИАЛГААР"].includes(
     String(product.availability ?? "").trim().toUpperCase()
@@ -150,12 +170,14 @@ const [storefrontMedia, setStorefrontMedia] = useState<Record<string, string>>({
     .catch((error) => console.error("Storefront media load error:", error));
 }, []);
 const [selectedCategory, setSelectedCategory] = useState("ALL");
+const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
 const selectCategory = (category: string) => {
   setSelectedCategory(category);
 
 setTimeout(() => {
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.getElementById("shop")?.scrollIntoView({
-      behavior: "smooth",
+      behavior: reduceMotion ? "auto" : "smooth",
       block: "start",
     });
   }, 100);
@@ -423,7 +445,7 @@ return (
               </div>
               <button onClick={() => setSelectedCategory("ALL")} className="shrink-0 text-[10px] font-semibold tracking-[0.15em] text-white/50 transition hover:text-[#d7bd8d]">БҮГДИЙГ ҮЗЭХ ↗</button>
             </div>
-            <div className="vault-culture-cats grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 sm:gap-4">
+            <div className="culture-panel-row" role="list">
               {[
                 ["MUSIC & BAND MERCH", "MUSIC / MERCH", "culture-music-merch.jpg", "MUSIC_MERCH", "culture_music_merch"],
                 ["FOOTWEAR", "SNEAKERS / BOOTS", "culture-footwear.jpg", "FOOTWEAR", "culture_footwear"],
@@ -431,19 +453,60 @@ return (
                 ["FILM & CINEMA", "POSTERS / COLLECTIBLES", "culture-film-cinema.jpg", "FILM_CINEMA", "culture_film_cinema"],
                 ["MUSIC & VINYL", "VINYL / CD / CASSETTE", "culture-vinyl.jpg", "MUSIC_VINYL", "culture_music_vinyl"],
                 ["ACCESSORIES", "CAPS / BAGS / MORE", "culture-accessories.jpg", "ACCESSORIES", "culture_accessories"],
-              ].map(([title, subtitle, image, value, assetKey]) => (
-                <button
-                  key={value}
-                  onClick={() => selectCategory(value)}
-                  className="group relative flex aspect-[4/5] min-h-[150px] flex-col justify-end overflow-hidden rounded-2xl border border-white/10 bg-[#151515] p-4 text-left transition hover:-translate-y-1 hover:border-[#c9ad72]/60 sm:p-5"
-                  style={{ backgroundImage: `linear-gradient(0deg, rgba(0,0,0,.94), rgba(0,0,0,.08)), url("${storefrontMedia[assetKey] || `/products/${image}`}")`, backgroundPosition: "center", backgroundSize: "cover" }}
-                >
-                  <span className="absolute inset-0 bg-black/15 transition group-hover:bg-black/0" />
-                  <span className="relative text-[11px] font-bold leading-4 tracking-[0.08em] text-white sm:text-xs">{title}</span>
-                  <span className="relative mt-2 text-[8px] tracking-[0.12em] text-white/55">{subtitle}</span>
-                  <span className="relative mt-4 text-[10px] text-[#d7bd8d]">ҮЗЭХ ↗</span>
-                </button>
-              ))}
+              ].map(([title, subtitle, image, value, assetKey]) => {
+                const open = expandedCategory === value;
+                const activateCategory = (panel: HTMLElement) => {
+                  if (expandedCategory === value) {
+                    selectCategory(value);
+                    return;
+                  }
+                  setExpandedCategory(value);
+                  window.setTimeout(() => {
+                    const row = panel.parentElement;
+                    if (!row) return;
+                    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                    const panelBox = panel.getBoundingClientRect();
+                    const rowBox = row.getBoundingClientRect();
+                    const overflowRight = panelBox.right - rowBox.right + 16;
+                    const overflowLeft = rowBox.left + 16 - panelBox.left;
+                    if (overflowRight > 8) row.scrollBy({ left: overflowRight, behavior: reduceMotion ? "auto" : "smooth" });
+                    else if (overflowLeft > 8) row.scrollBy({ left: -overflowLeft, behavior: reduceMotion ? "auto" : "smooth" });
+                  }, 560);
+                };
+                return (
+                  <div
+                    key={value}
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={open}
+                    aria-label={title}
+                    onMouseEnter={() => {
+                      if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+                      setExpandedCategory(value);
+                    }}
+                    onFocus={() => setExpandedCategory(value)}
+                    onClick={(event) => activateCategory(event.currentTarget)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      activateCategory(event.currentTarget);
+                    }}
+                    className={`culture-panel border bg-[#121010] text-left ${open ? "is-open border-[#c4a484]/45" : "border-white/10"} ${selectedCategory === value ? "border-[#c9ad72]" : ""}`}
+                    style={{ backgroundImage: `linear-gradient(180deg, rgba(12,11,11,0.55), rgba(12,11,11,0.9)), url("${storefrontMedia[assetKey] || `/products/${image}`}")`, backgroundPosition: "center", backgroundSize: "cover" }}
+                  >
+                    <span className={`pointer-events-none absolute top-6 max-h-[70%] text-[11px] font-semibold leading-4 tracking-[0.14em] text-[#f3eee6] [writing-mode:vertical-rl] ${open ? "left-5" : "left-1/2 -translate-x-1/2"}`}>
+                      {title}
+                    </span>
+                    <span className={`pointer-events-none absolute bottom-5 text-[#d7bd8d] ${open ? "left-5" : "left-1/2 -translate-x-1/2"}`} aria-hidden="true">
+                      <CategoryMark name={value} />
+                    </span>
+                    <div className="culture-panel-copy absolute inset-x-0 bottom-0 px-5 pb-14 pl-14" aria-hidden={!open}>
+                      <p className="max-w-full text-sm leading-6 tracking-[0.04em] text-white/75">{subtitle}</p>
+                      <span className="mt-4 inline-flex text-[10px] font-semibold tracking-[0.16em] text-[#d7bd8d]">ҮЗЭХ ↗</span>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
             <div className="mt-7 flex gap-3 overflow-x-auto pb-1">
               {["ALL", "MUSIC_MERCH", "FOOTWEAR", "CLOTHING", "FILM_CINEMA", "MUSIC_VINYL", "ACCESSORIES"].map((value, index) => {
