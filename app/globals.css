@@ -29,36 +29,44 @@ body {
 .vault-home,
 .vault-culture {
   font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Times New Roman", serif;
-  background: #0c0b0b;
+  background: #100d0d;
   color: #f3eee6;
 }
 
+.vault-home {
+  background-image: radial-gradient(ellipse at 82% 14%, rgba(110, 36, 48, 0.2), transparent 42%);
+}
+
 .vault-culture {
-  background: #0c0b0b;
+  background: #100d0d;
+}
+
+.vault-storefront {
+  background-color: #100d0d;
+  background-image: radial-gradient(ellipse at 82% 14%, rgba(110, 36, 48, 0.2), transparent 42%);
+  color: #f3eee6;
+}
+
+.vault-storefront nav {
+  border-color: rgba(110, 36, 48, 0.38);
+  background-color: rgba(16, 13, 13, 0.92);
+}
+
+.vault-storefront footer {
+  border-color: rgba(110, 36, 48, 0.38);
+  background-color: #100d0d;
 }
 
 .vault-snowflake {
   position: absolute;
   display: block;
+  color: #f3eee6;
+  font-family: "Apple Symbols", "Segoe UI Symbol", sans-serif;
   line-height: 1;
   user-select: none;
+  text-shadow: 0 0 7px rgba(243, 238, 230, 0.5), 0 0 16px rgba(243, 238, 230, 0.18);
   will-change: transform;
   animation: vault-snowfall linear infinite;
-}
-
-.vault-snowflake--burgundy {
-  color: #641a26;
-  opacity: 0.78;
-}
-
-.vault-snowflake--cream {
-  color: #f3eee6;
-  opacity: 0.58;
-}
-
-.vault-snowflake--gold {
-  color: #c4a484;
-  opacity: 0.66;
 }
 
 .vault-snowflake--drift-0 { --snow-drift: -20px; }

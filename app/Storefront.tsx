@@ -373,7 +373,7 @@ const [isCreatingQpayInvoice, setIsCreatingQpayInvoice] = useState(false);
 const qpayInvoiceRequestInFlight = useRef(false);
 return (
 
- <main className={`min-h-screen bg-[#0a0a0a] text-white ${store === "culture" ? "vault-culture" : ""}`}>
+ <main className={`vault-storefront relative min-h-screen bg-[#100d0d] text-[#f3eee6] ${store === "culture" ? "vault-culture" : ""}`}>
       <Snowfall className="z-[70]" />
       {cartAddedNotice && (
         <div
@@ -384,7 +384,7 @@ return (
         </div>
       )}
       {/* NAVBAR */}
-      <nav className="fixed top-0 z-50 w-full border-b border-white/10 bg-[#080808]/90 backdrop-blur-xl">
+      <nav className="fixed top-0 z-50 w-full border-b border-[#6e2430]/35 bg-[#100d0d]/92 backdrop-blur-xl">
         <div className="mx-auto flex min-h-[76px] max-w-7xl items-center justify-between gap-5 px-5 sm:px-8">
           <Link href="/" aria-label="VAULT 13 home" className="shrink-0"><BrandLogo /></Link>
           <div className="hidden items-center gap-8 text-[11px] font-medium tracking-[0.16em] text-white/65 md:flex">
@@ -399,14 +399,14 @@ return (
 
       {/* HERO */}
       {store === "culture" ? (
-      <section id="home" className="relative isolate overflow-hidden border-b border-[#c4a484]/15 bg-[#0c0b0b] max-md:mt-[7.3125rem] max-md:aspect-[1200/757] md:flex md:min-h-screen md:flex-col md:pt-28">
+      <section id="home" className="relative isolate overflow-hidden border-b border-[#c4a484]/15 bg-[#100d0d] max-md:mt-[7.3125rem] max-md:aspect-[1200/757] md:flex md:min-h-screen md:flex-col md:pt-28">
         <div
           className="absolute inset-0 bg-contain bg-center bg-no-repeat"
           style={{ backgroundImage: 'url("/products/culture-hero-reference.jpg")' }}
           aria-hidden="true"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0c0b0b] via-[#0c0b0b]/72 to-[#0c0b0b]/28" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#0c0b0b]/78 via-[#0c0b0b]/42 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#100d0d] via-[#6e2430]/35 to-[#100d0d]/28" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#100d0d]/78 via-[#6e2430]/28 to-transparent" />
         <div className="relative z-10 flex flex-col justify-end px-5 pb-4 max-md:absolute max-md:inset-0 sm:px-8 md:mx-auto md:w-full md:max-w-7xl md:flex-1 md:pb-16">
           <p className="text-[10px] tracking-[0.28em] text-[#c4a484]">VAULT 13 · CULTURE</p>
           <h1 className="mt-4 font-serif text-[clamp(2.7rem,12vw,5.6rem)] leading-[0.9] tracking-[-0.03em]">Culture, collected.</h1>
@@ -415,17 +415,17 @@ return (
         </div>
       </section>
       ) : (
-      <section id="home" className="relative flex min-h-[76vh] items-end overflow-hidden bg-[#080808] pt-32 sm:min-h-[84vh]">
+      <section id="home" className="relative flex min-h-[76vh] items-end overflow-hidden bg-[#100d0d] pt-32 sm:min-h-[84vh]">
         {store === "watches" ? (
           <div className="absolute inset-0 bg-cover bg-[center_58%] opacity-80" style={{ backgroundImage: `url("${storefrontMedia.watch_hero || "/products/hero-watch.jpg"}")` }} />
         ) : (
           <>
             <div className="absolute inset-0 bg-cover bg-center opacity-65" style={{ backgroundImage: `url("${storefrontMedia.culture_hero || "/products/hero-culture.jpg"}")` }} />
-            <div className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-black/20" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#100d0d] via-[#6e2430]/30 to-[#100d0d]/20" />
           </>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/20 to-black/10" />
-        <div className="absolute inset-0 bg-gradient-to-r from-black/35 via-transparent to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#100d0d]/95 via-[#6e2430]/16 to-[#100d0d]/10" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#100d0d]/35 via-transparent to-transparent" />
         <div className="relative mx-auto w-full max-w-7xl px-5 pb-14 sm:px-8 sm:pb-20">
           <p className="mb-3 text-[9px] font-semibold tracking-[0.32em] text-white/75 sm:text-[10px]">VAULT 13 · {store === "watches" ? "WATCHES" : "MUSIC · MERCH · STREETWEAR"}</p>
           <h1 className="max-w-2xl text-[2.65rem] font-semibold leading-[0.98] tracking-[-0.055em] sm:text-6xl lg:text-7xl">{store === "watches" ? <>ЦАГНЫ<br /><span className="text-[#d7bd8d]">СОНГОЛТ.</span></> : <>MUSIC.<br /><span className="text-[#d7bd8d]">MERCH.</span><br />CULTURE.</>}</h1>
