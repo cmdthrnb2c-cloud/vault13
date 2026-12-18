@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
+import { cartLineQuantity, cartTotal, cartUnitPrice } from "@/lib/cart";
 import Link from "next/link";
 import { BrandLogo } from "./BrandLogo";
 type ProductVariant = {
@@ -27,7 +28,19 @@ type Product = {
   variants?: ProductVariant[];
   variantColor?: string;
   variantSize?: string;
+  quantity?: number;
 };
+
+const isWatchProduct = (product: Product) => {
+  const explicitStore = String(product.store ?? "").trim().toLowerCase();
+  const category = String(product.category ?? "").trim().toUpperCase();
+  return explicitStore
+    ? ["watch", "watches"].includes(explicitStore)
+    : ["WATCH", "WATCHES", "ЦАГ"].includes(category);
+};
+
+const deliveryDescription =
+  "Улаанбаатар хот дотор хүргэлт үнэгүй, захиалсан өдөртөө очно. Хөдөө орон нутаг руу унаанд тавьж явуулна. Унааны төлбөрийг харилцагч төлнө.";
 
 const preorderDescription =
   "100% урьдчилгаа төлбөртэй. Захиалга баталгаажсан өдрөөс хойш 6–9 хоногт ирнэ.";
@@ -155,7 +168,8 @@ const [cartItems, setCartItems] = useState<Product[]>(() => {
 });
 useEffect(() => {
   localStorage.setItem("vault13-cart", JSON.stringify(cartItems));
-  const syncCartCount = window.setTimeout(() => setCart(cartItems.length), 0);
+  const itemCount = cartItems.reduce((sum, item) => sum + cartLineQuantity(item.quantity), 0);
+  const syncCartCount = window.setTimeout(() => setCart(itemCount), 0);
   return () => window.clearTimeout(syncCartCount);
 }, [cartItems]);
 const [cartAddedNotice, setCartAddedNotice] = useState(false);
@@ -196,6 +210,8 @@ useEffect(() => {
 const [activeProductImage, setActiveProductImage] = useState("");
 const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
 const [selectedSize, setSelectedSize] = useState("");
+const [selectedQuantity, setSelectedQuantity] = useState(1);
+const [popularIds, setPopularIds] = useState<number[]>([]);
 
 const selectedVariant = selectedProduct?.variants?.[selectedVariantIndex] ?? null;
 const isVariantProduct = Boolean(
@@ -207,9 +223,35 @@ const selectedVariantPreorder = selectedVariant?.availability === "PREORDER";
 const selectedSizeStock =
   selectedVariant?.sizes.find((item) => item.size === selectedSize)?.stock ?? 0;
 
+const reservedForSelection = selectedProduct
+  ? cartItems.reduce((sum, item) => {
+      const sameProduct = selectedProduct.id
+        ? Number(item.id) === Number(selectedProduct.id)
+        : item.name === selectedProduct.name;
+      if (!sameProduct) return sum;
+      if (isVariantProduct) {
+        if (!selectedVariant || !selectedSize) return sum;
+        if (item.variantColor !== selectedVariant.color || item.variantSize !== selectedSize) return sum;
+      }
+      return sum + cartLineQuantity(item.quantity);
+    }, 0)
+  : 0;
+
+const cultureQuantityCap = (() => {
+  if (store !== "culture" || !selectedProduct) return 99;
+  if (isVariantProduct) {
+    if (selectedVariantPreorder) return 99;
+    if (!selectedSize) return 99;
+    return Math.min(99, Math.max(0, selectedSizeStock - reservedForSelection));
+  }
+  if (isPreorderProduct(selectedProduct)) return 99;
+  return Math.min(99, Math.max(0, selectedProduct.stock - reservedForSelection));
+})();
+
 const addSelectedProductToCart = () => {
   if (!selectedProduct) return false;
 
+  const quantity = store === "culture" ? Math.min(99, Math.max(1, selectedQuantity)) : 1;
   let cartItem: Product = selectedProduct;
 
   if (isVariantProduct) {
@@ -233,8 +275,17 @@ const addSelectedProductToCart = () => {
     };
   }
 
+  if (store === "culture" && (cultureQuantityCap < 1 || quantity > cultureQuantityCap)) {
+    alert("Үлдэгдэл хүрэлцэхгүй байна.");
+    return false;
+  }
+
+  if (store === "culture") {
+    cartItem = { ...cartItem, quantity };
+  }
+
   setCartItems((prev) => [...prev, cartItem]);
-  setCart((prev) => prev + 1);
+  setCart((prev) => prev + quantity);
   showCartAddedNotice();
   setSelectedProduct(null);
   return true;
@@ -247,6 +298,7 @@ useEffect(() => {
   const resetSelection = window.setTimeout(() => {
     setSelectedVariantIndex(0);
     setSelectedSize("");
+    setSelectedQuantity(1);
     setActiveProductImage(
       selectedProduct.variants?.[0]?.images?.[0] || selectedProduct.image
     );
@@ -256,6 +308,34 @@ useEffect(() => {
     document.body.style.overflow = previousOverflow;
   };
 }, [selectedProduct]);
+useEffect(() => {
+  if (store !== "culture") return;
+  const clampQuantity = window.setTimeout(() => {
+    setSelectedQuantity((current) => {
+      if (cultureQuantityCap <= 0) return 1;
+      return Math.min(Math.max(1, current), cultureQuantityCap);
+    });
+  }, 0);
+  return () => window.clearTimeout(clampQuantity);
+}, [store, cultureQuantityCap]);
+useEffect(() => {
+  if (store !== "culture") return;
+  fetch("/api/popular-products", { cache: "no-store" })
+    .then((response) => response.json())
+    .then((result) => {
+      const ranked = Array.isArray(result.ranked) ? result.ranked : [];
+      setPopularIds(
+        ranked
+          .map((item: { id?: number }) => Number(item.id))
+          .filter((id: number) => Number.isSafeInteger(id))
+      );
+    })
+    .catch((error) => console.error("Popular products load error:", error));
+}, [store]);
+const popularCultureProducts = popularIds
+  .map((id) => products.find((product) => Number(product.id) === id))
+  .filter((product): product is Product => product !== undefined && !isWatchProduct(product))
+  .slice(0, 4);
 const [cartOpen, setCartOpen] = useState(false);
 const [checkoutOpen, setCheckoutOpen] = useState(false);
 const [customerName, setCustomerName] = useState("");
@@ -271,6 +351,7 @@ const qpayInvoiceRequestInFlight = useRef(false);
 return (
 
  <main className={`min-h-screen bg-[#0a0a0a] text-white ${store === "culture" ? "vault-culture" : ""}`}>
+      <div className="vault-spark pointer-events-none fixed inset-0 z-[70]" aria-hidden="true" />
       {cartAddedNotice && (
         <div
           role="status"
@@ -299,13 +380,12 @@ return (
         <div className="mx-auto grid max-w-7xl gap-6 md:grid-cols-[1.15fr_0.85fr] md:items-end">
           <div>
             <p className="text-[10px] tracking-[0.28em] text-[#c4a484]">VAULT 13 · CULTURE</p>
-            <h1 className="mt-4 font-serif text-[clamp(2.7rem,12vw,5.6rem)] leading-[0.9] tracking-[-0.03em]">Culture<br /><span className="text-[#c4a484]">цуглуулга.</span></h1>
-            <p className="mt-4 max-w-md text-sm leading-7 text-white/60">Хувцас, гутал, merch болон vinyl. Ангиллаа сонгоод бараагаа үзээрэй.</p>
-            <a href="#shop" className="mt-6 inline-flex min-h-12 items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white">БАРАА ҮЗЭХ</a>
+            <h1 className="mt-4 font-serif text-[clamp(2.7rem,12vw,5.6rem)] leading-[0.9] tracking-[-0.03em]">Culture, collected.</h1>
+            <p className="mt-4 max-w-md text-sm leading-7 text-white/60">Apparel, footwear, band merch and vinyl—curated for those who know what they love.</p>
+            <a href="#shop" className="mt-6 inline-flex min-h-12 items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white">EXPLORE THE COLLECTION</a>
           </div>
           <div className="relative min-h-36 overflow-hidden border border-[#c4a484]/20 sm:min-h-52">
             <div className="absolute inset-0 bg-cover bg-center opacity-75" style={{ backgroundImage: `url("${storefrontMedia.culture_hero || "/products/hero-culture.jpg"}")` }} />
-            <div className="vault-spark pointer-events-none absolute inset-0" aria-hidden="true" />
           </div>
         </div>
       </section>
@@ -382,6 +462,39 @@ return (
                 {label}
               </button>
             ))}
+          </div>
+        </section>
+      )}
+
+      {store === "culture" && (
+        <section id="popular" className="border-b border-white/10 bg-[#0c0b0b] px-5 py-12 sm:px-8 sm:py-16">
+          <div className="mx-auto max-w-7xl">
+            <p className="mb-2 text-[10px] font-semibold tracking-[0.25em] text-[#c9ad72]">ЗАХИАЛГЫН ТООГООР</p>
+            <h2 className="text-2xl font-semibold tracking-[-0.04em] sm:text-4xl">Эрэлттэй</h2>
+            {popularCultureProducts.length === 0 ? (
+              <p className="mt-6 text-sm text-white/45">Захиалгын эрэмбэ одоогоор алга.</p>
+            ) : (
+              <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+                {popularCultureProducts.map((product) => (
+                  <article key={`popular-${product.id ?? product.name}`} className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedProduct(product)}
+                      className="block w-full text-left"
+                    >
+                      <div className="aspect-[4/5] overflow-hidden border border-white/10 bg-[#151515]">
+                        <img src={product.image} alt={product.name} className="h-full w-full object-cover" />
+                      </div>
+                      <h3 className="mt-3 line-clamp-2 text-sm font-semibold leading-6">{product.name}</h3>
+                      <p className="mt-1 text-sm text-[#e6d5c3]">{formatPrice(product.price)}</p>
+                      <p className="mt-1 text-[9px] tracking-[0.14em] text-white/45">
+                        {isPreorderProduct(product) ? "Урьдчилсан захиалга" : product.stock > 0 ? "Бэлэн" : "Дууссан"}
+                      </p>
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -792,7 +905,7 @@ onClick={(e) => {
                         : "Дууссан"}
                   </span>
                 </div>
-                {isPreorderProduct(selectedProduct) && (
+                {store !== "culture" && isPreorderProduct(selectedProduct) && (
                   <div className="mt-4 rounded-xl border border-[#b99a63]/30 bg-[#b99a63]/[0.08] p-4">
                     <p className="text-[10px] font-bold tracking-[0.16em] text-[#d7bd8d]">УРЬДЧИЛСАН ЗАХИАЛГЫН НӨХЦӨЛ</p>
                     <p className="mt-2 text-sm leading-6 text-white/80">{preorderDescription}</p>
@@ -800,13 +913,61 @@ onClick={(e) => {
                 )}
               </div>
 
+              {store === "culture" && (
+                <div className="mt-6 space-y-4 border border-[#6e2430]/60 bg-[#6e2430]/15 p-4 sm:p-5">
+                  <div>
+                    <p className="text-[10px] font-semibold tracking-[0.2em] text-[#d7bd8d]">УРЬДЧИЛСАН ЗАХИАЛГА</p>
+                    <p className="mt-2 text-sm leading-6 text-white/80">{preorderDescription}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold tracking-[0.2em] text-[#d7bd8d]">ХҮРГЭЛТ</p>
+                    <p className="mt-2 text-sm leading-6 text-white/80">{deliveryDescription}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-semibold tracking-[0.2em] text-[#d7bd8d]">INSTAGRAM</p>
+                    <a href="https://ig.me/m/vault_13_culture" className="mt-2 inline-block text-sm text-[#e6d5c3]">@vault_13_culture</a>
+                  </div>
+                </div>
+              )}
+
+              {store === "culture" && (
+                <div className="mt-6">
+                  <p className="mb-3 text-xs font-semibold tracking-wider text-[#d7bd8d]">ТОО ШИРХЭГ</p>
+                  <div className="inline-flex items-center border border-white/20">
+                    <button
+                      type="button"
+                      aria-label="Тоо хасах"
+                      disabled={selectedQuantity <= 1 || cultureQuantityCap < 1}
+                      onClick={() => setSelectedQuantity((current) => Math.max(1, current - 1))}
+                      className="h-12 w-12 text-lg text-white/80 disabled:cursor-not-allowed disabled:opacity-30"
+                    >
+                      −
+                    </button>
+                    <span className="min-w-12 text-center text-sm" aria-live="polite">{cultureQuantityCap < 1 ? 0 : selectedQuantity}</span>
+                    <button
+                      type="button"
+                      aria-label="Тоо нэмэх"
+                      disabled={cultureQuantityCap < 1 || selectedQuantity >= cultureQuantityCap}
+                      onClick={() => setSelectedQuantity((current) => Math.min(cultureQuantityCap, current + 1))}
+                      className="h-12 w-12 text-lg text-white/80 disabled:cursor-not-allowed disabled:opacity-30"
+                    >
+                      +
+                    </button>
+                  </div>
+                  {cultureQuantityCap < 1 ? (
+                    <p className="mt-3 text-xs text-white/45">Энэ сонголтын үлдэгдэл сагсанд байна.</p>
+                  ) : null}
+                </div>
+              )}
+
               <div className="mt-6 grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2 md:mt-auto md:pt-8">
                 <button
                   type="button"
                   disabled={
-                    isVariantProduct
+                    (isVariantProduct
                       ? !selectedSize || (!selectedVariantPreorder && selectedSizeStock <= 0)
-                      : !isPreorderProduct(selectedProduct) && selectedProduct.stock <= 0
+                      : !isPreorderProduct(selectedProduct) && selectedProduct.stock <= 0) ||
+                    (store === "culture" && cultureQuantityCap < 1)
                   }
                   onClick={addSelectedProductToCart}
                   className="w-full border border-[#b99a63]/70 px-5 py-4 text-[11px] font-semibold tracking-[0.16em] text-[#d7bd8d] transition hover:bg-[#b99a63]/10 disabled:cursor-not-allowed disabled:opacity-40"
@@ -816,9 +977,10 @@ onClick={(e) => {
                 <button
                   type="button"
                   disabled={
-                    isVariantProduct
+                    (isVariantProduct
                       ? !selectedSize || (!selectedVariantPreorder && selectedSizeStock <= 0)
-                      : !isPreorderProduct(selectedProduct) && selectedProduct.stock <= 0
+                      : !isPreorderProduct(selectedProduct) && selectedProduct.stock <= 0) ||
+                    (store === "culture" && cultureQuantityCap < 1)
                   }
                   onClick={() => {
                     if (!addSelectedProductToCart()) return;
@@ -890,6 +1052,11 @@ onClick={(e) => {
                 </p>
               )}
               <p className="text-gray-400 mt-1">{formatPrice(item.price)}</p>
+              {cartLineQuantity(item.quantity) > 1 && (
+                <p className="text-sm text-gray-400">
+                  Тоо: {cartLineQuantity(item.quantity)} · {(cartUnitPrice(item.price) * cartLineQuantity(item.quantity)).toLocaleString()}₮
+                </p>
+              )}
               {isPreorderProduct(item) && (
                 <p className="mt-2 text-sm text-gray-400">
                   УРЬДЧИЛСАН ЗАХИАЛГА<br />
@@ -905,7 +1072,7 @@ onClick={(e) => {
             onClick={() => {
               const updatedItems = cartItems.filter((_, itemIndex) => itemIndex !== index);
               setCartItems(updatedItems);
-              setCart(updatedItems.length);
+              setCart(updatedItems.reduce((sum, cartItem) => sum + cartLineQuantity(cartItem.quantity), 0));
             }}
             className="shrink-0 border border-red-400/60 px-3 py-1 text-sm font-semibold text-red-300 hover:border-red-400 hover:text-red-200 disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -920,10 +1087,7 @@ onClick={(e) => {
   <div className="flex justify-between font-bold">
     <span>НИЙТ</span>
  <span>
-  {cartItems.reduce((total, item) => {
-  const price = parseInt(String(item.price).replace(/\D/g, ""), 10);
-  return total + price;
-}, 0).toLocaleString()}₮
+  {cartTotal(cartItems).toLocaleString()}₮
     </span>
   </div>
 </div>
@@ -1017,9 +1181,7 @@ onClick={(e) => {
   onClick={async () => {
     if (qpayInvoiceRequestInFlight.current) return;
 
-    const total = cartItems.reduce((sum, item) => {
-      return sum + Number(String(item.price).replace(/[^\d]/g, ""));
-    }, 0);
+    const total = cartTotal(cartItems);
 
     if (total <= 0) {
       alert("Сагсны төлбөрийн дүн 0 байна.");
@@ -1045,7 +1207,7 @@ onClick={(e) => {
 
         return {
           id: productId,
-          quantity: 1,
+          quantity: cartLineQuantity(item.quantity),
           ...(item.variantColor ? { variantColor: item.variantColor } : {}),
           ...(item.variantSize ? { variantSize: item.variantSize } : {}),
         };
@@ -1133,9 +1295,7 @@ onClick={(e) => {
         return;
       }
 
-      const total = cartItems.reduce((sum, item) => {
-        return sum + Number(String(item.price).replace(/[^\d]/g, ""));
-      }, 0);
+      const total = cartTotal(cartItems);
       if (!qpayOrderId || !qpayCheckoutToken) {
         alert("Захиалгын баталгаажуулах мэдээлэл олдсонгүй. Дахин нэхэмжлэл үүсгэнэ үү.");
         return;
