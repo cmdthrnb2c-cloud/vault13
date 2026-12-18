@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
+import Link from "next/link";
 import { BrandLogo } from "./BrandLogo";
 type ProductVariant = {
   color: string;
@@ -153,8 +154,9 @@ const [cartItems, setCartItems] = useState<Product[]>(() => {
   return saved ? JSON.parse(saved) : [];
 });
 useEffect(() => {
-  setCart(cartItems.length);
   localStorage.setItem("vault13-cart", JSON.stringify(cartItems));
+  const syncCartCount = window.setTimeout(() => setCart(cartItems.length), 0);
+  return () => window.clearTimeout(syncCartCount);
 }, [cartItems]);
 const [cartAddedNotice, setCartAddedNotice] = useState(false);
 const cartAddedNoticeTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -178,14 +180,18 @@ useEffect(() => {
   if (store !== "culture" || typeof window === "undefined") return;
   const params = new URLSearchParams(window.location.search);
   const category = params.get("category");
-  if (category) setSelectedCategory(category);
+  if (!category) return;
+  const applyCategory = window.setTimeout(() => setSelectedCategory(category), 0);
+  return () => window.clearTimeout(applyCategory);
 }, [store]);
 useEffect(() => {
   if (store !== "culture" || products.length === 0 || typeof window === "undefined") return;
   const id = new URLSearchParams(window.location.search).get("product");
   if (!id) return;
   const found = products.find((product) => String(product.id) === id);
-  if (found) setSelectedProduct(found);
+  if (!found) return;
+  const openProduct = window.setTimeout(() => setSelectedProduct(found), 0);
+  return () => window.clearTimeout(openProduct);
 }, [products, store]);
 const [activeProductImage, setActiveProductImage] = useState("");
 const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
@@ -238,12 +244,15 @@ useEffect(() => {
   if (!selectedProduct) return;
   const previousOverflow = document.body.style.overflow;
   document.body.style.overflow = "hidden";
-  setSelectedVariantIndex(0);
-  setSelectedSize("");
-  setActiveProductImage(
-    selectedProduct.variants?.[0]?.images?.[0] || selectedProduct.image
-  );
+  const resetSelection = window.setTimeout(() => {
+    setSelectedVariantIndex(0);
+    setSelectedSize("");
+    setActiveProductImage(
+      selectedProduct.variants?.[0]?.images?.[0] || selectedProduct.image
+    );
+  }, 0);
   return () => {
+    window.clearTimeout(resetSelection);
     document.body.style.overflow = previousOverflow;
   };
 }, [selectedProduct]);
@@ -273,7 +282,7 @@ return (
       {/* NAVBAR */}
       <nav className="fixed top-0 z-50 w-full border-b border-white/10 bg-[#080808]/90 backdrop-blur-xl">
         <div className="mx-auto flex min-h-[76px] max-w-7xl items-center justify-between gap-5 px-5 sm:px-8">
-          <a href="/" aria-label="VAULT 13 home" className="shrink-0"><BrandLogo /></a>
+          <Link href="/" aria-label="VAULT 13 home" className="shrink-0"><BrandLogo /></Link>
           <div className="hidden items-center gap-8 text-[11px] font-medium tracking-[0.16em] text-white/65 md:flex">
             <a href="/watches" className={`transition hover:text-white ${store === "watches" ? "text-[#d7bd8d]" : ""}`}>WATCHES</a><a href="/culture" className={`transition hover:text-white ${store === "culture" ? "text-[#d7bd8d]" : ""}`}>CULTURE</a><a href="#shop" className="transition hover:text-white">ДЭЛГҮҮР</a><a href="#contact" className="transition hover:text-white">ХОЛБОО БАРИХ</a>
           </div>
@@ -497,8 +506,9 @@ onClick={(e) => {
   setCartItems((prev) => [...prev, product]);
   showCartAddedNotice();
 
-  if (typeof window !== "undefined" && typeof (window as any).fbq === "function") {
-    (window as any).fbq("track", "AddToCart", {
+  const fbq = typeof window !== "undefined" ? (window as Window & { fbq?: (...args: unknown[]) => void }).fbq : undefined;
+  if (typeof fbq === "function") {
+    fbq("track", "AddToCart", {
       content_name: product.name,
       content_ids: [String(product.name)],
       content_type: "product",

@@ -163,7 +163,9 @@ useEffect(() => {
   const id = new URLSearchParams(window.location.search).get("product");
   if (!id) return;
   const found = products.find((product) => String(product.id) === id);
-  if (found) setSelectedProduct(found);
+  if (!found) return;
+  const openProduct = window.setTimeout(() => setSelectedProduct(found), 0);
+  return () => window.clearTimeout(openProduct);
 }, [products]);
 const popularProducts = popularIds
   .map((id) => products.find((product) => Number(product.id) === id))
@@ -402,7 +404,7 @@ return (
     <footer id="contact" className="px-4 py-12 sm:px-9 sm:py-16 lg:px-14">
       <div className="mx-auto grid max-w-[1440px] gap-8 md:grid-cols-[1.1fr_0.9fr] md:items-end">
         <div>
-          <a href="/" className="font-serif text-2xl tracking-[0.16em]">VAULT<span className="text-[#8e2a38]">13</span></a>
+          <Link href="/" className="font-serif text-2xl tracking-[0.16em]">VAULT<span className="text-[#8e2a38]">13</span></Link>
           <p className="mt-4 text-sm text-white/55">Улаанбаатар, Монгол</p>
           <a href="tel:97078707" className="mt-2 inline-block font-serif text-3xl text-[#f3eee6]">9707 8707</a>
         </div>
