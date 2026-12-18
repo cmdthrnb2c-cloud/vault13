@@ -15,7 +15,8 @@ export default function Home() {
   }, []);
 
   const watchImage = media.watch_hero || "/products/hero-watch.jpg";
-  const cultureImage = media.culture_hero || "/products/hero-culture.jpg";
+  // The owner image is fixed. A stored culture_hero value must not replace it.
+  const cultureImage = "/products/culture-hero-reference.jpg";
 
   return (
     <main className="vault-home relative min-h-screen overflow-x-hidden bg-[#0c0b0b] text-[#f3eee6] selection:bg-[#641a26] selection:text-white">
@@ -59,10 +60,10 @@ export default function Home() {
               className="group relative flex min-h-[420px] flex-col justify-end overflow-hidden border border-[#8e2a38] bg-[#6e2430] p-6 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c4a484] sm:min-h-[520px] sm:p-8 md:min-h-[62vh]"
             >
               <div
-                className="absolute inset-0 bg-cover bg-center opacity-30 transition duration-700 group-hover:scale-[1.03]"
+                className="absolute inset-x-4 top-4 bottom-36 bg-contain bg-center bg-no-repeat sm:inset-x-6 sm:top-6"
                 style={{ backgroundImage: `url("${cultureImage}")` }}
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#641a26] via-[#6e2430]/82 to-[#6e2430]/55" />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#641a26] from-45% via-[#6e2430]/95 to-transparent" />
               <div className="relative">
                 <p className="text-[10px] tracking-[0.28em] text-[#f3eee6]/80">02</p>
                 <h2 className="mt-2 font-serif text-5xl tracking-[-0.03em] text-[#f3eee6] sm:text-6xl">CULTURE</h2>

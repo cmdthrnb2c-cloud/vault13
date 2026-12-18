@@ -384,9 +384,12 @@ return (
             <p className="mt-4 max-w-md text-sm leading-7 text-white/60">Apparel, footwear, band merch and vinyl—curated for those who know what they love.</p>
             <a href="#shop" className="mt-6 inline-flex min-h-12 items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white">EXPLORE THE COLLECTION</a>
           </div>
-          <div className="relative min-h-36 overflow-hidden border border-[#c4a484]/20 sm:min-h-52">
-            <div className="absolute inset-0 bg-cover bg-center opacity-75" style={{ backgroundImage: `url("${storefrontMedia.culture_hero || "/products/hero-culture.jpg"}")` }} />
-          </div>
+          <div
+            className="aspect-[1200/757] w-full border border-[#c4a484]/20 bg-[#0c0b0b] bg-contain bg-center bg-no-repeat"
+            style={{ backgroundImage: 'url("/products/culture-hero-reference.jpg")' }}
+            role="img"
+            aria-label="Culture collection"
+          />
         </div>
       </section>
       ) : (
