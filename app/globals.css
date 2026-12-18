@@ -67,6 +67,16 @@ body {
   will-change: transform;
 }
 
+.vault-watches-hero-blend {
+  background:
+    linear-gradient(105deg, rgba(16, 13, 13, 0.44) 0%, rgba(110, 36, 48, 0.26) 52%, rgba(16, 13, 13, 0.18) 100%),
+    linear-gradient(0deg, rgba(16, 13, 13, 0.92), transparent 46%);
+}
+
+.vault-product-area {
+  background-image: radial-gradient(at 84% 8%, rgba(110, 36, 48, 0.14), transparent 42%);
+}
+
 .vault-culture-hero-blend {
   background:
     linear-gradient(104deg, rgba(16, 13, 13, 0.9) 0%, rgba(110, 36, 48, 0.58) 48%, rgba(16, 13, 13, 0.18) 100%),
@@ -141,7 +151,7 @@ body {
 }
 
 .culture-panel:focus-visible {
-  outline: 2px solid #c4a484;
+  outline: 2px solid #6e2430;
   outline-offset: -3px;
 }
 
@@ -177,8 +187,8 @@ body {
 
 .vault-culture #shop .rounded-3xl {
   border-radius: 2px;
-  border-color: rgba(196, 164, 132, 0.16);
-  background: #121010;
+  border-color: rgba(110, 36, 48, 0.3);
+  background: #161112;
 }
 
 .vault-home .fixed.inset-0 > .max-w-md,

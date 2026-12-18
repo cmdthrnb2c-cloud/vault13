@@ -402,7 +402,7 @@ return (
       <section id="home" className="vault-store-hero relative isolate flex min-h-[68svh] items-end overflow-hidden border-b border-[#c4a484]/15 bg-[#100d0d] pt-32 max-md:mt-[7.3125rem] max-md:aspect-[1200/757] sm:min-h-[74vh] sm:pt-36">
         <div
           className="vault-store-hero-image absolute inset-0 bg-cover bg-center"
-          style={{ backgroundImage: 'url("/products/culture-hero-reference.jpg")' }}
+          style={{ backgroundImage: 'url("https://ixxgoahpmfokdsbsalfl.supabase.co/storage/v1/object/public/product-images/1795434249816-6c4dcb37-556e-426f-bd78-61a0bb710dd1.jpeg")' }}
           aria-hidden="true"
         />
         <div className="vault-culture-hero-blend absolute inset-0" aria-hidden="true" />
@@ -429,8 +429,7 @@ return (
             <div className="absolute inset-0 bg-gradient-to-t from-[#100d0d] via-[#6e2430]/30 to-[#100d0d]/20" />
           </>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#100d0d]/95 via-[#6e2430]/16 to-[#100d0d]/10" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#100d0d]/35 via-transparent to-transparent" />
+        <div className="vault-watches-hero-blend absolute inset-0" aria-hidden="true" />
         <div className="relative mx-auto w-full max-w-7xl px-5 pb-14 sm:px-8 sm:pb-20">
           <p className="mb-3 text-[9px] font-semibold tracking-[0.32em] text-white/75 sm:text-[10px]">VAULT 13 · {store === "watches" ? "WATCHES" : "MUSIC · MERCH · STREETWEAR"}</p>
           <h1 className="max-w-2xl text-[2.65rem] font-semibold leading-[0.98] tracking-[-0.055em] sm:text-6xl lg:text-7xl">{store === "watches" ? <>ЦАГНЫ<br /><span className="text-[#d7bd8d]">СОНГОЛТ.</span></> : <>MUSIC.<br /><span className="text-[#d7bd8d]">MERCH.</span><br />CULTURE.</>}</h1>
@@ -441,7 +440,7 @@ return (
 
       {/* CATEGORIES */}
       {store === "culture" ? (
-        <section className="border-b border-white/10 bg-[#080808] px-5 py-12 sm:px-8 sm:py-16">
+        <section className="border-b border-[#6e2430]/35 bg-[#6e2430]/[0.08] px-5 py-12 sm:px-8 sm:py-16">
           <div className="mx-auto max-w-7xl">
             <div className="mb-7 flex items-end justify-between gap-4">
               <div>
@@ -496,7 +495,7 @@ return (
                       event.preventDefault();
                       activateCategory(event.currentTarget);
                     }}
-                    className={`culture-panel border bg-[#121010] text-left ${open ? "is-open border-[#c4a484]/45" : "border-white/10"} ${selectedCategory === value ? "border-[#c9ad72]" : ""}`}
+                    className={`culture-panel border bg-[#161112] text-left ${open ? "is-open border-[#6e2430]/60" : "border-[#6e2430]/35"} ${selectedCategory === value ? "border-[#8e2a38]" : ""}`}
                     style={{ backgroundImage: `linear-gradient(180deg, rgba(12,11,11,0.55), rgba(12,11,11,0.9)), url("${storefrontMedia[assetKey] || `/products/${image}`}")`, backgroundPosition: "center", backgroundSize: "cover" }}
                   >
                     <span className={`pointer-events-none absolute top-6 max-h-[70%] text-[11px] font-semibold leading-4 tracking-[0.14em] text-[#f3eee6] [writing-mode:vertical-rl] ${open ? "left-5" : "left-1/2 -translate-x-1/2"}`}>
@@ -517,7 +516,7 @@ return (
               {["ALL", "MUSIC_MERCH", "FOOTWEAR", "CLOTHING", "FILM_CINEMA", "MUSIC_VINYL", "ACCESSORIES"].map((value, index) => {
                 const labels = ["БҮГД", "BAND MERCH", "FOOTWEAR", "CLOTHING", "FILM", "VINYL", "ACCESSORIES"];
                 return (
-                  <button key={value} onClick={() => selectCategory(value)} className={`shrink-0 rounded-full px-4 py-2.5 text-[9px] font-semibold tracking-[0.12em] transition ${selectedCategory === value ? "bg-white text-black" : "border border-white/10 text-white/55 hover:border-white/30 hover:text-white"}`}>
+                  <button key={value} onClick={() => selectCategory(value)} className={`shrink-0 rounded-full px-4 py-2.5 text-[9px] font-semibold tracking-[0.12em] transition ${selectedCategory === value ? "border border-[#8e2a38] bg-[#6e2430] text-white" : "border border-white/10 text-white/55 hover:border-[#6e2430] hover:text-white"}`}>
                     {labels[index]}
                   </button>
                 );
@@ -526,10 +525,10 @@ return (
           </div>
         </section>
       ) : (
-        <section className="border-b border-white/10 bg-[#080808] py-5">
+        <section className="border-b border-[#6e2430]/30 bg-[#6e2430]/[0.08] py-5">
           <div className="mx-auto flex max-w-7xl gap-3 overflow-x-auto px-5 sm:px-8">
             {[["ALL", "БҮГД"], ["WATCHES", "ЦАГ"]].map(([value, label]) => (
-              <button key={value} onClick={() => selectCategory(value)} className={`shrink-0 rounded-full px-5 py-3 text-[10px] font-semibold tracking-[0.13em] transition ${selectedCategory === value ? "bg-white text-black" : "border border-white/10 text-white/55 hover:border-white/30 hover:text-white"}`}>
+              <button key={value} onClick={() => selectCategory(value)} className={`shrink-0 rounded-full px-5 py-3 text-[10px] font-semibold tracking-[0.13em] transition ${selectedCategory === value ? "border border-[#8e2a38] bg-[#6e2430] text-white" : "border border-white/10 text-white/55 hover:border-[#6e2430] hover:text-white"}`}>
                 {label}
               </button>
             ))}
@@ -538,7 +537,7 @@ return (
       )}
 
       {store === "culture" && (
-        <section id="popular" className="border-b border-white/10 bg-[#0c0b0b] px-5 py-12 sm:px-8 sm:py-16">
+        <section id="popular" className="vault-popular-section border-y border-[#6e2430]/35 bg-[#6e2430]/[0.14] px-5 py-12 sm:px-8 sm:py-16">
           <div className="mx-auto max-w-7xl">
             <p className="mb-2 text-[10px] font-semibold tracking-[0.25em] text-[#c9ad72]">ЗАХИАЛГЫН ТООГООР</p>
             <h2 className="text-2xl font-semibold tracking-[-0.04em] sm:text-4xl">Эрэлттэй</h2>
@@ -553,7 +552,7 @@ return (
                       onClick={() => setSelectedProduct(product)}
                       className="block w-full text-left"
                     >
-                      <div className="aspect-[4/5] overflow-hidden border border-white/10 bg-[#151515]">
+                      <div className="aspect-[4/5] overflow-hidden border border-[#6e2430]/30 bg-[#161112]">
                         <img src={product.image} alt={product.name} className="h-full w-full object-cover" />
                       </div>
                       <h3 className="mt-3 line-clamp-2 text-sm font-semibold leading-6">{product.name}</h3>
@@ -571,7 +570,7 @@ return (
       )}
 
       {/* PRODUCTS */}
-      <section id="shop" className="mx-auto max-w-7xl px-5 py-16 sm:px-8 sm:py-20">
+      <section id="shop" className="vault-product-area mx-auto max-w-7xl px-5 py-16 sm:px-8 sm:py-20">
        {store === "culture" && (
   <button
     onClick={() => {
@@ -622,7 +621,7 @@ return (
     return (
     <div
       key={index}
-      className="group cursor-pointer overflow-hidden rounded-3xl border border-white/[0.07] bg-[#101010] p-2 transition duration-300 hover:-translate-y-1 hover:border-white/50/35 sm:p-3"
+      className="vault-product-card group cursor-pointer overflow-hidden rounded-3xl border border-[#6e2430]/30 bg-[#161112] p-2 transition duration-300 hover:-translate-y-1 hover:border-[#6e2430] sm:p-3"
       onClick={() => setSelectedProduct(product)}
     >
     <div className="relative aspect-[4/5] overflow-hidden bg-[#151515]">
@@ -637,7 +636,7 @@ return (
     e.stopPropagation();
     setSelectedProduct(product);
   }}
-  className="pointer-events-none absolute inset-0 m-auto h-12 w-40 bg-white text-black font-bold opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100"
+  className="pointer-events-none absolute inset-0 m-auto h-12 w-40 border border-white/25 bg-[#6e2430]/90 font-semibold tracking-[0.14em] text-white opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 group-hover:bg-[#6e2430]"
 >
   ДЭЛГЭРЭНГҮЙ
 </button>
@@ -700,14 +699,14 @@ onClick={(e) => {
   }
 }}
 
-    className="mt-5 w-full rounded-full border border-white/20 py-3 text-[10px] font-semibold tracking-[0.14em] transition hover:border-white hover:bg-white hover:text-black"
+    className="mt-5 w-full rounded-full border border-[#6e2430]/70 bg-[#6e2430]/[0.12] py-3 text-[10px] font-semibold tracking-[0.14em] text-white transition hover:bg-[#6e2430]"
   >
     САГСАНД НЭМЭХ
   </button>
 ) : (
   <button
     disabled
-    className="mt-5 w-full cursor-not-allowed rounded-full bg-white/10 py-3 text-[10px] font-bold tracking-[0.14em] text-white/40"
+    className="mt-5 w-full cursor-not-allowed rounded-full border border-[#6e2430]/30 bg-[#6e2430]/[0.08] py-3 text-[10px] font-semibold tracking-[0.14em] text-white/40"
   >
     SOLD OUT
   </button>
