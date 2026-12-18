@@ -37,24 +37,42 @@ body {
   background: #0c0b0b;
 }
 
-.vault-spark {
-  background-image:
-    radial-gradient(circle at 18% 28%, rgba(142, 42, 56, 0.28) 0 1px, transparent 2px),
-    radial-gradient(circle at 72% 22%, rgba(243, 238, 230, 0.35) 0 1px, transparent 2px),
-    radial-gradient(circle at 46% 68%, rgba(196, 164, 132, 0.28) 0 1px, transparent 2px),
-    radial-gradient(circle at 84% 74%, rgba(142, 42, 56, 0.22) 0 1px, transparent 2px);
-  background-size: 180px 180px;
-  opacity: 0.55;
-  animation: vault-glint 14s linear infinite;
+.vault-snowflake {
+  position: absolute;
+  display: block;
+  line-height: 1;
+  user-select: none;
+  will-change: transform;
+  animation: vault-snowfall linear infinite;
 }
 
-@keyframes vault-glint {
-  from { background-position: 0 0; }
-  to { background-position: 0 180px; }
+.vault-snowflake--burgundy {
+  color: #641a26;
+  opacity: 0.78;
+}
+
+.vault-snowflake--cream {
+  color: #f3eee6;
+  opacity: 0.58;
+}
+
+.vault-snowflake--gold {
+  color: #c4a484;
+  opacity: 0.66;
+}
+
+.vault-snowflake--drift-0 { --snow-drift: -20px; }
+.vault-snowflake--drift-1 { --snow-drift: 14px; }
+.vault-snowflake--drift-2 { --snow-drift: -9px; }
+.vault-snowflake--drift-3 { --snow-drift: 22px; }
+
+@keyframes vault-snowfall {
+  from { transform: translate3d(0, -14vh, 0) rotate(0deg); }
+  to { transform: translate3d(var(--snow-drift), 114vh, 0) rotate(360deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vault-spark {
+  .vault-snowflake {
     animation: none;
   }
 }

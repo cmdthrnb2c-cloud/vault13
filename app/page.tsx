@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BrandLogo } from "./BrandLogo";
+import { Snowfall } from "./Snowfall";
 
 export default function Home() {
   const [media, setMedia] = useState<Record<string, string>>({});
@@ -20,7 +21,7 @@ export default function Home() {
 
   return (
     <main className="vault-home relative min-h-screen overflow-x-hidden bg-[#0c0b0b] text-[#f3eee6] selection:bg-[#641a26] selection:text-white">
-      <div className="vault-spark pointer-events-none fixed inset-0 z-30" aria-hidden="true" />
+      <Snowfall className="z-30" />
       <div className="relative z-10 mx-auto flex min-h-screen max-w-[1440px] flex-col px-4 py-6 sm:px-9 sm:py-8 lg:px-14">
         <header className="flex items-center">
           <Link href="/" aria-label="VAULT 13 home" className="inline-flex items-center">

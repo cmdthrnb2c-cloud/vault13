@@ -5,6 +5,7 @@ import { getBrowserSupabase } from "@/lib/supabase-browser";
 import { cartLineQuantity, cartTotal, cartUnitPrice } from "@/lib/cart";
 import Link from "next/link";
 import { BrandLogo } from "./BrandLogo";
+import { Snowfall } from "./Snowfall";
 type ProductVariant = {
   color: string;
   price?: number;
@@ -373,7 +374,7 @@ const qpayInvoiceRequestInFlight = useRef(false);
 return (
 
  <main className={`min-h-screen bg-[#0a0a0a] text-white ${store === "culture" ? "vault-culture" : ""}`}>
-      <div className="vault-spark pointer-events-none fixed inset-0 z-[70]" aria-hidden="true" />
+      <Snowfall className="z-[70]" />
       {cartAddedNotice && (
         <div
           role="status"
