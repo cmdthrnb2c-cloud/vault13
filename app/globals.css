@@ -24,3 +24,91 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+
+.vault-home,
+.vault-culture {
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Times New Roman", serif;
+  background: #0c0b0b;
+  color: #f3eee6;
+}
+
+.vault-culture {
+  background: #0c0b0b;
+}
+
+.vault-spark {
+  background-image:
+    radial-gradient(circle at 18% 28%, rgba(142, 42, 56, 0.28) 0 1px, transparent 2px),
+    radial-gradient(circle at 72% 22%, rgba(243, 238, 230, 0.35) 0 1px, transparent 2px),
+    radial-gradient(circle at 46% 68%, rgba(196, 164, 132, 0.28) 0 1px, transparent 2px),
+    radial-gradient(circle at 84% 74%, rgba(142, 42, 56, 0.22) 0 1px, transparent 2px);
+  background-size: 180px 180px;
+  opacity: 0.55;
+  animation: vault-glint 14s linear infinite;
+}
+
+@keyframes vault-glint {
+  from { background-position: 0 0; }
+  to { background-position: 0 180px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vault-spark {
+    animation: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .vault-culture .vault-culture-cats button {
+    aspect-ratio: 16 / 10;
+    min-height: 108px;
+    border-radius: 0;
+  }
+}
+
+.vault-culture .vault-culture-cats button {
+  border-radius: 2px;
+}
+
+.vault-culture #shop .rounded-3xl {
+  border-radius: 2px;
+  border-color: rgba(196, 164, 132, 0.16);
+  background: #121010;
+}
+
+.vault-home .fixed.inset-0 > .max-w-md,
+.vault-culture .fixed.inset-0 > .max-w-md,
+.vault-culture .fixed.inset-0 > .max-w-5xl,
+.vault-culture .fixed.inset-0 > [class*="max-w-"] {
+  background: #121010;
+  border-color: rgba(196, 164, 132, 0.28);
+  color: #f3eee6;
+}
+
+.vault-home .fixed.inset-0 input,
+.vault-culture .fixed.inset-0 input {
+  border-color: rgba(196, 164, 132, 0.28);
+  color: #f3eee6;
+  background: #0c0b0b;
+}
+
+.vault-home .fixed.inset-0 button.bg-white,
+.vault-culture .fixed.inset-0 button.bg-white {
+  background: #efe6da;
+  color: #161211;
+}
+
+@media (max-width: 640px) {
+  .vault-home .fixed.inset-0.flex.items-center,
+  .vault-culture .fixed.inset-0.flex.items-center {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .vault-home .fixed.inset-0 > .max-w-md,
+  .vault-culture .fixed.inset-0 > .max-w-md {
+    max-width: none;
+    max-height: 92vh;
+    overflow-y: auto;
+  }
+}

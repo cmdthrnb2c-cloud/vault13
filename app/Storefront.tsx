@@ -174,6 +174,19 @@ useEffect(
 );
  const [paymentMethod, setPaymentMethod] = useState("");
 const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+useEffect(() => {
+  if (store !== "culture" || typeof window === "undefined") return;
+  const params = new URLSearchParams(window.location.search);
+  const category = params.get("category");
+  if (category) setSelectedCategory(category);
+}, [store]);
+useEffect(() => {
+  if (store !== "culture" || products.length === 0 || typeof window === "undefined") return;
+  const id = new URLSearchParams(window.location.search).get("product");
+  if (!id) return;
+  const found = products.find((product) => String(product.id) === id);
+  if (found) setSelectedProduct(found);
+}, [products, store]);
 const [activeProductImage, setActiveProductImage] = useState("");
 const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
 const [selectedSize, setSelectedSize] = useState("");
@@ -248,7 +261,7 @@ const [isCreatingQpayInvoice, setIsCreatingQpayInvoice] = useState(false);
 const qpayInvoiceRequestInFlight = useRef(false);
 return (
 
- <main className="min-h-screen bg-[#0a0a0a] text-white">
+ <main className={`min-h-screen bg-[#0a0a0a] text-white ${store === "culture" ? "vault-culture" : ""}`}>
       {cartAddedNotice && (
         <div
           role="status"
@@ -272,7 +285,23 @@ return (
       </nav>
 
       {/* HERO */}
-      <section id="home" className={`relative flex min-h-[76vh] items-end overflow-hidden bg-[#080808] pt-32 sm:min-h-[84vh] ${store === "culture" ? "border-b border-[#b99a63]/20" : ""}`}>
+      {store === "culture" ? (
+      <section id="home" className="border-b border-[#c4a484]/15 bg-[#100d0d] px-5 pb-8 pt-36 sm:px-8 sm:pb-12 sm:pt-40">
+        <div className="mx-auto grid max-w-7xl gap-6 md:grid-cols-[1.15fr_0.85fr] md:items-end">
+          <div>
+            <p className="text-[10px] tracking-[0.28em] text-[#c4a484]">VAULT 13 · CULTURE</p>
+            <h1 className="mt-4 font-serif text-[clamp(2.7rem,12vw,5.6rem)] leading-[0.9] tracking-[-0.03em]">Culture<br /><span className="text-[#c4a484]">цуглуулга.</span></h1>
+            <p className="mt-4 max-w-md text-sm leading-7 text-white/60">Хувцас, гутал, merch болон vinyl. Ангиллаа сонгоод бараагаа үзээрэй.</p>
+            <a href="#shop" className="mt-6 inline-flex min-h-12 items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white">БАРАА ҮЗЭХ</a>
+          </div>
+          <div className="relative min-h-36 overflow-hidden border border-[#c4a484]/20 sm:min-h-52">
+            <div className="absolute inset-0 bg-cover bg-center opacity-75" style={{ backgroundImage: `url("${storefrontMedia.culture_hero || "/products/hero-culture.jpg"}")` }} />
+            <div className="vault-spark pointer-events-none absolute inset-0" aria-hidden="true" />
+          </div>
+        </div>
+      </section>
+      ) : (
+      <section id="home" className="relative flex min-h-[76vh] items-end overflow-hidden bg-[#080808] pt-32 sm:min-h-[84vh]">
         {store === "watches" ? (
           <div className="absolute inset-0 bg-cover bg-[center_58%] opacity-80" style={{ backgroundImage: `url("${storefrontMedia.watch_hero || "/products/hero-watch.jpg"}")` }} />
         ) : (
@@ -289,6 +318,7 @@ return (
           <p className="mt-4 max-w-sm text-xs leading-6 text-white/75 sm:text-sm">{store === "watches" ? "Таны хэв маягийг илэрхийлэх онцгой сонголтууд." : "Хөгжим, merch болон streetwear соёлыг нэг дороос."}</p>
         </div>
       </section>
+      )}
 
       {/* CATEGORIES */}
       {store === "culture" ? (
@@ -301,7 +331,7 @@ return (
               </div>
               <button onClick={() => setSelectedCategory("ALL")} className="shrink-0 text-[10px] font-semibold tracking-[0.15em] text-white/50 transition hover:text-[#d7bd8d]">БҮГДИЙГ ҮЗЭХ ↗</button>
             </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 sm:gap-4">
+            <div className="vault-culture-cats grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 sm:gap-4">
               {[
                 ["MUSIC & BAND MERCH", "MUSIC / MERCH", "culture-music-merch.jpg", "MUSIC_MERCH", "culture_music_merch"],
                 ["FOOTWEAR", "SNEAKERS / BOOTS", "culture-footwear.jpg", "FOOTWEAR", "culture_footwear"],
@@ -430,6 +460,10 @@ return (
           {product.name}
         </h3>
 
+        {store === "culture" && (
+          <p className="mt-2 text-sm text-[#e6d5c3]">{formatPrice(product.price)}</p>
+        )}
+
 <div className="mt-3">
   {isPreorderProduct(product) ? (
     <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-[#f26a35]/15 bg-[#3a1e12] px-3 py-1.5 text-[9px] font-semibold tracking-[0.08em] text-[#ff713d]"><span aria-hidden="true">◷</span><span className="truncate">УРЬДЧИЛСАН ЗАХИАЛГА</span></span>
@@ -439,6 +473,19 @@ return (
     <span className="inline-flex rounded-full border border-red-400/25 bg-red-400/10 px-3 py-1.5 text-[9px] font-semibold tracking-[0.12em] text-red-300">ДУУССАН</span>
   )}
 </div>
+
+{store === "culture" && (
+  <button
+    type="button"
+    onClick={(e) => {
+      e.stopPropagation();
+      setSelectedProduct(product);
+    }}
+    className="mt-3 inline-flex text-[9px] tracking-[0.16em] text-[#d7c0a8]"
+  >
+    ДЭЛГЭРЭНГҮЙ
+  </button>
+)}
 
 {canAddToCart ? (
   <button
@@ -476,6 +523,32 @@ onClick={(e) => {
   );
 })}
 </div>
+      {store === "culture" && (
+        <section id="faq" className="border-t border-[#c4a484]/15 bg-[#100e0e] px-5 py-12 sm:px-8 sm:py-16">
+          <div className="mx-auto max-w-7xl">
+            <p className="text-[10px] tracking-[0.26em] text-[#c4a484]">ТУСЛАМЖ</p>
+            <h2 className="mt-3 font-serif text-3xl sm:text-5xl">Түгээмэл асуулт</h2>
+            <div className="mt-8 divide-y divide-white/10 border-y border-white/10">
+              {[
+                ["Хүргэлт хэд вэ?", "Улаанбаатар хот дотор хүргэлт үнэгүй, захиалсан өдөртөө очно."],
+                ["Хөдөө хүргэх үү?", "Хөдөө орон нутаг руу унаанд тавьж явуулна. Унааны төлбөрийг харилцагч төлнө."],
+                ["Вэбээр яаж төлөх вэ?", "Сагсанд нэр, утас, хүргэлтийн хаягаа үлдээгээд QPay-ээр төлнө."],
+                ["Урьдчилсан захиалга хэзээ ирэх вэ?", "100% урьдчилгаа төлбөртэй. Захиалга баталгаажсан өдрөөс хойш 6–9 хоногт ирнэ."],
+              ].map(([question, answer]) => (
+                <details key={question} className="py-4">
+                  <summary className="cursor-pointer list-none font-serif text-lg text-[#f3eee6]">{question}</summary>
+                  <p className="mt-3 max-w-2xl text-sm leading-7 text-white/60">{answer}</p>
+                </details>
+              ))}
+            </div>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <a href="https://ig.me/m/vault_13_culture" className="inline-flex min-h-12 items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white">INSTAGRAM DM ↗</a>
+              <a href="tel:97078707" className="inline-flex min-h-12 items-center border border-[#c4a484]/40 px-5 text-[10px] tracking-[0.16em] text-[#eadccb]">9707 8707</a>
+            </div>
+          </div>
+        </section>
+      )}
+
       <footer id="contact" className="mt-20 border-t border-white/10 bg-[#080808] px-5 py-14 sm:px-8 sm:py-20">
         <div className="mx-auto grid max-w-7xl gap-12 md:grid-cols-[1.1fr_0.9fr]">
           <div id="about">
@@ -486,7 +559,11 @@ onClick={(e) => {
           <div className="md:justify-self-end md:text-right">
             <p className="text-[10px] font-semibold tracking-[0.28em] text-white/35">ХОЛБОО БАРИХ</p>
             <a href="tel:97078707" className="mt-4 inline-block text-3xl font-semibold tracking-tight text-white transition hover:text-[#d7bd8d] sm:text-4xl">9707 8707</a>
-            <p className="mt-3 text-xs text-white/45">Улаанбаатар, Монгол</p><p className="mt-2 text-xs text-white/45">Instagram: @vault13</p>
+            <p className="mt-3 text-xs text-white/45">Улаанбаатар, Монгол</p>{store === "culture" ? (
+              <a href="https://ig.me/m/vault_13_culture" className="mt-2 inline-block text-xs text-white/45">Instagram: @vault_13_culture</a>
+            ) : (
+              <a href="https://ig.me/m/vault__13_watches" className="mt-2 inline-block text-xs text-white/45">Instagram: @vault__13_watches</a>
+            )}
           </div>
         </div>
         <div className="mx-auto mt-14 flex max-w-7xl flex-col justify-between gap-3 border-t border-white/10 pt-6 sm:flex-row"><BrandLogo className="opacity-70" /><span className="self-end text-[10px] tracking-[0.12em] text-white/30 sm:self-center">© 2026 ALL RIGHTS RESERVED</span></div>
