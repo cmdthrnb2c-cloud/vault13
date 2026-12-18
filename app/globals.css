@@ -186,11 +186,6 @@ body {
   border-radius: 2px;
 }
 
-.vault-culture #shop .rounded-3xl {
-  border-radius: 2px;
-  border-color: rgba(110, 36, 48, 0.3);
-  background: #161112;
-}
 
 .vault-home .fixed.inset-0 > .max-w-md,
 .vault-culture .fixed.inset-0 > .max-w-md,
@@ -225,5 +220,64 @@ body {
     max-width: none;
     max-height: 92vh;
     overflow-y: auto;
+  }
+}
+
+.vault-catalog-card {
+  --card-radius: 1.5rem 2.5rem 1.75rem 2rem;
+  --image-radius: 1.1rem 2rem 1.35rem 1.5rem;
+  border-radius: var(--card-radius);
+}
+
+.vault-catalog-card:nth-child(5n + 2) {
+  --card-radius: 2.5rem 1.5rem 2rem 1.75rem;
+  --image-radius: 2rem 1.1rem 1.5rem 1.35rem;
+}
+
+.vault-catalog-card:nth-child(5n + 3) {
+  --card-radius: 1.75rem 2rem 2.5rem 1.5rem;
+  --image-radius: 1.35rem 1.5rem 2rem 1.1rem;
+}
+
+.vault-catalog-card:nth-child(5n + 4) {
+  --card-radius: 2rem 1.75rem 1.5rem 2.5rem;
+  --image-radius: 1.5rem 1.35rem 1.1rem 2rem;
+}
+
+.vault-catalog-card:nth-child(5n + 5) {
+  --card-radius: 2rem 2.5rem 2rem 1.5rem;
+  --image-radius: 1.5rem 2rem 1.5rem 1.1rem;
+}
+
+.vault-card-image {
+  border-radius: var(--image-radius);
+}
+
+.vault-popular-card {
+  overflow: hidden;
+  border: 1px solid rgba(110, 36, 48, 0.3);
+  background: #161112;
+  padding: 0.5rem;
+}
+
+.vault-card-action {
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.2);
+}
+
+.vault-card-action:focus-visible,
+.vault-popular-card:focus-visible {
+  outline: 2px solid #d8c7b2;
+  outline-offset: 3px;
+}
+
+@media (max-width: 380px) {
+  .vault-catalog-card .vault-card-action {
+    padding-inline: 0.5rem;
+    font-size: 9px;
+    letter-spacing: 0.06em;
+  }
+
+  .vault-catalog-card .vault-card-action > [aria-hidden="true"] {
+    display: none;
   }
 }
