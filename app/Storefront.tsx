@@ -398,20 +398,19 @@ return (
 
       {/* HERO */}
       {store === "culture" ? (
-      <section id="home" className="border-b border-[#c4a484]/15 bg-[#100d0d] px-5 pb-8 pt-52 sm:px-8 sm:pb-12 md:pt-56">
-        <div className="mx-auto grid max-w-7xl gap-6 md:grid-cols-[1.15fr_0.85fr] md:items-end">
-          <div>
-            <p className="text-[10px] tracking-[0.28em] text-[#c4a484]">VAULT 13 · CULTURE</p>
-            <h1 className="mt-4 font-serif text-[clamp(2.7rem,12vw,5.6rem)] leading-[0.9] tracking-[-0.03em]">Culture, collected.</h1>
-            <p className="mt-4 max-w-md text-sm leading-7 text-white/60">Apparel, footwear, band merch and vinyl—curated for those who know what they love.</p>
-            <a href="#shop" className="mt-6 inline-flex min-h-12 items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white">EXPLORE THE COLLECTION</a>
-          </div>
-          <div
-            className="aspect-[1200/757] w-full border border-[#c4a484]/20 bg-[#0c0b0b] bg-contain bg-center bg-no-repeat"
-            style={{ backgroundImage: 'url("/products/culture-hero-reference.jpg")' }}
-            role="img"
-            aria-label="Culture collection"
-          />
+      <section id="home" className="relative isolate flex min-h-screen flex-col overflow-hidden border-b border-[#c4a484]/15 bg-[#0c0b0b] pt-36 md:pt-28">
+        <div
+          className="absolute inset-0 bg-contain bg-center bg-no-repeat"
+          style={{ backgroundImage: 'url("/products/culture-hero-reference.jpg")' }}
+          aria-hidden="true"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0c0b0b] via-[#0c0b0b]/72 to-[#0c0b0b]/28" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#0c0b0b]/78 via-[#0c0b0b]/42 to-transparent" />
+        <div className="relative mx-auto flex w-full max-w-7xl flex-1 flex-col justify-end px-5 pb-12 sm:px-8 sm:pb-16">
+          <p className="text-[10px] tracking-[0.28em] text-[#c4a484]">VAULT 13 · CULTURE</p>
+          <h1 className="mt-4 font-serif text-[clamp(2.7rem,12vw,5.6rem)] leading-[0.9] tracking-[-0.03em]">Culture, collected.</h1>
+          <p className="mt-4 max-w-md text-sm leading-7 text-white/60">Apparel, footwear, band merch and vinyl—curated for those who know what they love.</p>
+          <a href="#shop" className="mt-6 inline-flex min-h-12 w-fit items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white">EXPLORE THE COLLECTION</a>
         </div>
       </section>
       ) : (
