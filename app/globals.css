@@ -57,6 +57,28 @@ body {
   background-color: #100d0d;
 }
 
+.vault-store-hero {
+  isolation: isolate;
+}
+
+.vault-store-hero-image {
+  transform: scale(1.02);
+  animation: vault-store-hero-drift 32s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.vault-culture-hero-blend {
+  background:
+    linear-gradient(104deg, rgba(16, 13, 13, 0.9) 0%, rgba(110, 36, 48, 0.58) 48%, rgba(16, 13, 13, 0.18) 100%),
+    radial-gradient(ellipse at 78% 18%, rgba(110, 36, 48, 0.26), transparent 50%),
+    linear-gradient(0deg, rgba(16, 13, 13, 0.76), transparent 52%);
+}
+
+@keyframes vault-store-hero-drift {
+  from { transform: scale(1.02) translate3d(-0.4%, 0, 0); }
+  to { transform: scale(1.09) translate3d(0.7%, -0.6%, 0); }
+}
+
 .vault-snowflake {
   position: absolute;
   display: block;
@@ -80,8 +102,13 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vault-snowflake {
+  .vault-snowflake,
+  .vault-store-hero-image {
     animation: none;
+  }
+
+  .vault-store-hero-image {
+    transform: none;
   }
 }
 

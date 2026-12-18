@@ -399,19 +399,24 @@ return (
 
       {/* HERO */}
       {store === "culture" ? (
-      <section id="home" className="relative isolate overflow-hidden border-b border-[#c4a484]/15 bg-[#100d0d] max-md:mt-[7.3125rem] max-md:aspect-[1200/757] md:flex md:min-h-screen md:flex-col md:pt-28">
+      <section id="home" className="vault-store-hero relative isolate flex min-h-[68svh] items-end overflow-hidden border-b border-[#c4a484]/15 bg-[#100d0d] pt-32 max-md:mt-[7.3125rem] max-md:aspect-[1200/757] sm:min-h-[74vh] sm:pt-36">
         <div
-          className="absolute inset-0 bg-contain bg-center bg-no-repeat"
+          className="vault-store-hero-image absolute inset-0 bg-cover bg-center"
           style={{ backgroundImage: 'url("/products/culture-hero-reference.jpg")' }}
           aria-hidden="true"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#100d0d] via-[#6e2430]/35 to-[#100d0d]/28" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#100d0d]/78 via-[#6e2430]/28 to-transparent" />
-        <div className="relative z-10 flex flex-col justify-end px-5 pb-4 max-md:absolute max-md:inset-0 sm:px-8 md:mx-auto md:w-full md:max-w-7xl md:flex-1 md:pb-16">
-          <p className="text-[10px] tracking-[0.28em] text-[#c4a484]">VAULT 13 · CULTURE</p>
-          <h1 className="mt-4 font-serif text-[clamp(2.7rem,12vw,5.6rem)] leading-[0.9] tracking-[-0.03em]">Culture, collected.</h1>
-          <p className="mt-4 max-w-md text-sm leading-7 text-white/60">Apparel, footwear, band merch and vinyl—curated for those who know what they love.</p>
-          <a href="#shop" className="mt-6 inline-flex min-h-12 w-fit items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white">EXPLORE THE COLLECTION</a>
+        <div className="vault-culture-hero-blend absolute inset-0" aria-hidden="true" />
+        <div className="relative mx-auto w-full max-w-7xl px-5 pb-10 sm:px-8 sm:pb-14 lg:pb-16">
+          <p className="mb-3 text-[9px] font-semibold tracking-[0.32em] text-[#d8c7b2] sm:text-[10px]">VAULT 13 · CULTURE</p>
+          <h1 className="max-w-3xl font-serif text-[clamp(3.2rem,12vw,7rem)] leading-[0.88] tracking-[-0.045em] text-[#f3eee6]">
+            Culture,<br /><span className="italic text-[#d2bba6]">collected.</span>
+          </h1>
+          <p className="mt-5 max-w-xl text-sm leading-7 text-white/80 sm:text-base">
+            Apparel, footwear, band merch and vinyl—curated for those who know what they love.
+          </p>
+          <a href="#shop" className="mt-6 inline-flex min-h-12 items-center bg-[#6e2430] px-5 text-[10px] font-semibold tracking-[0.16em] text-white transition hover:bg-[#6e2430]/85">
+            EXPLORE THE COLLECTION
+          </a>
         </div>
       </section>
       ) : (
