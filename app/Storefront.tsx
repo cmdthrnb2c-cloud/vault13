@@ -398,14 +398,14 @@ return (
 
       {/* HERO */}
       {store === "culture" ? (
-      <section id="home" className="vault-store-hero relative isolate flex min-h-[68svh] items-end overflow-hidden border-b border-[#c4a484]/15 bg-[#100d0d] pt-32 max-md:mt-[7.3125rem] max-md:aspect-[1200/757] sm:min-h-[74vh] sm:pt-36">
+      <section id="home" className="vault-store-hero relative isolate flex w-full min-w-0 items-end overflow-hidden border-b border-[#c4a484]/15 bg-[#100d0d] pt-10 max-md:mt-[7.3125rem] md:min-h-[74vh] md:pt-36">
         <div
           className="vault-store-hero-image absolute inset-0 bg-cover bg-center"
           style={{ backgroundImage: 'url("https://ixxgoahpmfokdsbsalfl.supabase.co/storage/v1/object/public/product-images/1795434249816-6c4dcb37-556e-426f-bd78-61a0bb710dd1.jpeg")' }}
           aria-hidden="true"
         />
         <div className="vault-culture-hero-blend absolute inset-0" aria-hidden="true" />
-        <div className="relative mx-auto w-full max-w-7xl px-5 pb-10 sm:px-8 sm:pb-14 lg:pb-16">
+        <div className="relative mx-auto w-full min-w-0 max-w-7xl px-5 pb-6 sm:px-8 md:pb-14 lg:pb-16">
           <p className="mb-3 text-[9px] font-semibold tracking-[0.32em] text-[#d8c7b2] sm:text-[10px]">VAULT 13 · CULTURE</p>
           <h1 className="max-w-3xl font-serif text-[clamp(3.2rem,12vw,7rem)] leading-[0.88] tracking-[-0.045em] text-[#f3eee6]">
             Culture,<br /><span className="italic text-[#d2bba6]">collected.</span>
