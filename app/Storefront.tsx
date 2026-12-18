@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
+import { CULTURE_HERO_IMAGE } from "@/lib/storefront-images";
 import { cartLineQuantity, cartTotal, cartUnitPrice } from "@/lib/cart";
 import Link from "next/link";
 import { BrandLogo } from "./BrandLogo";
@@ -401,7 +402,7 @@ return (
       <section id="home" className="vault-store-hero relative isolate flex w-full min-w-0 items-end overflow-hidden border-b border-[#c4a484]/15 bg-[#100d0d] pt-10 max-md:mt-[7.3125rem] md:min-h-[74vh] md:pt-36">
         <div
           className="vault-store-hero-image absolute inset-0 bg-cover bg-center"
-          style={{ backgroundImage: 'url("https://ixxgoahpmfokdsbsalfl.supabase.co/storage/v1/object/public/product-images/1795434249816-6c4dcb37-556e-426f-bd78-61a0bb710dd1.jpeg")' }}
+          style={{ backgroundImage: `url("${CULTURE_HERO_IMAGE}")` }}
           aria-hidden="true"
         />
         <div className="vault-culture-hero-blend absolute inset-0" aria-hidden="true" />
@@ -551,16 +552,16 @@ return (
                   key={`popular-${product.id ?? product.name}`}
                   type="button"
                   onClick={() => setSelectedProduct(product)}
-                  className="vault-product-card group min-w-0 text-left"
+                  className="vault-product-card vault-catalog-card vault-popular-card group min-w-0 text-left"
                   style={{ animationDelay: `${index * 90}ms` }}
                 >
-                  <span className="relative block aspect-[4/5] overflow-hidden border border-white/15 bg-[#100d0d]">
+                  <span className="vault-card-image relative block aspect-[4/5] overflow-hidden border border-white/15 bg-[#100d0d]">
                     <img src={product.image} alt={product.name} className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.04]" />
                     <span className="absolute left-3 top-3 flex h-8 w-8 items-center justify-center rounded-full border border-white/35 bg-[#6e2430]/90 font-serif text-sm">0{index + 1}</span>
                   </span>
-                  <span className="mt-3 block text-[8px] tracking-[0.18em] text-white/45">{product.category}</span>
-                  <span className="mt-1 block line-clamp-2 min-h-10 text-xs leading-5 text-[#f3eee6] sm:text-sm">{product.name}</span>
-                  <span className="mt-1 block text-xs text-[#d8c7b2]">{formatPrice(product.price)}</span>
+                  <span className="mx-2 mt-3 block text-[8px] tracking-[0.18em] text-white/45">{product.category}</span>
+                  <span className="mx-2 mt-1 block line-clamp-2 min-h-10 text-xs leading-5 text-[#f3eee6] sm:text-sm">{product.name}</span>
+                  <span className="mx-2 mt-1 mb-2 block text-xs text-[#d8c7b2]">{formatPrice(product.price)}</span>
                 </button>
               ))}
             </div>
@@ -617,10 +618,10 @@ return (
     return (
     <div
       key={index}
-      className="vault-product-card group cursor-pointer overflow-hidden rounded-3xl border border-[#6e2430]/30 bg-[#161112] p-2 transition duration-300 hover:-translate-y-1 hover:border-[#6e2430] sm:p-3"
+      className="vault-product-card vault-catalog-card group cursor-pointer overflow-hidden border border-[#6e2430]/30 bg-[#161112] p-2 transition duration-300 hover:-translate-y-1 hover:border-[#6e2430] sm:p-3"
       onClick={() => setSelectedProduct(product)}
     >
-    <div className="relative aspect-[4/5] overflow-hidden bg-[#151515]">
+    <div className="vault-card-image relative aspect-[4/5] overflow-hidden bg-[#151515]">
         <img
 
   src={product.image}
@@ -632,9 +633,9 @@ return (
     e.stopPropagation();
     setSelectedProduct(product);
   }}
-  type="button" className="absolute bottom-3 left-3 border border-white/25 bg-[#6e2430]/90 px-3 py-2 text-[9px] font-semibold tracking-[0.14em] text-white transition group-hover:bg-[#6e2430]"
+  type="button" aria-label={`${product.name} дэлгэрэнгүй`} className="vault-card-action absolute bottom-3 left-3 inline-flex min-h-10 items-center gap-2 rounded-full border border-white/30 bg-[#6e2430]/95 px-3 py-2 text-[9px] font-semibold tracking-[0.1em] text-white transition hover:bg-[#8e2a38]"
 >
-  ДЭЛГЭРЭНГҮЙ
+  ДЭЛГЭРЭНГҮЙ <span aria-hidden="true" className="text-sm leading-none">↗</span>
 </button>
 
       </div>
@@ -681,9 +682,9 @@ onClick={(e) => {
   }
 }}
 
-    className="mt-5 w-full border border-[#6e2430]/70 bg-[#6e2430]/[0.12] py-3 text-[10px] font-semibold tracking-[0.14em] text-white transition hover:bg-[#6e2430]"
+    className="vault-card-action mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-[#8e2a38] bg-[#6e2430] px-3 py-2 text-[10px] font-semibold tracking-[0.1em] text-white transition hover:bg-[#8e2a38]"
   >
-    САГСАНД НЭМЭХ
+    <span aria-hidden="true" className="text-lg leading-none">+</span> САГСАНД НЭМЭХ
   </button>
 ) : (
   <button
@@ -772,7 +773,7 @@ onClick={(e) => {
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <div className="grid md:grid-cols-[1.05fr_0.95fr]">
             <div className="bg-[#101010] md:sticky md:top-0 md:self-start">
-              <div className="relative flex h-[42dvh] min-h-[270px] max-h-[430px] items-center justify-center overflow-hidden bg-white sm:h-[48dvh] sm:max-h-[520px] md:h-[min(72vh,720px)] md:max-h-none">
+              <div className="relative m-3 flex h-[42dvh] min-h-[270px] max-h-[430px] items-center justify-center overflow-hidden rounded-[2rem_3rem_2rem_2.5rem] bg-white sm:h-[48dvh] sm:max-h-[520px] md:h-[min(72vh,720px)] md:max-h-none">
                 <img
                   src={activeProductImage || selectedProduct.image}
                   alt={selectedProduct.name}
@@ -792,7 +793,7 @@ onClick={(e) => {
                       onClick={() => setActiveProductImage(image)}
                       aria-label={`Зураг ${index + 1}`}
                       aria-pressed={activeProductImage === image}
-                      className={`h-16 w-16 shrink-0 overflow-hidden border bg-white transition sm:h-20 sm:w-20 ${activeProductImage === image ? "border-[#d7bd8d]" : "border-white/15 opacity-65 hover:opacity-100"}`}
+                      className={`h-16 w-16 shrink-0 overflow-hidden rounded-xl border bg-white transition sm:h-20 sm:w-20 ${activeProductImage === image ? "border-[#d7bd8d]" : "border-white/15 opacity-65 hover:opacity-100"}`}
                     >
                       <img src={image} alt="" className="h-full w-full object-contain" />
                     </button>
@@ -1022,7 +1023,7 @@ onClick={(e) => {
                     (store === "culture" && cultureQuantityCap < 1)
                   }
                   onClick={addSelectedProductToCart}
-                  className="w-full border border-[#b99a63]/70 px-5 py-4 text-[11px] font-semibold tracking-[0.16em] text-[#d7bd8d] transition hover:bg-[#b99a63]/10 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="vault-card-action w-full rounded-full border border-[#8e2a38] bg-[#6e2430] px-5 py-4 text-[11px] font-semibold tracking-[0.16em] text-white transition hover:bg-[#8e2a38] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   САГСАНД НЭМЭХ
                 </button>
@@ -1039,7 +1040,7 @@ onClick={(e) => {
                     setCheckoutStep(1);
                     setCheckoutOpen(true);
                   }}
-                  className="w-full bg-[#b58a3a] px-5 py-4 text-[11px] font-semibold tracking-[0.16em] text-[#100d08] transition hover:bg-[#c49b50] disabled:cursor-not-allowed disabled:opacity-40"
+                  className="w-full rounded-full bg-[#b58a3a] px-5 py-4 text-[11px] font-semibold tracking-[0.16em] text-[#100d08] transition hover:bg-[#c49b50] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   ХУДАЛДАН АВАХ
                 </button>
