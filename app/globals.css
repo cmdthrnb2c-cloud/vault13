@@ -91,6 +91,8 @@ body {
 }
 
 .vault-snowflake {
+  font-size: var(--flake-size);
+  opacity: var(--flake-opacity);
   position: absolute;
   display: block;
   color: #f3eee6;
@@ -100,6 +102,14 @@ body {
   text-shadow: 0 0 7px rgba(243, 238, 230, 0.5), 0 0 16px rgba(243, 238, 230, 0.18);
   will-change: transform;
   animation: vault-snowfall linear infinite;
+}
+
+@media (max-width: 767px) {
+  .vault-snowflake {
+    font-size: calc(var(--flake-size) * 0.65);
+    opacity: calc(var(--flake-opacity) * 0.65);
+    text-shadow: 0 0 4px rgba(243, 238, 230, 0.25), 0 0 8px rgba(243, 238, 230, 0.1);
+  }
 }
 
 .vault-snowflake--drift-0 { --snow-drift: -20px; }
