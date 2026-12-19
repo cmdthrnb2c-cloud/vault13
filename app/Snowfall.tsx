@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 const snowflakes = Array.from({ length: 30 }, (_, index) => ({
   left: `${(index * 37 + 5) % 100}%`,
   top: `${(index * 41 + 11) % 100}%`,
@@ -24,9 +26,9 @@ export function Snowfall({ className = "" }: { className?: string }) {
             top: flake.top,
             animationDelay: flake.delay,
             animationDuration: flake.duration,
-            fontSize: flake.size,
-            opacity: flake.opacity,
-          }}
+            "--flake-size": flake.size,
+            "--flake-opacity": flake.opacity,
+          } as CSSProperties}
         >
           {flake.glyph}
         </span>

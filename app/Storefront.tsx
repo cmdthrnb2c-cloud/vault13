@@ -47,6 +47,15 @@ const deliveryDescription =
 const preorderDescription =
   "100% урьдчилгаа төлбөртэй. Захиалга баталгаажсан өдрөөс хойш 6–9 хоногт ирнэ.";
 
+const cultureCategories = [
+  ["MUSIC & BAND MERCH", "MUSIC / MERCH", "culture-music-merch.jpg", "MUSIC_MERCH", "culture_music_merch"],
+  ["FOOTWEAR", "SNEAKERS / BOOTS", "culture-footwear.jpg", "FOOTWEAR", "culture_footwear"],
+  ["CLOTHING", "HOODIE / T-SHIRT", "culture-clothing.jpg", "CLOTHING", "culture_clothing"],
+  ["FILM & CINEMA", "POSTERS / COLLECTIBLES", "culture-film-cinema.jpg", "FILM_CINEMA", "culture_film_cinema"],
+  ["MUSIC & VINYL", "VINYL / CD / CASSETTE", "culture-vinyl.jpg", "MUSIC_VINYL", "culture_music_vinyl"],
+  ["ACCESSORIES", "CAPS / BAGS / MORE", "culture-accessories.jpg", "ACCESSORIES", "culture_accessories"],
+];
+
 function CategoryMark({ name }: { name: string }) {
   const common = { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.2, "aria-hidden": true as const };
   if (name === "FOOTWEAR") {
@@ -440,24 +449,36 @@ return (
 
       {/* CATEGORIES */}
       {store === "culture" ? (
-        <section className="border-b border-[#6e2430]/35 bg-[#6e2430]/[0.08] px-5 py-12 sm:px-8 sm:py-16">
+        <section className="border-b border-[#6e2430]/35 bg-[#6e2430]/[0.08] px-5 py-6 sm:px-8 md:py-16">
           <div className="mx-auto max-w-7xl">
-            <div className="mb-7 flex items-end justify-between gap-4">
+            <div className="mb-4 flex items-end md:mb-7 justify-between gap-4">
               <div>
                 <p className="mb-2 text-[10px] font-semibold tracking-[0.25em] text-[#c9ad72]">EXPLORE CULTURE</p>
                 <h2 className="text-2xl font-semibold tracking-[-0.04em] sm:text-4xl">Ангиллаар үзэх</h2>
               </div>
-              <button onClick={() => setSelectedCategory("ALL")} className="shrink-0 text-[10px] font-semibold tracking-[0.15em] text-white/50 transition hover:text-[#d7bd8d]">БҮГДИЙГ ҮЗЭХ ↗</button>
+              <button onClick={() => selectCategory("ALL")} className="shrink-0 text-[10px] font-semibold tracking-[0.15em] text-white/50 transition hover:text-[#d7bd8d]">БҮГДИЙГ ҮЗЭХ ↗</button>
             </div>
+            <div
+              className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-2 md:hidden"
+              role="region"
+              aria-label="Culture ангиллууд"
+            >
+              {cultureCategories.map(([title, , image, value, assetKey]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={selectedCategory === value}
+                  onClick={() => selectCategory(value)}
+                  className={`relative h-36 min-w-[9rem] shrink-0 basis-[46%] snap-start overflow-hidden rounded-xl border bg-[#161112] text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#c4a484] ${selectedCategory === value ? "border-[#d7bd8d]" : "border-[#6e2430]/50"}`}
+                  style={{ backgroundImage: `linear-gradient(180deg, rgba(12,11,11,0.15) 10%, rgba(12,11,11,0.9) 100%), url("${storefrontMedia[assetKey] || `/products/${image}`}")`, backgroundPosition: "center", backgroundSize: "cover" }}
+                >
+                  <span className="absolute bottom-3 left-3 right-3 text-[10px] font-semibold leading-4 tracking-[0.1em] text-[#f3eee6]">{title}</span>
+                </button>
+              ))}
+            </div>
+            <div className="hidden md:block">
             <div className="culture-panel-row" role="list">
-              {[
-                ["MUSIC & BAND MERCH", "MUSIC / MERCH", "culture-music-merch.jpg", "MUSIC_MERCH", "culture_music_merch"],
-                ["FOOTWEAR", "SNEAKERS / BOOTS", "culture-footwear.jpg", "FOOTWEAR", "culture_footwear"],
-                ["CLOTHING", "HOODIE / T-SHIRT", "culture-clothing.jpg", "CLOTHING", "culture_clothing"],
-                ["FILM & CINEMA", "POSTERS / COLLECTIBLES", "culture-film-cinema.jpg", "FILM_CINEMA", "culture_film_cinema"],
-                ["MUSIC & VINYL", "VINYL / CD / CASSETTE", "culture-vinyl.jpg", "MUSIC_VINYL", "culture_music_vinyl"],
-                ["ACCESSORIES", "CAPS / BAGS / MORE", "culture-accessories.jpg", "ACCESSORIES", "culture_accessories"],
-              ].map(([title, subtitle, image, value, assetKey]) => {
+              {cultureCategories.map(([title, subtitle, image, value, assetKey]) => {
                 const open = expandedCategory === value;
                 const activateCategory = (panel: HTMLElement) => {
                   if (expandedCategory === value) {
@@ -512,7 +533,8 @@ return (
                 );
               })}
             </div>
-            <div className="mt-7 flex gap-3 overflow-x-auto pb-1">
+            </div>
+            <div className="mt-7 hidden gap-3 overflow-x-auto pb-1 md:flex">
               {["ALL", "MUSIC_MERCH", "FOOTWEAR", "CLOTHING", "FILM_CINEMA", "MUSIC_VINYL", "ACCESSORIES"].map((value, index) => {
                 const labels = ["БҮГД", "BAND MERCH", "FOOTWEAR", "CLOTHING", "FILM", "VINYL", "ACCESSORIES"];
                 return (
