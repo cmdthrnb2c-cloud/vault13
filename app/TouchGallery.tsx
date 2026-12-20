@@ -19,6 +19,10 @@ function gestureAxis(dx: number, dy: number) {
   return Math.abs(dx) * 1.15 >= Math.abs(dy) ? "x" : "y";
 }
 
+// Native panel listeners run before React's delegated gallery handlers.
+const backEvents = new WeakSet<Event>();
+const edgeWidth = 32;
+
 export function usePullDismiss(close: () => void) {
   const finish = useRef(close);
   useLayoutEffect(() => {
@@ -30,6 +34,8 @@ export function usePullDismiss(close: () => void) {
     const shade = photo ? panel : panel.parentElement!;
     let start: Start | null = null;
     let pulling = false;
+    let back = false;
+    let edge = false;
     let onPhoto = false;
     let atTop = false;
     let direction: "x" | "y" | null = null;
@@ -62,8 +68,9 @@ export function usePullDismiss(close: () => void) {
     }
     function cancel() {
       start = null;
-      if (pulling && !closing) paint(0, 1, 1, 0, 0.9, 340);
+      if ((pulling || back) && !closing) paint(0, 1, 1, 0, 0.9, 340);
       pulling = false;
+      back = false;
     }
     function down(e: globalThis.TouchEvent) {
       cancel();
@@ -79,15 +86,34 @@ export function usePullDismiss(close: () => void) {
       direction = null;
       onPhoto = !!target.closest("[data-swipe-photo]");
       atTop = photo || !scroller || scroller.scrollTop <= 1;
-      if (!atTop && !onPhoto) return;
       const t = e.touches[0];
+      edge = t.clientX <= edgeWidth;
+      if (!atTop && !onPhoto && !edge) return;
       start = { x: t.clientX, y: t.clientY, time: e.timeStamp };
     }
     function move(e: globalThis.TouchEvent) {
       if (!start || e.touches.length !== 1) return;
       const dx = e.touches[0].clientX - start.x;
       const dy = e.touches[0].clientY - start.y;
-      direction ??= gestureAxis(dx, dy);
+      if (!direction) {
+        direction = gestureAxis(dx, dy);
+        back = edge && direction === "x" && dx > 0;
+      }
+      if (back) {
+        if (e.cancelable) e.preventDefault();
+        backEvents.add(e);
+        const x = Math.max(0, dx);
+        paint(
+          0,
+          1,
+          1,
+          Math.min(22, x / 4),
+          0.9 * Math.max(0, 1 - x / panel!.clientWidth),
+          0,
+        );
+        panel!.style.transform = `translate3d(${x}px,0,0)`;
+        return;
+      }
       if (!direction) return;
       // The non-passive listener owns scrolling for the entire horizontal gesture.
       if (direction === "x") {
@@ -137,6 +163,9 @@ export function usePullDismiss(close: () => void) {
       );
       const easing = `cubic-bezier(.333,${slope / 3},.667,${(1 + slope) / 3})`;
       paint(end, 0.14, 0, 56, 0, duration, easing);
+      complete(duration);
+    }
+    function complete(duration: number) {
       timer = window.setTimeout(
         () => {
           closing = false;
@@ -147,6 +176,26 @@ export function usePullDismiss(close: () => void) {
       );
     }
     function up(e: globalThis.TouchEvent) {
+      if (start && back && !e.touches.length) {
+        backEvents.add(e);
+        const dx = e.changedTouches[0].clientX - start.x;
+        const velocity = dx / Math.max(1, e.timeStamp - start.time);
+        const width = panel!.clientWidth;
+        if (dx < width * 0.3 && (dx < 48 || velocity < 0.48)) {
+          cancel();
+          return;
+        }
+        closing = true;
+        start = null;
+        back = false;
+        const duration = reduced.matches
+          ? 0
+          : Math.max(120, Math.round(300 * (1 - dx / width)));
+        paint(0, 1, 1, 22, 0, duration, "cubic-bezier(.25,.55,.4,1)");
+        panel!.style.transform = "translate3d(105vw,0,0)";
+        complete(duration);
+        return;
+      }
       if (!start || e.touches.length || !pulling) {
         cancel();
         return;
@@ -326,6 +375,7 @@ export function Gallery({
     start.current = begin(e.touches[0], e.timeStamp);
   }
   function move(e: TouchEvent<HTMLDivElement>) {
+    if (backEvents.has(e.nativeEvent)) return;
     const base = pinch.current;
     if (base && e.touches.length >= 2) {
       const now = pair(e);
@@ -379,7 +429,7 @@ export function Gallery({
     lastTouch.current = e.timeStamp;
     const first = start.current;
     cancel();
-    if (!first || e.touches.length) return;
+    if (backEvents.has(e.nativeEvent) || !first || e.touches.length) return;
     const end = point(e.changedTouches[0]);
     const dx = end.x - first.x,
       dt = e.timeStamp - first.time;
