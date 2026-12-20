@@ -7,6 +7,9 @@ import { normalizeAvailability, parsePrice } from "@/lib/commerce";
 
 type ProductInput = {
   id?: unknown;
+  original_price?: unknown;
+  hidden?: unknown;
+  size_guide?: unknown;
   name?: unknown;
   category?: unknown;
   price?: unknown;
@@ -58,6 +61,19 @@ function validVariants(value: unknown) {
   });
 }
 
+function productOptions(input: ProductInput) {
+  const { original_price, hidden, size_guide } = input;
+  if (original_price != null && (typeof original_price !== "number" ||
+      !Number.isSafeInteger(original_price) || original_price <= (parsePrice(input.price) ?? 0))) return null;
+  if (hidden !== undefined && typeof hidden !== "boolean") return null;
+  if (size_guide != null && (typeof size_guide !== "string" || size_guide.length > 3000)) return null;
+  return {
+    ...(original_price !== undefined && { original_price }),
+    ...(hidden !== undefined && { hidden }),
+    ...(size_guide !== undefined && { size_guide }),
+  };
+}
+
 function validateProduct(input: ProductInput) {
   const name = typeof input.name === "string" ? input.name.trim() : "";
   const category = typeof input.category === "string" ? input.category.trim() : "";
@@ -71,9 +87,10 @@ function validateProduct(input: ProductInput) {
     : "";
   const price = parsePrice(input.price);
   const stock = Number(input.stock);
+  const options = productOptions(input);
 
   if (
-    !name || !validCategories(category, input.store) || !image ||
+    !options || !name || !validCategories(category, input.store) || !image ||
     price === null ||
     !Number.isSafeInteger(stock) || stock < 0 ||
     (input.store !== undefined &&
@@ -89,6 +106,7 @@ function validateProduct(input: ProductInput) {
   }
 
   return {
+    ...options,
     name,
     category,
     price,
@@ -121,7 +139,8 @@ export async function GET(request: Request) {
       .order("id", { ascending: true });
 
     if (error) throw error;
-    return NextResponse.json({ products: data ?? [] });
+    const costs = await supabase.from("product_costs").select("product_id, unit_cost");
+    return NextResponse.json({ products: data ?? [], costs: costs.data }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     const details = error instanceof Error ? error.message : String(error);
     return NextResponse.json(
@@ -203,7 +222,9 @@ export async function PATCH(request: Request) {
   }
 
   const source = body.updates ?? body;
-  const updates: Record<string, unknown> = {};
+  const options = productOptions(source);
+  if (!options) return NextResponse.json({ error: "Хуучин үнэ, размерын мэдээллээ шалгана уу." }, { status: 400 });
+  const updates: Record<string, unknown> = { ...options };
 
   if ("name" in source) {
     if (typeof source.name !== "string" || !source.name.trim()) {

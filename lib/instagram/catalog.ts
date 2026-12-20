@@ -390,7 +390,7 @@ export function toBotProduct(row: Record<string, unknown>): BotProduct | null {
 export function toBotCatalog(rows: unknown) {
   if (!Array.isArray(rows)) return [];
   return rows.flatMap((row) => {
-    if (!row || typeof row !== "object") return [];
+    if (!row || typeof row !== "object" || row.hidden === true) return [];
     const product = toBotProduct(row as Record<string, unknown>);
     return product ? [product] : [];
   });
