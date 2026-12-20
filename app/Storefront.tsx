@@ -1,6 +1,6 @@
 "use client";
 
-import { Gallery, matches, Sale, SearchBar, useCatalog } from "./ShopTools";
+import { Gallery, Heart, matches, Sale, SearchBar, useCatalog } from "./ShopTools";
 import { categories, sizeCategory } from "@/lib/product-categories";
 import { useState, useEffect, useRef } from "react";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
@@ -432,7 +432,15 @@ return (
           <div className="hidden items-center gap-4 text-[10px] font-medium tracking-[0.16em] text-white/65 lg:gap-8 md:flex">
             <a href="/watches" className={`transition hover:text-white ${store === "watches" ? "text-[#d7bd8d]" : ""}`}>WATCHES</a><a href="/culture" className={`transition hover:text-white ${store === "culture" ? "text-[#d7bd8d]" : ""}`}>CULTURE</a><a href="#popular" className="transition hover:text-white">ЭРЭЛТТЭЙ</a><a href="#shop" className="transition hover:text-white">ДЭЛГҮҮР</a><a href="#faq" className="transition hover:text-white">FAQ</a><a href="#contact" className="transition hover:text-white">ХОЛБОО БАРИХ</a><a href={store === "culture" ? "https://ig.me/m/vault_13_culture" : "https://ig.me/m/vault__13_watches"} className="text-[#d8c7b2] transition hover:text-white">DM ↗</a>
           </div>
-          <button onClick={() => setCartOpen(true)} className="shrink-0 rounded-full border border-white/20 px-4 py-2.5 text-[10px] font-semibold tracking-[0.14em] transition hover:border-white/50 hover:bg-white hover:text-black sm:px-5">САГС ({cart})</button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button aria-label="Хадгалсан бараа" title="Хадгалсан бараа" aria-pressed={catalog.filters.saved}
+              onClick={()=>{catalog.toggleSaved();selectCategory("ALL");}}
+              className="relative grid size-11 place-items-center text-white/85 hover:text-[#d7bd8d] aria-pressed:text-[#d7bd8d]">
+              <Heart filled={catalog.filters.saved} size={21}/>
+              {storeProducts.some(p=>catalog.favorites.includes(Number(p.id))) && <span className="absolute right-2 top-2 size-1.5 rounded-full bg-[#d7bd8d]"/>}
+            </button>
+            <button onClick={() => setCartOpen(true)} className="shrink-0 rounded-full border border-white/20 px-4 py-2.5 text-[10px] font-semibold tracking-[0.14em] transition hover:border-white/50 hover:bg-white hover:text-black sm:px-5">САГС ({cart})</button>
+          </div>
         </div>
         <div className="flex gap-6 overflow-x-auto border-t border-white/[0.06] px-5 py-3 text-[10px] tracking-[0.14em] text-white/55 md:hidden">
           <a href="/watches" className="shrink-0">WATCHES</a><a href="/culture" className="shrink-0">CULTURE</a><a href="#popular" className="shrink-0">ЭРЭЛТТЭЙ</a><a href="#shop" className="shrink-0">ДЭЛГҮҮР</a><a href="#faq" className="shrink-0">FAQ</a><a href="#contact" className="shrink-0">ХОЛБОО БАРИХ</a><a href={store === "culture" ? "https://ig.me/m/vault_13_culture" : "https://ig.me/m/vault__13_watches"} className="shrink-0">DM ↗</a>
@@ -641,8 +649,8 @@ return (
     ← АНГИЛАЛ РУУ БУЦАХ
   </button>
 )}
-        <div className="mb-8 flex items-end justify-between gap-4">
-          <div><p className="mb-2 text-[10px] font-semibold tracking-[0.25em] text-[#d8c7b2]">VAULT 13 / {store === "watches" ? "WATCHES" : "CULTURE"}</p><h2 className="font-serif text-3xl tracking-[-0.04em] sm:text-5xl">{store === "watches" ? "Сонгосон цагнууд" : selectedCategory === "ALL" ? "ALL PRODUCTS" : "Сонгосон ангилал"}</h2></div>
+        <div className="mb-3 flex items-end justify-between gap-4">
+          <div><p className="mb-2 text-[10px] font-semibold tracking-[0.25em] text-[#d8c7b2]">VAULT 13 / {store === "watches" ? "WATCHES" : "CULTURE"}</p><h2 className="font-serif text-3xl tracking-[-0.04em] sm:text-5xl">{catalog.filters.saved ? "Хадгалсан" : store === "watches" ? "Сонгосон цагнууд" : selectedCategory === "ALL" ? "ALL PRODUCTS" : "Сонгосон ангилал"}</h2></div>
           <span className="pb-1 text-[10px] tracking-[0.16em] text-white/35">V13</span>
         </div>
         <SearchBar items={storeProducts} catalog={catalog} count={visibleProducts.length} reset={()=>setSelectedCategory("ALL")}/>
@@ -660,8 +668,8 @@ return (
     >
     <div className="vault-card-image relative aspect-[4/5] overflow-hidden bg-[#151515]">
       {product.id && <button type="button" aria-label={product.name + " хадгалах"} aria-pressed={catalog.favorites.includes(product.id)}
-        className="absolute right-2 top-2 z-10 grid h-10 w-10 place-items-center rounded-full border border-white/20 bg-black/65 text-xl text-white aria-pressed:text-[#ff8998]"
-        onClick={e=>{e.stopPropagation();catalog.toggle(Number(product.id));}}>{catalog.favorites.includes(product.id)?"♥":"♡"}</button>}
+        className="absolute right-0 top-0 z-10 grid size-11 place-items-center text-white aria-pressed:text-[#ff8998]"
+        onClick={e=>{e.stopPropagation();catalog.toggle(Number(product.id));}}><span className="grid size-6 place-items-center rounded-full bg-black/40 backdrop-blur-sm"><Heart size={14} filled={catalog.favorites.includes(product.id)}/></span></button>}
       <button
         type="button"
         aria-label={`${product.name} барааг үзэх`}

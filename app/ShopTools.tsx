@@ -50,7 +50,13 @@ export function useCatalog() {
       /* Session only. */
     }
   }
-  return { filters, setFilters, favorites, toggle };
+  return {
+    filters,
+    setFilters,
+    favorites,
+    toggle,
+    toggleSaved: () => setFilters({ ...blank, saved: !filters.saved }),
+  };
 }
 
 export function matches(item: Item, filters: Filters, ids: number[]) {
@@ -83,6 +89,29 @@ export function matches(item: Item, filters: Filters, ids: number[]) {
   });
 }
 
+export function Heart({
+  filled = false,
+  size = 18,
+}: {
+  filled?: boolean;
+  size?: number;
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    >
+      <path d="M12 21 3.8 13C-2.1 6.6 6.4-1.4 12 5.5 17.6-1.4 26.1 6.6 20.2 13Z" />
+    </svg>
+  );
+}
+
 export function SearchBar({
   items,
   catalog,
@@ -102,34 +131,60 @@ export function SearchBar({
     status: ["IN_STOCK", "PREORDER"],
   };
   const fields = ["color", "size", "status"] as const;
+  const [open, setOpen] = useState(false);
   const input =
-    "min-w-0 w-full rounded-xl border border-white/15 bg-[#191414] px-3 py-3 text-base text-white";
+    "h-10 min-w-0 w-full rounded-lg border border-white/10 bg-[#191414] px-2 text-sm text-white/85 placeholder:text-white/55 focus:border-[#d7bd8d] focus:outline-none";
   const active = [f.min, f.max, f.color, f.size, f.status].filter(
     Boolean,
   ).length;
   return (
     <div className="mb-5">
-      <div className="flex gap-2">
+      <div className="flex items-center gap-3 border-b border-white/20 focus-within:border-[#d7bd8d]">
+        <svg
+          aria-hidden="true"
+          className="shrink-0 text-white/60"
+          width="17"
+          height="17"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+        >
+          <circle cx="10" cy="10" r="7" />
+          <path d="m15 15 6 6" />
+        </svg>
         <input
           type="search"
           aria-label="Бараа хайх"
           placeholder="Бараа хайх"
           value={f.query}
           onChange={(e) => set({ ...f, query: e.target.value })}
-          className={input}
+          className="h-11 min-w-0 flex-1 appearance-none border-0 bg-transparent text-base text-white outline-none placeholder:text-sm placeholder:text-white/50"
         />
         <button
-          className="shrink-0 rounded-xl border border-[#d7bd8d]/40 px-3 text-sm text-[#d7bd8d]"
-          aria-pressed={f.saved}
-          onClick={() => set({ ...f, saved: !f.saved })}
+          aria-controls="shop-filters"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex h-11 shrink-0 items-center gap-2 text-xs text-[#d7bd8d]"
         >
-          {f.saved ? "♥" : "♡"} Хадгалсан
+          <svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          >
+            <path d="M2 7h4m5 0h11M2 17h11m5 0h4" />
+            <circle cx="8.5" cy="7" r="2.5" />
+            <circle cx="15.5" cy="17" r="2.5" />
+          </svg>
+          Шүүлтүүр {active ? "(" + active + ")" : ""}
         </button>
       </div>
-      <details className="mt-3">
-        <summary className="cursor-pointer text-sm text-[#d7bd8d]">
-          Шүүлтүүр {active ? "(" + active + ")" : ""}
-        </summary>
+      <div id="shop-filters" hidden={!open}>
         <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-5">
           {(["min", "max"] as const).map((k) => (
             <input
@@ -169,21 +224,24 @@ export function SearchBar({
               ),
           )}
         </div>
-      </details>
-      <div className="mt-2 flex justify-between text-xs text-white/65">
-        <span aria-live="polite">
-          {count ? count + " бараа" : "Тохирох бараа алга"}
-        </span>
-        <button
-          className="underline"
-          onClick={() => {
-            set(blank);
-            reset();
-          }}
-        >
-          Бүгдийг харах
-        </button>
       </div>
+      {(active > 0 || f.query || f.saved || !count) && (
+        <div className="mt-2 flex justify-between text-xs text-white/65">
+          <span aria-live="polite">
+            {count ? count + " бараа" : "Тохирох бараа алга"}
+          </span>
+          <button
+            className="underline"
+            onClick={() => {
+              set(blank);
+              reset();
+              setOpen(false);
+            }}
+          >
+            Бүгдийг харах
+          </button>
+        </div>
+      )}
     </div>
   );
 }
