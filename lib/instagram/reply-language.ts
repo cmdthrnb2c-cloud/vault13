@@ -225,13 +225,34 @@ export function looksLikeEnglishReply(reply: string) {
   const words = tokens(reply);
   if (words.length === 0) return false;
   if (words.every((word) => /^[0-9]+[a-z]*$/i.test(word) || isBrandLatinToken(word))) return false;
-  if (words.some((word) => ENGLISH_MARKERS.has(word) || SHORT_ENGLISH_REPLIES.has(word) || ENGLISH_FUNCTION_WORDS.has(word))) {
-    return true;
-  }
-  return words.length <= 4
-    && words.every((word) => /^[a-z]+$/i.test(word))
-    && !words.every((word) => isBrandLatinToken(word));
+  return words.some((word) => (
+    ENGLISH_MARKERS.has(word)
+    || SHORT_ENGLISH_REPLIES.has(word)
+    || ENGLISH_FUNCTION_WORDS.has(word)
+    || COMMON_ENGLISH_WORDS.has(word)
+  ));
 }
+
+const COMMON_ENGLISH_WORDS = new Set([
+  "yes", "yep", "yeah", "ok", "okay", "sure", "no", "nope", "thanks", "thank", "please",
+  "cool", "great", "alright", "sorry", "welcome", "hello", "hi", "hey", "bye",
+  "fine", "good", "nice", "right", "correct", "perfect", "awesome", "wonderful",
+  "certainly", "absolutely", "definitely", "maybe", "perhaps", "problem", "moment",
+  "course", "welcome", "sorry", "thanks", "please", "help", "wait", "later",
+  "today", "tomorrow", "now", "here", "there", "again", "also", "very", "really",
+  "just", "only", "still", "already", "soon", "next", "last", "first",
+  "one", "two", "three", "four", "five", "both", "all", "any", "some", "each",
+  "me", "my", "we", "our", "us", "they", "them", "their", "he", "she", "his", "her",
+  "will", "shall", "may", "might", "must", "can", "could", "would", "should",
+  "do", "does", "did", "done", "doing", "get", "got", "give", "gave", "go", "going",
+  "come", "came", "see", "saw", "know", "think", "want", "need", "like", "love",
+  "make", "made", "take", "took", "tell", "said", "say", "ask", "asked",
+  "buy", "bought", "order", "ordered", "pay", "paid", "send", "sent", "show",
+  "look", "looking", "watch", "price", "cost", "stock", "available", "delivery",
+  "shipping", "return", "refund", "exchange", "warranty", "color", "size",
+  "black", "blue", "green", "white", "red", "gold", "silver",
+  "free", "cash", "card", "phone", "address", "name", "model", "product",
+]);
 
 const ENGLISH_FUNCTION_WORDS = new Set([
   "of", "the", "a", "an", "to", "for", "and", "or", "in", "on", "at", "is", "are", "be", "it", "this", "that",
