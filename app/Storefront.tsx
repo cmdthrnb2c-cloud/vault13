@@ -1,5 +1,6 @@
 "use client";
 
+import { categories, sizeCategory } from "@/lib/product-categories";
 import { useState, useEffect, useRef } from "react";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
 import { CULTURE_HERO_IMAGE } from "@/lib/storefront-images";
@@ -38,7 +39,7 @@ const isWatchProduct = (product: Product) => {
   const category = String(product.category ?? "").trim().toUpperCase();
   return explicitStore
     ? ["watch", "watches"].includes(explicitStore)
-    : ["WATCH", "WATCHES", "ЦАГ"].includes(category);
+    : categories(category).some(x => ["WATCH", "WATCHES", "ЦАГ"].includes(x));
 };
 
 const deliveryDescription =
@@ -249,7 +250,7 @@ const [popularIds, setPopularIds] = useState<number[]>([]);
 const selectedVariant = selectedProduct?.variants?.[selectedVariantIndex] ?? null;
 const isVariantProduct = Boolean(
   selectedProduct &&
-  ["CLOTHING", "FOOTWEAR"].includes(selectedProduct.category) &&
+  sizeCategory(selectedProduct.category) &&
   selectedProduct.variants?.length
 );
 const selectedVariantPreorder = selectedVariant?.availability === "PREORDER";
@@ -549,7 +550,7 @@ return (
       ) : (
         <section className="border-b border-[#6e2430]/30 bg-[#6e2430]/[0.08] py-5">
           <div className="mx-auto flex max-w-7xl gap-3 overflow-x-auto px-5 sm:px-8">
-            {[["ALL", "БҮГД"], ["WATCHES", "ЦАГ"]].map(([value, label]) => (
+            {[["ALL", "БҮГД"], ["WATCHES", "ЦАГ"], ["ACCESSORIES", "АКСЕССУАР"]].map(([value, label]) => (
               <button key={value} onClick={() => selectCategory(value)} className={`shrink-0 rounded-full px-5 py-3 text-[10px] font-semibold tracking-[0.13em] transition ${selectedCategory === value ? "border border-[#8e2a38] bg-[#6e2430] text-white" : "border border-white/10 text-white/55 hover:border-[#6e2430] hover:text-white"}`}>
                 {label}
               </button>
@@ -615,11 +616,7 @@ return (
         <div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-3">
   {products
   .filter((product) => {
-    const explicitStore = String(product.store ?? "").trim().toLowerCase();
-    const category = String(product.category ?? "").trim().toUpperCase();
-    const isWatch = explicitStore
-      ? ["watch", "watches"].includes(explicitStore)
-      : ["WATCH", "WATCHES", "ЦАГ"].includes(category);
+    const isWatch = isWatchProduct(product);
     const belongsToStore = store === "watches" ? isWatch : !isWatch;
     const categoryGroups: Record<string, string[]> = {
       MUSIC_MERCH: ["MUSIC", "MERCH", "BAND MERCH", "MUSIC MERCH", "BAND"],
@@ -629,9 +626,11 @@ return (
       MUSIC_VINYL: ["VINYL", "CD", "CASSETTE", "MUSIC"],
       ACCESSORIES: ["ACCESSORIES", "CAP", "CAPS", "BEANIE", "BAG", "BAGS"],
     };
-    const matchesCategory = selectedCategory === "ALL" || (selectedCategory === "WATCHES" && isWatch) ||
-      category === selectedCategory ||
-      (categoryGroups[selectedCategory]?.includes(category) ?? false);
+    const matchesCategory = selectedCategory === "ALL" ||
+      categories(product.category).some(category =>
+        category === selectedCategory ||
+        (selectedCategory === "WATCHES" && ["WATCH", "ЦАГ"].includes(category)) ||
+        categoryGroups[selectedCategory]?.includes(category));
     return belongsToStore && matchesCategory;
   })
   .map((product, index) => {

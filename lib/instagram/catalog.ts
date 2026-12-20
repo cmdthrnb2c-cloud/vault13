@@ -1,3 +1,4 @@
+import { categories } from "../product-categories";
 import { normalizeAvailability, parsePrice } from "@/lib/commerce";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import { matchStoreFact, type StoreFact } from "@/lib/instagram/store-facts";
@@ -178,7 +179,7 @@ export function similarAvailable(catalog: BotProduct[], product: BotProduct, lim
   return catalog
     .filter((item) => item.id !== product.id
       && isPurchasable(item)
-      && item.category.toUpperCase() === product.category.toUpperCase())
+      && categories(item.category).some(x => categories(product.category).includes(x)))
     .slice(0, limit);
 }
 
@@ -266,7 +267,7 @@ export function findProducts(
   slots: { productQuery: string | null; category: string | null; color: string | null }
 ) {
   const byCategory = slots.category
-    ? catalog.filter((product) => product.category.toUpperCase() === slots.category)
+    ? catalog.filter((product) => categories(product.category).includes(slots.category ?? ""))
     : catalog.slice();
   if (slots.category && byCategory.length === 0) return [];
 

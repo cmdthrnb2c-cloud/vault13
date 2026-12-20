@@ -1,3 +1,4 @@
+import { categories } from "../product-categories";
 import { PREORDER_ARRIVAL_DAYS } from "@/lib/commerce";
 import { formatMnt } from "@/lib/instagram/money";
 import {
@@ -863,7 +864,7 @@ function offersToRemember(text: string, catalog: BotProduct[], fallback: { label
 }
 
 function isWatchProduct(product: BotProduct) {
-  return product.category.toUpperCase() === "WATCHES";
+  return categories(product.category).includes("WATCHES");
 }
 
 function orderLine(offers: WatchOffer[]) {
@@ -1023,7 +1024,7 @@ export function planWatchPhoto(input: {
 
 function readyWatchMenu(catalog: BotProduct[]) {
   const watches = catalog.filter((product) =>
-    product.category.toUpperCase() === "WATCHES" && isPurchasable(product)
+    categories(product.category).includes("WATCHES") && isPurchasable(product)
   );
   return watches.length
     ? shortProductList(watches, "Бэлэн цагнууд:")
@@ -1080,7 +1081,7 @@ function isRecommendation(text: string) {
 
 function suggestFew(catalog: BotProduct[]) {
   const inStock = catalog.filter((product) =>
-    product.category.toUpperCase() === "WATCHES" && isPurchasable(product) && offeredPrice(product)
+    categories(product.category).includes("WATCHES") && isPurchasable(product) && offeredPrice(product)
   );
   const shown = inStock.slice(0, 3);
   if (shown.length === 0) return "Ямар хэв маяг таалагддаг вэ? Нэрийг нь хэлбэл үнэ, үлдэгдлийг хэлнэ.";
@@ -1106,7 +1107,7 @@ function colorBrowseReply(catalog: BotProduct[], color: string) {
   const key = colorKey(color);
   const label = (key && COLOR_LABEL[key]) || color;
   const watches = catalog.filter((product) =>
-    product.category.toUpperCase() === "WATCHES" && isPurchasable(product)
+    categories(product.category).includes("WATCHES") && isPurchasable(product)
   );
   const matched = watches.filter((product) =>
     productHasColor(product, color) ||

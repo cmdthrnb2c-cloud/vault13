@@ -1,3 +1,4 @@
+import { sizeCategory } from "@/lib/product-categories";
 import { NextResponse } from "next/server";
 import { createCheckoutToken, hashCheckoutToken } from "@/lib/checkout-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
@@ -97,7 +98,7 @@ export async function POST(request: Request) {
 
       const quantity = Number(requested.quantity);
       const variants = Array.isArray(product.variants) ? product.variants : [];
-      const variantCategory = ["CLOTHING", "FOOTWEAR"].includes(product.category);
+      const variantCategory = Boolean(sizeCategory(product.category));
       let availability = normalizeAvailability(product.availability);
       let price = parsePrice(product.price);
       let image = product.image;
