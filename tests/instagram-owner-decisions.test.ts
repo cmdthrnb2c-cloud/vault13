@@ -339,7 +339,7 @@ describe("owner decisions for the Instagram reply bot", () => {
         handoff: null,
       }),
     });
-    expect(first.reply).toMatch(/Сайн байна уу/);
+    expect(first.reply.startsWith("Сайн байна уу")).toBe(true);
     expect(first.reply).toContain("Omega Seamaster Diver 300M");
     expect(first.reply).toContain("350,000₮");
 
@@ -357,5 +357,106 @@ describe("owner decisions for the Instagram reply bot", () => {
     });
     expect(later.reply).not.toMatch(/Сайн байна уу/);
     expect(later.reply).toContain("Omega Seamaster Diver 300M");
+  });
+
+  it("rewrites a foreign answer into the chat language without dropping price or stock", async () => {
+    const mongolian = await runAiSellerTurn({
+      text: "Is the Omega in stock and how much is it?",
+      catalog: [omega],
+      complete: async () => JSON.stringify({
+        reply: "Yes, Omega Seamaster Diver 300M is in stock for 350,000₮.",
+        handoff: null,
+      }),
+    });
+    expect(mongolian.reply).toMatch(/[А-Яа-яӨөҮү]/);
+    expect(mongolian.reply).toContain("Omega Seamaster Diver 300M");
+    expect(mongolian.reply).toContain("350,000₮");
+    expect(mongolian.reply).toMatch(/бэлэн/);
+    expect(mongolian.reply).not.toMatch(/Энэ мэдээлэл|in stock|Yes,/i);
+
+    const korean = await runAiSellerTurn({
+      text: "재고 있나요?",
+      turns: [
+        { role: "customer", text: "가격이 얼마인가요?" },
+        { role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." },
+      ],
+      catalog: [omega],
+      complete: async () => JSON.stringify({
+        reply: "Omega Seamaster Diver 300M бэлэн байна.",
+        handoff: null,
+      }),
+    });
+    expect(korean.reply).toMatch(/재고|있습니다/);
+    expect(korean.reply).toContain("Omega Seamaster Diver 300M");
+    expect(korean.reply).not.toContain(SOFT_ORDER_CTA);
+    expect(korean.reply).not.toMatch(/Та захиалах бол|Сайн байна уу/);
+  });
+
+  it("does not keep 904L when an unconfirmed product is mentioned with a confirmed brand word", async () => {
+    const mixed = await runAiSellerTurn({
+      text: "Seiko 5 Sports материал, Omega-тай адил уу?",
+      catalog: [seiko, omega],
+      complete: async () => JSON.stringify({
+        reply: "Seiko 5 Sports 904L ган, сафир шилтэй. Omega-тай харьцуулж болно.",
+        handoff: null,
+      }),
+    });
+    expect(mixed.reply).not.toMatch(/904L|сафир|sapphire/i);
+    expect(mixed.reply).toContain("Seiko 5 Sports");
+  });
+
+  it("does not hand off ordinary photo-purchase, color, or strap questions", async () => {
+    for (const text of ["Энэ зураг дээрхийг авъя", "Хар өнгө байгаа юу?", "Оосор нь ямар вэ?"]) {
+      const turn = await runAiSellerTurn({
+        text,
+        catalog: [omega],
+        photoNote: text.includes("зураг")
+          ? "Customer sent a photo. The watch was not identified; ask for the product name and do not guess."
+          : null,
+        complete: async () => JSON.stringify({
+          reply: "Omega Seamaster Diver 300M хар өнгөтэй, оосортой.",
+          handoff: null,
+        }),
+      });
+      expect(turn.reply).not.toBe(STAFF_HANDOFF);
+      expect(turn.handoff).toBeNull();
+    }
+
+    const unknown = await runAiSellerTurn({
+      text: "Ferrari авъя",
+      catalog: [omega],
+      photoNote: "Customer photo matches the live catalog item Omega Seamaster Diver 300M. This watch is identified. Answer immediately with its full model name, short confirmed specs, and formatted price. Do not ask the customer to confirm.",
+      complete: async () => JSON.stringify({ reply: "За, авчирна.", handoff: null }),
+    });
+    expect(unknown.reply).toBe(STAFF_HANDOFF);
+    expect(unknown.handoff?.reason).toBe("unknown_product");
+  });
+
+  it("keeps the Mongolian order sentence and uses the switched language after two foreign messages", async () => {
+    const mongolian = await runAiSellerTurn({
+      text: "tiim ee",
+      turns: [{ role: "bot", text: "Сайн байна уу. Omega Seamaster Diver 300M 350,000₮." }],
+      catalog: [omega],
+      complete: async () => JSON.stringify({
+        reply: "Omega Seamaster Diver 300M бэлэн байна.",
+        handoff: null,
+      }),
+    });
+    expect(mongolian.reply).toContain(SOFT_ORDER_CTA);
+
+    const english = await runAiSellerTurn({
+      text: "I want to order this",
+      turns: [
+        { role: "customer", text: "How much is the Omega?" },
+        { role: "bot", text: "Hello. Omega Seamaster Diver 300M 350,000₮." },
+      ],
+      catalog: [omega],
+      complete: async () => JSON.stringify({
+        reply: "Omega Seamaster Diver 300M is available.",
+        handoff: null,
+      }),
+    });
+    expect(english.reply).not.toContain(SOFT_ORDER_CTA);
+    expect(english.reply).toMatch(/delivery address and phone number/i);
   });
 });

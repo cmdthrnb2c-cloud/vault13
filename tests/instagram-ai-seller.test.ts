@@ -209,7 +209,8 @@ describe("AI seller replies", () => {
         handoff: { reason: "unanswered" },
       }),
     });
-    expect(turn.reply).toBe(ASK_WHICH_WATCH);
+    expect(turn.reply).toContain(ASK_WHICH_WATCH);
+    expect(turn.reply.startsWith("Сайн байна уу")).toBe(true);
     expect(turn.reply).not.toContain("ажилтантай холболоо");
     expect(turn.handoff).toBeNull();
   });
@@ -224,7 +225,8 @@ describe("AI seller replies", () => {
         handoff: { reason: "unanswered" },
       }),
     });
-    expect(turn.reply).toBe(ASK_PHOTO_MODEL);
+    expect(turn.reply).toContain(ASK_PHOTO_MODEL);
+    expect(turn.reply.startsWith("Сайн байна уу")).toBe(true);
     expect(turn.handoff).toBeNull();
   });
 });

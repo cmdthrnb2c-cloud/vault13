@@ -62,10 +62,17 @@ export function asksComplaint(text: string) {
   return /(гомдол|эвдэр|хагар|ажиллахгүй|буруу ирсэн|буруу бараа|damaged|complaint|not working|broken)/.test(blob);
 }
 
+export function isPhotoPurchase(text: string) {
+  const spoken = normalizeCustomerText(text);
+  const blob = `${spoken}\n${text.toLowerCase()}`;
+  return /(энэ|ene|this).{0,28}(зураг|зургаа|photo|picture).{0,28}(авъя|авья|авмаар|захиал|buy)/.test(blob)
+    || /(зураг дээрх|дээрхийг).{0,16}(авъя|авья|авмаар|захиал|buy)/.test(blob);
+}
+
 export function asksPhotoOrVideo(text: string) {
   const spoken = normalizeCustomerText(text);
   const blob = `${spoken}\n${text.toLowerCase()}`;
-  if (/(энэ|ene)\s+(зураг|зургаа|photo|picture).{0,12}(авъя|авья|авмаар|захиал)/.test(blob)) return false;
+  if (isPhotoPurchase(text)) return false;
   return /(зураг|зургаа|бичлэг|видео).{0,24}(явуул|илгээ|үзүүл|явуулаач)/.test(blob)
     || /(явуул|илгээ|үзүүл).{0,24}(зураг|бичлэг|видео)/.test(blob)
     || /(send|show).{0,24}(photo|photos|picture|pictures|video|videos)/.test(blob)
@@ -106,7 +113,8 @@ const PURCHASE_STOP = new Set([
   "the", "this", "that", "one", "please", "цаг", "цагууд", "энэ", "нэг", "ширхэг", "бэлэн",
   "black", "white", "blue", "green", "gold", "хар", "цагаан", "цэнхэр", "ногоон", "алт",
   "i", "to", "a", "an", "for", "me", "your", "product", "more", "about", "business", "learn",
-  "price", "check", "can", "you",
+  "price", "check", "can", "you", "зураг", "зургаа", "дээрхийг", "дээрх", "photo", "picture",
+  "pictures", "video", "бичлэг",
 ]);
 
 export function asksUnknownPurchase(text: string, catalog: BotProduct[]) {
@@ -115,6 +123,7 @@ export function asksUnknownPurchase(text: string, catalog: BotProduct[]) {
   if (!/(авъя|авья|авмаар|захиалъя|захиална|захиалая|\bbuy\b|i want to buy)/.test(`${spoken}\n${raw}`)) {
     return false;
   }
+  if (isPhotoPurchase(text)) return false;
   if (matchFallbackPrice(text) || matchStoreFact(spoken)) return false;
   if (searchCatalog(catalog, { query: text }).length > 0) return false;
   return spoken.split(" ").some((token) => token.length >= 4 && !PURCHASE_STOP.has(token) && !/^\d+$/.test(token));

@@ -19,6 +19,7 @@ import {
   asksPhotoOrVideo,
   asksRefund,
   asksReturn,
+  isPhotoPurchase,
   asksUnconfirmedMovement,
   asksUnknownPurchase,
   customerExplicitlyWantsStaff,
@@ -29,13 +30,15 @@ import {
 import {
   askWhichProductFor,
   chatAlreadyGreeted,
+  askPhotoModelFor,
+  askWhichWatchFor,
   detectCustomerLanguage,
   ensureOpeningGreeting,
   orderAskFor,
   orderSiteLineFor,
+  orderThanksFor,
   replyLanguageForChat,
-  replyLooksLike,
-  rewriteReplyInMongolian,
+  rewriteReplyForLanguage,
 } from "@/lib/instagram/reply-language";
 import { customerWroteLatin, normalizeCustomerText } from "@/lib/instagram/latin";
 import { formatMnt } from "@/lib/instagram/money";
@@ -208,6 +211,27 @@ function namedCatalogProducts(text: string, catalog: BotProduct[]) {
   return catalog.filter((product) => blob.includes(normalizeText(product.name)));
 }
 
+function identifiedMaterialProduct(reply: string, input: {
+  text: string;
+  catalog: BotProduct[];
+  photoNote?: string | null;
+  context?: ConversationContext;
+}) {
+  const current = input.context?.currentProductId
+    ? input.catalog.find((product) => product.id === input.context?.currentProductId)?.name ?? null
+    : null;
+  if (current) return current;
+  const photo = photoIsIdentified(input.photoNote) ? watchNameFromPhotoNote(input.photoNote ?? null) : null;
+  if (photo) return photo;
+  const textHits = namedCatalogProducts(input.text, input.catalog);
+  if (textHits.length === 1) return textHits[0].name;
+  const replyHits = namedCatalogProducts(reply, input.catalog);
+  if (replyHits.length === 1) return replyHits[0].name;
+  const hint = discussedWatchName(input);
+  if (hint && (textHits.length <= 1 && replyHits.length <= 1)) return hint;
+  return null;
+}
+
 function stripUnconfirmedMaterial(reply: string, input: {
   text: string;
   catalog: BotProduct[];
@@ -215,18 +239,8 @@ function stripUnconfirmedMaterial(reply: string, input: {
   context?: ConversationContext;
 }) {
   if (!/904L|сафир|sapphire/i.test(reply)) return reply;
-  const named = [
-    ...namedCatalogProducts(input.text, input.catalog),
-    ...namedCatalogProducts(reply, input.catalog),
-  ];
-  const hint = discussedWatchName(input);
-  if (hint) named.push({ name: hint } as BotProduct);
-  const confirmed = named.some((product) => hasConfirmedWatchMaterial(product.name))
-    || hasConfirmedWatchMaterial(input.text)
-    || hasConfirmedWatchMaterial(reply)
-    || hasConfirmedWatchMaterial(hint ?? "");
-  const unconfirmed = named.some((product) => product.name && !hasConfirmedWatchMaterial(product.name));
-  if (confirmed && !unconfirmed) return reply;
+  const identified = identifiedMaterialProduct(reply, input);
+  if (identified && hasConfirmedWatchMaterial(identified)) return reply;
   return stripMaterialClaims(reply);
 }
 
@@ -554,7 +568,7 @@ function forcedStaffTurn(input: {
   if (asksPhotoOrVideo(input.text) || asksReturn(input.text) || asksExchange(input.text) || asksRefund(input.text) || asksPaymentDiscrepancy(input.text)) {
     return staff(summary);
   }
-  if (asksUnknownPurchase(input.text, input.catalog) && !photoIsIdentified(input.photoNote)) {
+  if (asksUnknownPurchase(input.text, input.catalog) && !isPhotoPurchase(input.text)) {
     return staff(summary, "unknown_product");
   }
   return null;
@@ -599,16 +613,24 @@ export function prematureClarification(input: {
   reply: string;
   catalog?: BotProduct[];
   hint?: string | null;
+  turns?: ConversationTurn[];
 }) {
   if (input.reply.trim() !== STAFF_LINE) return null;
   if (customerExplicitlyWantsStaff(input.text)) return null;
   if (isAgreedStaffCase(input.text, input.catalog ?? [], input.hint ?? null)) return null;
   if (photoIsIdentified(input.photoNote)) return null;
+  const language = replyLanguageForChat(input.text, input.turns ?? []);
   const named = watchNameFromPhotoNote(input.photoNote ?? null);
-  if (named) return `${named} байж магадгүй байна. Энэ мөн үү?`;
-  if (photoWasUnidentified(input.photoNote ?? null)) return ASK_PHOTO_MODEL;
-  if (isDanglingWatchReference(input.text)) return ASK_WHICH_WATCH;
-  if (isGenericAdPrompt(input.text) || isUnclearCustomerMessage(input.text)) return ASK_WHICH_PRODUCT;
+  if (named) {
+    return language === "mn"
+      ? `${named} байж магадгүй байна. Энэ мөн үү?`
+      : `This may be ${named}. Is that the model?`;
+  }
+  if (photoWasUnidentified(input.photoNote ?? null)) return askPhotoModelFor(language);
+  if (isDanglingWatchReference(input.text)) return askWhichWatchFor(language);
+  if (isGenericAdPrompt(input.text) || isUnclearCustomerMessage(input.text)) {
+    return askWhichProductFor(language, !chatAlreadyGreeted(input.turns ?? []));
+  }
   return null;
 }
 
@@ -625,8 +647,8 @@ function finishSellerReply(input: {
   const language = replyLanguageForChat(input.text, input.turns);
   let reply = stripNameAndPaymentAsks(input.reply);
   reply = stripUnconfirmedMaterial(reply, input);
-  if (language === "mn" && !replyLooksLike("mn", reply) && reply !== STAFF_LINE) {
-    reply = rewriteReplyInMongolian(reply);
+  if (reply !== STAFF_LINE && !input.handoff) {
+    reply = rewriteReplyForLanguage(reply, language, input.catalog.map((product) => product.name));
   }
   if (reply !== STAFF_LINE) {
     reply = ensureOpeningGreeting(reply, language, input.turns);
@@ -707,7 +729,7 @@ export function shapeCustomerReply(input: {
       .replaceAll(siteLine, "")
       .trim();
     return {
-      reply: stripped || "Баярлалаа, захиалгыг тань бүртгэлээ.",
+      reply: stripped || orderThanksFor(language as "mn"),
       handoff: input.handoff,
     };
   }
@@ -752,12 +774,16 @@ function unclearWithoutModel(input: {
   context?: ConversationContext;
 }) {
   if (photoWasUnidentified(input.photoNote ?? null) && !input.text.trim()) {
-    return {
-      reply: ASK_PHOTO_MODEL,
-      handoff: null,
+    return finishSellerReply({
+      reply: askPhotoModelFor(replyLanguageForChat(input.text, input.turns ?? [])),
+      text: input.text,
+      turns: input.turns ?? [],
+      catalog: input.catalog,
+      photoNote: input.photoNote,
+      context: input.context,
       order: null,
-      intent: "availability",
-    } satisfies SellerResult;
+      handoff: null,
+    });
   }
   if (shouldAskWhichProduct(input) || isUnclearCustomerMessage(input.text)) {
     return askWhichProduct(input.turns ?? [], input.text);
@@ -883,9 +909,19 @@ export async function runAiSellerTurn(input: {
     reply: modelReply,
     catalog: input.catalog,
     hint,
+    turns,
   });
   if (clarification) {
-    return { reply: clarification, handoff: null, order: null, intent: "availability" };
+    return finishSellerReply({
+      reply: clarification,
+      text: input.text,
+      turns,
+      catalog: input.catalog,
+      photoNote: input.photoNote,
+      context: input.context,
+      order: null,
+      handoff: null,
+    });
   }
   let handoff = parsed.handoff;
   const order = parsed.order;
