@@ -41,6 +41,7 @@ import {
   replyLanguageForChat,
   replyNeedsTranslation,
   rewriteReplyForLanguage,
+  translateReplyDeterministically,
 } from "@/lib/instagram/reply-language";
 import { customerWroteLatin, normalizeCustomerText } from "@/lib/instagram/latin";
 import { formatMnt } from "@/lib/instagram/money";
@@ -662,42 +663,56 @@ const TRANSLATE_SYSTEM = [
   "Return JSON only: {\"reply\":\"...\"}.",
 ].join(" ");
 
+function parseTranslatedReply(raw: string | null) {
+  const parsed = parseSellerJson(raw) ?? (() => {
+    const text = (raw ?? "").trim();
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start < 0 || end <= start) return null;
+    try {
+      const value = JSON.parse(text.slice(start, end + 1)) as { reply?: unknown };
+      return typeof value.reply === "string" ? { reply: value.reply, handoff: null, order: null } : null;
+    } catch {
+      return null;
+    }
+  })();
+  return parsed?.reply?.trim() ?? "";
+}
+
+function acceptedTranslation(original: string, translated: string, language: string, catalogNames: string[]) {
+  return Boolean(
+    translated
+    && preservedFacts(original, translated, catalogNames)
+    && !replyNeedsTranslation(translated, language as "mn"),
+  );
+}
+
 async function translateReplyWithModel(
   reply: string,
   language: string,
   catalogNames: string[],
   complete: ((request: { system: string; user: string }) => Promise<string | null>) | null,
 ) {
-  if (!complete || !replyNeedsTranslation(reply, language as "mn")) return rewriteReplyForLanguage(reply, language as "mn");
-  try {
-    const raw = await complete({
-      system: TRANSLATE_SYSTEM,
-      user: JSON.stringify({ translate: true, language, reply }),
-    });
-    const parsed = parseSellerJson(raw) ?? (() => {
-      const text = (raw ?? "").trim();
-      const start = text.indexOf("{");
-      const end = text.lastIndexOf("}");
-      if (start < 0 || end <= start) return null;
+  const rewritten = rewriteReplyForLanguage(reply, language as "mn");
+  if (!replyNeedsTranslation(rewritten, language as "mn")) return rewritten;
+  if (complete) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const value = JSON.parse(text.slice(start, end + 1)) as { reply?: unknown };
-        return typeof value.reply === "string" ? { reply: value.reply, handoff: null, order: null } : null;
-      } catch {
-        return null;
+        const raw = await complete({
+          system: TRANSLATE_SYSTEM,
+          user: JSON.stringify({ translate: true, language, reply }),
+        });
+        const translated = parseTranslatedReply(raw);
+        if (acceptedTranslation(reply, translated, language, catalogNames)) return translated;
+      } catch (error) {
+        console.warn("[instagram] reply translation failed", error instanceof Error ? error.message : "error");
       }
-    })();
-    const translated = parsed?.reply?.trim() ?? "";
-    if (
-      translated
-      && preservedFacts(reply, translated, catalogNames)
-      && !replyNeedsTranslation(translated, language as "mn")
-    ) {
-      return translated;
     }
-  } catch (error) {
-    console.warn("[instagram] reply translation failed", error instanceof Error ? error.message : "error");
   }
-  return rewriteReplyForLanguage(reply, language as "mn");
+  const deterministic = translateReplyDeterministically(reply, language as "mn", catalogNames)
+    ?? translateReplyDeterministically(rewritten, language as "mn", catalogNames);
+  if (deterministic && acceptedTranslation(reply, deterministic, language, catalogNames)) return deterministic;
+  return rewritten;
 }
 
 async function finishSellerReply(input: {
@@ -815,27 +830,63 @@ export function shapeCustomerReply(input: {
   if (language !== "mn") {
     next = next.replaceAll(SOFT_ORDER_CTA, softAsk).replaceAll(DIRECT_ADDRESS_ASK, directAsk);
   }
+  next = dedupeOrderAsks(next, softAsk, directAsk, explicit);
   if (!sawPrice && /₮/.test(next)) {
-    return { reply: stripOrderPitch(next).replaceAll(softAsk, "").replaceAll(directAsk, "").replaceAll(siteLine, "").trim(), handoff: input.handoff };
+    return { reply: cleanReplyPunctuation(stripOrderPitch(next).replaceAll(softAsk, "").replaceAll(directAsk, "").replaceAll(siteLine, "").trim()), handoff: input.handoff };
   }
   if (!sawPrice) {
-    const mentionsOrder = next.includes(softAsk) || next.includes(directAsk) || next.includes(SOFT_ORDER_CTA) || next.includes(DIRECT_ADDRESS_ASK);
+    const mentionsOrder = hasOrderAsk(next, softAsk, directAsk);
     if (mentionsOrder && !next.includes(ORDER_WEBSITE)) {
       next = `${next.replace(/\s+$/, "")} ${siteLine}`;
     }
-    return { reply: next.replace(/\s{2,}/g, " ").trim(), handoff: input.handoff };
+    return { reply: cleanReplyPunctuation(next.replace(/\s{2,}/g, " ").trim()), handoff: input.handoff };
   }
-  if (explicit && !next.includes(directAsk) && !next.includes(DIRECT_ADDRESS_ASK)) {
-    next = `${next.replace(/[.\s]+$/, "")}. ${directAsk}`;
+  if (explicit && !hasOrderAsk(next, directAsk, DIRECT_ADDRESS_ASK)) {
+    next = appendOrderAsk(next, directAsk);
   }
-  if (!explicit && !next.includes(softAsk) && !next.includes(SOFT_ORDER_CTA)) {
-    next = `${next.replace(/[.\s]+$/, "")}. ${softAsk}`;
+  if (!explicit && !hasOrderAsk(next, softAsk, SOFT_ORDER_CTA)) {
+    next = appendOrderAsk(next, softAsk);
   }
-  const mentionsOrder = next.includes(softAsk) || next.includes(directAsk) || next.includes(SOFT_ORDER_CTA) || next.includes(DIRECT_ADDRESS_ASK);
+  next = dedupeOrderAsks(next, softAsk, directAsk, explicit);
+  const mentionsOrder = hasOrderAsk(next, softAsk, directAsk);
   if (mentionsOrder && !next.includes(ORDER_WEBSITE)) {
     next = `${next.replace(/\s+$/, "")} ${siteLine}`;
   }
-  return { reply: next.replace(/\s{2,}/g, " ").trim(), handoff: input.handoff };
+  return { reply: cleanReplyPunctuation(next.replace(/\s{2,}/g, " ").trim()), handoff: input.handoff };
+}
+
+function hasOrderAsk(reply: string, ...asks: string[]) {
+  return asks.some((ask) => reply.includes(ask))
+    || /хүргүүлэх хаяг,\s*утасны дугаараа үлдээ(?:гэ)?эрэй/i.test(reply)
+    || /delivery address and phone number/i.test(reply)
+    || /배송 주소와 전화번호/.test(reply);
+}
+
+function appendOrderAsk(reply: string, ask: string) {
+  const trimmed = reply.replace(/\s+$/, "");
+  if (/[?!]$/.test(trimmed)) return `${trimmed} ${ask}`;
+  return `${trimmed.replace(/[.\s]+$/, "")}. ${ask}`;
+}
+
+function dedupeOrderAsks(reply: string, softAsk: string, directAsk: string, explicit: boolean) {
+  let next = reply;
+  if (explicit) {
+    next = next
+      .replace(/Та захиалах бол\s+хүргүүлэх хаяг,\s*утасны дугаараа үлдээ(?:гэ)?эрэй\.?/gi, directAsk)
+      .replaceAll(softAsk, directAsk)
+      .replaceAll(SOFT_ORDER_CTA, DIRECT_ADDRESS_ASK);
+  }
+  if (next.includes(directAsk) || next.includes(DIRECT_ADDRESS_ASK)) {
+    next = next.replaceAll(softAsk, "").replaceAll(SOFT_ORDER_CTA, "");
+  }
+  for (const ask of [softAsk, directAsk, SOFT_ORDER_CTA, DIRECT_ADDRESS_ASK]) {
+    while (next.includes(`${ask} ${ask}`)) next = next.replace(`${ask} ${ask}`, ask);
+  }
+  return next.replace(/\s{2,}/g, " ").trim();
+}
+
+function cleanReplyPunctuation(reply: string) {
+  return reply.replace(/\?\./g, "?").replace(/!\./g, "!");
 }
 
 async function unclearWithoutModel(input: {

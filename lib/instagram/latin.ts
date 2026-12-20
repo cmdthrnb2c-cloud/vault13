@@ -8,6 +8,24 @@ const WORD_MAP: Record<string, string> = {
   shil: "шил",
   avtomat: "автомат",
   kvarts: "кварц",
+  hot: "хот",
+  dotor: "дотор",
+  unegui: "үнэгүй",
+  unequi: "үнэгүй",
+  uldeegeerei: "үлдээгээрэй",
+  uldegeerei: "үлдээгээрэй",
+  utasaa: "утасаа",
+  utas: "утас",
+  hayag: "хаяг",
+  hayaq: "хаяг",
+  hurgvvleh: "хүргүүлэх",
+  hurgvvlekh: "хүргүүлэх",
+  oron: "орон",
+  nutag: "нутаг",
+  hariultsagch: "харилцагч",
+  hariltsagch: "харилцагч",
+  tulnu: "төлнө",
+  tulna: "төлнө",
   belen: "бэлэн",
   beleng: "бэлэн",
   ymr: "ямар",
@@ -226,9 +244,15 @@ export function knownLatinMongolian(token: string) {
 export function convertLatinMongolianReply(reply: string) {
   return reply.replace(/\b[A-Za-z]+\b/g, (word) => {
     const key = word.toLowerCase();
-    if (WORD_MAP[key]) return WORD_MAP[key];
-    if (PRESERVE.has(key) || /^[A-Z]/.test(word)) return word;
-    if (/^[a-z]+$/.test(key)) return transliterate(key);
+    if (WORD_MAP[key]) {
+      const mapped = WORD_MAP[key];
+      return /^[A-Z]/.test(word) ? mapped.charAt(0).toUpperCase() + mapped.slice(1) : mapped;
+    }
+    if (PRESERVE.has(key)) return word;
+    if (/^[A-Za-z]+$/.test(word)) {
+      const mapped = transliterate(key);
+      return /^[A-Z]/.test(word) ? mapped.charAt(0).toUpperCase() + mapped.slice(1) : mapped;
+    }
     return word;
   });
 }

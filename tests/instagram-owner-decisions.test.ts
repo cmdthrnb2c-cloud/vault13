@@ -724,7 +724,8 @@ describe("owner decisions for the Instagram reply bot", () => {
     });
     expect(latin.reply).toContain("Omega Seamaster Diver 300M");
     expect(latin.reply).toMatch(/бэлэн/);
-    expect(latin.reply).toMatch(/хүргэлт үнэгүй|free delivery/);
+    expect(latin.reply).toMatch(/хүргэлт үнэгүй/);
+    expect(latin.reply).not.toMatch(/belen|baina|free delivery/);
     expect(latin.reply).not.toContain("350,000₮");
 
     const koreanEnglish = await runAiSellerTurn({
@@ -830,7 +831,10 @@ describe("owner decisions for the Instagram reply bot", () => {
       },
     });
     expect(dropped.reply).not.toBe("Omega Seamaster Diver 300M хар, цэнхэр өнгөтэй.");
-    expect(dropped.reply).toMatch(/in stock|бэлэн/);
+    expect(dropped.reply).toMatch(/бэлэн/);
+    expect(dropped.reply).toMatch(/хар/);
+    expect(dropped.reply).toMatch(/цэнхэр/);
+    expect(dropped.reply).not.toMatch(/comes in|in stock/);
     expect(dropped.reply).toContain("Omega Seamaster Diver 300M");
 
     const latin = await runAiSellerTurn({
@@ -850,5 +854,160 @@ describe("owner decisions for the Instagram reply bot", () => {
     expect(latin.reply).toMatch(/шилтэй/);
     expect(latin.reply).toMatch(/автомат/);
     expect(latin.reply).not.toMatch(/\bgan\b|sapfir|shiltei|avtomat/);
+  });
+
+  it("falls back to a full-sentence translation when the model translation fails", async () => {
+    const failingComplete = (reply: string) => async (request: { system: string; user: string }) => {
+      const payload = JSON.parse(request.user) as { translate?: boolean };
+      if (payload.translate) return null;
+      return JSON.stringify({ reply, handoff: null });
+    };
+
+    const pay = await runAiSellerTurn({
+      text: "яаж төлөх вэ",
+      catalog: [omega],
+      turns: [{ role: "bot", text: "Сайн байна уу." }],
+      complete: failingComplete("You can pay on delivery by cash or card."),
+    });
+    expect(pay.reply).toMatch(/[А-Яа-яӨөҮү]/);
+    expect(pay.reply).toMatch(/бэлнээр|карт/);
+    expect(pay.reply).toMatch(/хүргэлт/i);
+    expect(pay.reply).not.toMatch(/You can pay|хүргэлт by|бэлэн or/);
+
+    const delivery = await runAiSellerTurn({
+      text: "хүргэлт ямар вэ",
+      catalog: [omega],
+      turns: [{ role: "bot", text: "Сайн байна уу." }],
+      complete: failingComplete("Delivery in the city is free. For the countryside, the customer pays the cargo fee."),
+    });
+    expect(delivery.reply).toMatch(/хот дотор хүргэлт үнэгүй/i);
+    expect(delivery.reply).toMatch(/орон нут/i);
+    expect(delivery.reply).toMatch(/харилцагч төлнө|ачаа/);
+    expect(delivery.reply).not.toMatch(/Delivery in the city|pays the cargo/);
+
+    const colors = await runAiSellerTurn({
+      text: "өнгө",
+      catalog: [omega],
+      turns: [{ role: "bot", text: "Сайн байна уу." }],
+      complete: failingComplete("Omega Seamaster Diver 300M comes in black, blue and green."),
+    });
+    expect(colors.reply).toContain("Omega Seamaster Diver 300M");
+    expect(colors.reply).toMatch(/хар/);
+    expect(colors.reply).toMatch(/цэнхэр/);
+    expect(colors.reply).toMatch(/ногоон/);
+    expect(colors.reply).not.toMatch(/comes in black/);
+
+    const stockDrop = await runAiSellerTurn({
+      text: "өнгө",
+      catalog: [omega],
+      turns: [{ role: "bot", text: "Сайн байна уу." }],
+      complete: async (request) => {
+        const payload = JSON.parse(request.user) as { translate?: boolean };
+        if (payload.translate) {
+          return JSON.stringify({ reply: "Omega Seamaster Diver 300M хар, цэнхэр өнгөтэй." });
+        }
+        return JSON.stringify({
+          reply: "Omega Seamaster Diver 300M comes in black and blue, black is in stock.",
+          handoff: null,
+        });
+      },
+    });
+    expect(stockDrop.reply).toMatch(/бэлэн/);
+    expect(stockDrop.reply).toMatch(/хар/);
+    expect(stockDrop.reply).toMatch(/цэнхэр/);
+    expect(stockDrop.reply).not.toMatch(/comes in|in stock/);
+
+    const koreanStock = await runAiSellerTurn({
+      text: "재고 있나요?",
+      turns: [
+        { role: "customer", text: "가격이 얼마인가요?" },
+        { role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." },
+      ],
+      catalog: [omega],
+      complete: failingComplete("Yes, Omega Seamaster Diver 300M is in stock for 350,000₮."),
+    });
+    expect(koreanStock.reply).toContain("Omega Seamaster Diver 300M");
+    expect(koreanStock.reply).toContain("350,000₮");
+    expect(koreanStock.reply).toMatch(/재고/);
+    expect(koreanStock.reply).not.toMatch(/Yes, Omega Seamaster Diver 300M is in stock/);
+
+    const koreanWarranty = await runAiSellerTurn({
+      text: "보증 기간이 어떻게 되나요?",
+      turns: [
+        { role: "customer", text: "가격이 얼마인가요?" },
+        { role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." },
+      ],
+      catalog: [omega],
+      complete: failingComplete("Omega Seamaster Diver 300M 1 жилийн баталгаатай."),
+    });
+    expect(koreanWarranty.reply).toContain("Omega Seamaster Diver 300M");
+    expect(koreanWarranty.reply).toMatch(/1년/);
+    expect(koreanWarranty.reply).not.toMatch(/жилийн баталгаатай/);
+  });
+
+  it("converts mixed Latin Mongolian replies and rejects reversed stock or delivery facts", async () => {
+    const mixed = await runAiSellerTurn({
+      text: "бэлэн үү",
+      catalog: [omega],
+      turns: [{ role: "bot", text: "Сайн байна уу." }],
+      complete: async () => JSON.stringify({
+        reply: "Omega Seamaster Diver 300M belen baina, free delivery.",
+        handoff: null,
+      }),
+    });
+    expect(mixed.reply).toContain("Omega Seamaster Diver 300M");
+    expect(mixed.reply).toMatch(/бэлэн байна/);
+    expect(mixed.reply).toMatch(/хүргэлт үнэгүй/);
+    expect(mixed.reply).not.toMatch(/belen|baina|free delivery/);
+
+    const city = await runAiSellerTurn({
+      text: "хүргэлт",
+      catalog: [omega],
+      turns: [{ role: "bot", text: "Сайн байна уу." }],
+      complete: async () => JSON.stringify({
+        reply: "Hot dotor hurgelt unegui.",
+        handoff: null,
+      }),
+    });
+    expect(city.reply).toMatch(/Хот дотор хүргэлт үнэгүй/);
+    expect(city.reply).not.toMatch(/Hot дотор|унэгуй|hurgelt|unegui/);
+
+    expect(preservedFacts(
+      "Omega Seamaster Diver 300M is out of stock.",
+      "Omega Seamaster Diver 300M бэлэн байна.",
+      [omega.name],
+    )).toBe(false);
+    expect(preservedFacts(
+      "City delivery is free, countryside delivery is paid by the customer.",
+      "Хот дотор хүргэлт үнэгүй, орон нутгийн хүргэлт үнэгүй.",
+      [],
+    )).toBe(false);
+  });
+
+  it("asks for the address only once and does not add a period after a question", async () => {
+    const order = await runAiSellerTurn({
+      text: "авъя",
+      catalog: [omega],
+      turns: [{ role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." }],
+      complete: async () => JSON.stringify({
+        reply: "Omega Seamaster Diver 300M 350,000₮. Та захиалах бол хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.",
+        handoff: null,
+      }),
+    });
+    expect(order.reply).toContain("Хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.");
+    expect(order.reply.match(/утасны дугаараа үлдээ(?:гэ)?эрэй/g)?.length).toBe(1);
+    expect(order.reply).not.toContain("Та захиалах бол хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй. Хүргүүлэх хаяг");
+
+    const colorAsk = await runAiSellerTurn({
+      text: "авъя",
+      catalog: [omega],
+      turns: [{ role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." }],
+      complete: async () => JSON.stringify({
+        reply: "Ямар өнгөөр авах вэ?",
+        handoff: null,
+      }),
+    });
+    expect(colorAsk.reply).toContain("Ямар өнгөөр авах вэ?");
+    expect(colorAsk.reply).not.toContain("Ямар өнгөөр авах вэ?.");
   });
 });

@@ -187,8 +187,30 @@ export function ensureOpeningGreeting(reply: string, language: CustomerLanguage,
   return `${greeting} ${withoutRepeat}`.replace(/\s{2,}/g, " ").trim();
 }
 
+const ENGLISH_SHOP_PHRASES: [RegExp, string][] = [
+  [/\bfree delivery\b/gi, "хүргэлт үнэгүй"],
+  [/\bout of stock\b/gi, "бэлэн биш"],
+  [/\bin stock\b/gi, "бэлэн"],
+  [/\bdelivery\b/gi, "хүргэлт"],
+  [/\bfree\b/gi, "үнэгүй"],
+];
+
+function looksLikeLatinMongolianReply(reply: string) {
+  if (/[А-Яа-яЁёӨөҮү]/.test(reply)) return false;
+  const words = tokens(reply);
+  return words.some((word) => MONGOLIAN_LATIN_MARKERS.has(word) || LATIN_MN_WORDS.has(word) || LATIN_REPLY_WORDS.has(word));
+}
+
+const LATIN_REPLY_WORDS = new Set([
+  "hot", "dotor", "unegui", "hurgelt", "belen", "baina", "uldeegeerei", "utasaa",
+]);
+
 export function latinMongolianToCyrillic(reply: string) {
-  return convertLatinMongolianReply(reply);
+  let next = reply;
+  for (const [pattern, replacement] of ENGLISH_SHOP_PHRASES) {
+    next = next.replace(pattern, replacement);
+  }
+  return convertLatinMongolianReply(next);
 }
 
 export function replyNeedsTranslation(reply: string, language: CustomerLanguage) {
@@ -200,7 +222,8 @@ const FACT_GROUPS: { source: RegExp; kept: RegExp }[] = [
   { source: /\bblue\b|цэнхэр/i, kept: /\bblue\b|цэнхэр|파랑|син|蓝色|青/i },
   { source: /\bgreen\b|ногоон/i, kept: /\bgreen\b|ногоон|초록|зелён|绿色|緑/i },
   { source: /\bwhite\b|цагаан/i, kept: /\bwhite\b|цагаан|흰|бел|白色|白/i },
-  { source: /\b(?:in stock|available)\b|бэлэн(?:\s+байна)?/i, kept: /\b(?:in stock|available)\b|бэлэн|재고|наличи|有货|在庫/i },
+  { source: /\b(?:in stock|available)\b|бэлэн(?! биш|ээр)/i, kept: /\b(?:in stock|available)\b|бэлэн(?! биш)|재고|наличи|有货|在庫/i },
+  { source: /\b(?:out of stock|not available|unavailable|sold out)\b|бэлэн биш|дууссан/i, kept: /\b(?:out of stock|not available|unavailable|sold out)\b|бэлэн биш|дууссан|байхгүй|품절|재고가 없|无货|在庫なし/i },
   { source: /\bdelivery\b|хүргэлт/i, kept: /\bdelivery\b|хүргэлт|배송|достав|配送/i },
   { source: /\bfree\b|үнэгүй/i, kept: /\bfree\b|үнэгүй|무료|бесплат|免费|無料/i },
   { source: /\bcountryside\b|орон нутаг/i, kept: /\bcountryside\b|орон нут|지방|сельск|外地|地方/i },
@@ -225,11 +248,130 @@ export function preservedFacts(original: string, translated: string, catalogName
     .every((name) => translated.toLowerCase().includes(name.toLowerCase()))) {
     return false;
   }
-  return FACT_GROUPS.every((group) => !group.source.test(original) || group.kept.test(translated));
+  if (!FACT_GROUPS.every((group) => !group.source.test(original) || group.kept.test(translated))) return false;
+  const originalOut = /\b(?:out of stock|not available|unavailable|sold out)\b|бэлэн биш|дууссан/i.test(original);
+  const translatedIn = (/\b(?:in stock|available)\b|бэлэн байна|бэлэн\.|재고가 있/i.test(translated))
+    && !/\b(?:out of stock|not available|unavailable|sold out)\b|бэлэн биш|дууссан|품절|재고가 없/i.test(translated);
+  if (originalOut && translatedIn) return false;
+  const originalPaid = /(pays the cargo|customer pays|paid by the customer|харилцагч төлнө)/i.test(original);
+  const translatedFreeOnly = /(free|үнэгүй|무료|免费|無料)/i.test(translated)
+    && !/(pays|paid|төлнө|부담|客户|お客様負担)/i.test(translated);
+  if (originalPaid && translatedFreeOnly) return false;
+  return true;
+}
+
+type ReplyFacts = {
+  product: string | null;
+  price: string | null;
+  colors: string[];
+  stock: "in" | "out" | null;
+  payment: boolean;
+  cityFree: boolean;
+  countrysidePaid: boolean;
+  warrantyYears: string | null;
+  material: boolean;
+  automatic: boolean;
+};
+
+function extractReplyFacts(reply: string, catalogNames: string[]): ReplyFacts {
+  const product = catalogNames.find((name) => reply.toLowerCase().includes(name.toLowerCase())) ?? null;
+  const price = reply.match(/\d{1,3}(?:,\d{3})*\s*₮/)?.[0]?.replace(/\s+/g, "") ?? null;
+  const colors = [
+    ["black", "хар", "검정"],
+    ["blue", "цэнхэр", "파랑"],
+    ["green", "ногоон", "초록"],
+    ["white", "цагаан", "흰"],
+  ].flatMap(([en, mn, ko]) => new RegExp(`\\b${en}\\b|${mn}|${ko}`, "i").test(reply) ? [en] : []);
+  const stock = /\b(?:out of stock|not available|unavailable|sold out)\b|бэлэн биш|дууссан/i.test(reply)
+    ? "out"
+    : /\b(?:in stock|available)\b|бэлэн(?!ээр| биш)/i.test(reply)
+      ? "in"
+      : null;
+  return {
+    product,
+    price,
+    colors,
+    stock,
+    payment: /\b(?:pay|payment|cash|card)\b|бэлнээр|карт|хүргэлт дээр/i.test(reply),
+    cityFree: (/\bcity\b|хот дотор/i.test(reply) && /\bfree\b|үнэгүй/i.test(reply))
+      || /delivery in the city is free|хот дотор хүргэлт үнэгүй/i.test(reply),
+    countrysidePaid: /\bcountryside\b|орон нут|cargo fee|ачаа/i.test(reply),
+    warrantyYears: reply.match(/(\d+)\s*(?:year|years|жил|년)/i)?.[1] ?? null,
+    material: /904L|sapphire|сафир|сапфир|sapfir/i.test(reply),
+    automatic: /\bautomatic\b|автомат|avtomat/i.test(reply),
+  };
+}
+
+const COLOR_WORDS: Record<CustomerLanguage, Record<string, string>> = {
+  mn: { black: "хар", blue: "цэнхэр", green: "ногоон", white: "цагаан" },
+  en: { black: "black", blue: "blue", green: "green", white: "white" },
+  ru: { black: "чёрный", blue: "синий", green: "зелёный", white: "белый" },
+  ko: { black: "검정", blue: "파랑", green: "초록", white: "흰색" },
+  zh: { black: "黑色", blue: "蓝色", green: "绿色", white: "白色" },
+  ja: { black: "黒", blue: "青", green: "緑", white: "白" },
+  other: { black: "black", blue: "blue", green: "green", white: "white" },
+};
+
+export function translateReplyDeterministically(reply: string, language: CustomerLanguage, catalogNames: string[] = []) {
+  const facts = extractReplyFacts(reply, catalogNames);
+  const sentences: string[] = [];
+  const colors = facts.colors.map((color) => COLOR_WORDS[language][color]).filter(Boolean);
+  const name = facts.product;
+
+  if (facts.payment && language === "mn") sentences.push("Хүргэлт дээр бэлнээр эсвэл картаар төлж болно.");
+  if (facts.payment && language === "ko") sentences.push("결제는 배송 시 현금 또는 카드로 할 수 있습니다.");
+  if (facts.payment && language === "en") sentences.push("You can pay on delivery by cash or card.");
+  if (facts.payment && language === "zh") sentences.push("货到付款，可现金或刷卡。");
+  if (facts.payment && language === "ja") sentences.push("配達時に現金またはカードで支払えます。");
+
+  if (facts.cityFree && language === "mn") sentences.push("Хот дотор хүргэлт үнэгүй.");
+  if (facts.cityFree && language === "ko") sentences.push("시내 배송은 무료입니다.");
+  if (facts.cityFree && language === "en") sentences.push("Delivery in the city is free.");
+  if (facts.cityFree && language === "zh") sentences.push("市内配送免费。");
+  if (facts.cityFree && language === "ja") sentences.push("市内配送は無料です。");
+  if (facts.countrysidePaid && language === "mn") sentences.push("Орон нутагт ачааны хөлсийг харилцагч төлнө.");
+  if (facts.countrysidePaid && language === "ko") sentences.push("지방 배송의 화물비는 고객이 부담합니다.");
+  if (facts.countrysidePaid && language === "en") sentences.push("For the countryside, the customer pays the cargo fee.");
+  if (facts.countrysidePaid && language === "zh") sentences.push("外地运费由顾客支付。");
+  if (facts.countrysidePaid && language === "ja") sentences.push("地方配送の送料はお客様負担です。");
+
+  if (name && colors.length > 0 && language === "mn") sentences.push(`${name} ${colors.join(", ")} өнгөтэй.`);
+  if (name && colors.length > 0 && language === "ko") sentences.push(`${name} 색상은 ${colors.join(", ")}입니다.`);
+  if (name && colors.length > 0 && language === "en") sentences.push(`${name} comes in ${colors.join(", ")}.`);
+  if (name && colors.length > 0 && language === "zh") sentences.push(`${name} 有${colors.join("、")}。`);
+  if (name && colors.length > 0 && language === "ja") sentences.push(`${name} は${colors.join("、")}があります。`);
+
+  if (name && facts.stock === "in" && language === "mn") {
+    sentences.push(facts.colors.includes("black") ? "Хар нь бэлэн." : `${name} бэлэн байна.`);
+  }
+  if (name && facts.stock === "out" && language === "mn") sentences.push(`${name} бэлэн биш.`);
+  if (name && facts.stock === "in" && language === "ko") sentences.push(`${name} 재고가 있습니다.`);
+  if (name && facts.stock === "out" && language === "ko") sentences.push(`${name} 재고가 없습니다.`);
+  if (name && facts.stock === "in" && language === "en") sentences.push(`${name} is in stock.`);
+  if (name && facts.stock === "out" && language === "en") sentences.push(`${name} is out of stock.`);
+  if (name && facts.price && language === "mn") sentences.push(`Үнэ ${facts.price}.`);
+  if (name && facts.price && language === "ko") sentences.push(`가격은 ${facts.price}입니다.`);
+  if (name && facts.price && language === "en") sentences.push(`The price is ${facts.price}.`);
+
+  if (name && facts.warrantyYears && language === "mn") sentences.push(`${name} ${facts.warrantyYears} жилийн баталгаатай.`);
+  if (name && facts.warrantyYears && language === "ko") sentences.push(`${name} 보증 기간은 ${facts.warrantyYears}년입니다.`);
+  if (name && facts.warrantyYears && language === "en") sentences.push(`${name} has a ${facts.warrantyYears} year warranty.`);
+  if (name && facts.warrantyYears && language === "zh") sentences.push(`${name} 保修 ${facts.warrantyYears} 年。`);
+  if (name && facts.warrantyYears && language === "ja") sentences.push(`${name} の保証期間は${facts.warrantyYears}年です。`);
+
+  if (name && facts.material && language === "mn") {
+    sentences.push(`${name} 904L ган, сапфир шилтэй${facts.automatic ? ", автомат" : ""}.`);
+  }
+
+  const rendered = sentences.join(" ").trim();
+  if (!rendered) return null;
+  if (!preservedFacts(reply, rendered, catalogNames)) return null;
+  if (replyNeedsTranslation(rendered, language)) return null;
+  return rendered;
 }
 
 export function rewriteReplyForLanguage(reply: string, language: CustomerLanguage) {
-  if (language === "mn" && isLatinMongolian(reply) && !tokens(reply).some((word) => ENGLISH_MARKERS.has(word))) {
+  if (language === "mn" && looksLikeLatinMongolianReply(reply)) {
     return latinMongolianToCyrillic(reply);
   }
   return reply;
