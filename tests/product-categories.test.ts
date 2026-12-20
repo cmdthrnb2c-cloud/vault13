@@ -35,3 +35,13 @@ it("validates category counts, duplicates and store boundaries", () => {
     expect(validCategories(value, "culture")).toBe(false);
   }
 });
+
+it("persists visibility, reference price and size guide without changing the sale price", async () => {
+  const input = { name:"Hoodie", category:"CLOTHING", price:80000, stock:1,
+    image:"https://example.org/h.jpg", original_price:100000, hidden:true, size_guide:"L | 60" };
+  const request = (body: unknown) => new Request("https://example.org",{method:"POST",body:JSON.stringify(body)});
+  expect((await (await POST(request(input))).json()).product).toMatchObject(input);
+  expect((await POST(request({...input,original_price:70000}))).status).toBe(400);
+  expect((await PATCH(request({...input,id:1,hidden:"false"}))).status).toBe(400);
+  expect((await (await PATCH(request({id:1,hidden:false,original_price:null}))).json()).product).toMatchObject({hidden:false,original_price:null});
+});

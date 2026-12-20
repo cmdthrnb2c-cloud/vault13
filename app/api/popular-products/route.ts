@@ -20,7 +20,7 @@ export async function GET() {
     const supabase = createSupabaseAdminClient();
     const [{ data: orders, error: ordersError }, { data: products, error: productsError }] = await Promise.all([
       supabase.from("orders").select("items, order_status"),
-      supabase.from("products").select("id, name"),
+      supabase.from("products").select("id, name, hidden"),
     ]);
 
     if (ordersError) throw ordersError;
@@ -29,6 +29,7 @@ export async function GET() {
     const knownIds = new Set<number>();
     const byName = new Map<string, number>();
     for (const product of products ?? []) {
+      if (product.hidden) continue;
       knownIds.add(Number(product.id));
       byName.set(String(product.name ?? "").trim().toLowerCase(), Number(product.id));
     }

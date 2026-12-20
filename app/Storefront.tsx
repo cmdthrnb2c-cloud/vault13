@@ -1,5 +1,6 @@
 "use client";
 
+import { Gallery, matches, Sale, SearchBar, useCatalog } from "./ShopTools";
 import { categories, sizeCategory } from "@/lib/product-categories";
 import { useState, useEffect, useRef } from "react";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
@@ -17,6 +18,9 @@ type ProductVariant = {
 };
 
 type Product = {
+  original_price?: number | null;
+  size_guide?: string | null;
+  hidden?: boolean;
   id?: number;
   name: string;
   category: string;
@@ -171,7 +175,7 @@ const [storefrontMedia, setStorefrontMedia] = useState<Record<string, string>>({
     }
 
     if (data) {
-    setProducts(data);
+    setProducts(data.filter(p=>!p.hidden));
     }
   };
 
@@ -381,6 +385,34 @@ const [qpayOrderId, setQpayOrderId] = useState<number | null>(null);
 const [qpayCheckoutToken, setQpayCheckoutToken] = useState("");
 const [isCreatingQpayInvoice, setIsCreatingQpayInvoice] = useState(false);
 const qpayInvoiceRequestInFlight = useRef(false);
+const catalog = useCatalog();
+const storeProducts = products.filter(p=>isWatchProduct(p)===(store==="watches"));
+const visibleProducts = products
+  .filter((product) => {
+    const isWatch = isWatchProduct(product);
+    const belongsToStore = store === "watches" ? isWatch : !isWatch;
+    const categoryGroups: Record<string, string[]> = {
+      MUSIC_MERCH: ["MUSIC", "MERCH", "BAND MERCH", "MUSIC MERCH", "BAND"],
+      FOOTWEAR: ["SHOES", "FOOTWEAR", "SNEAKERS", "BOOTS", "GUTAL"],
+      CLOTHING: ["HOODIE", "HOODIES", "T-SHIRT", "TSHIRT", "T-SHIRTS", "TSHIRTS", "CLOTHING", "JACKET", "PANTS"],
+      FILM_CINEMA: ["FILM", "CINEMA", "MOVIE", "POSTER", "COLLECTIBLES"],
+      MUSIC_VINYL: ["VINYL", "CD", "CASSETTE", "MUSIC"],
+      ACCESSORIES: ["ACCESSORIES", "CAP", "CAPS", "BEANIE", "BAG", "BAGS"],
+    };
+    const matchesCategory = selectedCategory === "ALL" ||
+      categories(product.category).some(category =>
+        category === selectedCategory ||
+        (selectedCategory === "WATCHES" && ["WATCH", "ЦАГ"].includes(category)) ||
+        categoryGroups[selectedCategory]?.includes(category));
+    return belongsToStore && matchesCategory && matches(product,catalog.filters,catalog.favorites);
+  });
+const similar = selectedProduct ? storeProducts.filter(p =>
+  p.id !== selectedProduct.id && categories(p.category).some(c=>categories(selectedProduct.category).includes(c))
+).slice(0,4) : [];
+const photos = selectedProduct ? [...new Set([
+  ...(isVariantProduct ? selectedVariant?.images ?? [] : []),
+  selectedProduct.image, ...(selectedProduct.images ?? [])
+].filter(Boolean))] : [];
 return (
 
  <main className={`vault-storefront relative min-h-screen bg-[#100d0d] text-[#f3eee6] ${store === "culture" ? "vault-culture" : "vault-watches"}`}>
@@ -584,7 +616,7 @@ return (
                   </span>
                   <span className="mx-2 mt-3 block text-[8px] tracking-[0.18em] text-white/45">{product.category}</span>
                   <span className="mx-2 mt-1 block line-clamp-2 min-h-10 text-xs leading-5 text-[#f3eee6] sm:text-sm">{product.name}</span>
-                  <span className="mx-2 mt-1 mb-2 block text-xs text-[#d8c7b2]">{formatPrice(product.price)}</span>
+                  <span className="mx-2 mt-1 mb-2 block text-xs text-[#d8c7b2]">{formatPrice(product.price)}<Sale before={product.original_price} now={product.price}/></span>
                 </button>
               ))}
             </div>
@@ -613,28 +645,12 @@ return (
           <div><p className="mb-2 text-[10px] font-semibold tracking-[0.25em] text-[#d8c7b2]">VAULT 13 / {store === "watches" ? "WATCHES" : "CULTURE"}</p><h2 className="font-serif text-3xl tracking-[-0.04em] sm:text-5xl">{store === "watches" ? "Сонгосон цагнууд" : selectedCategory === "ALL" ? "ALL PRODUCTS" : "Сонгосон ангилал"}</h2></div>
           <span className="pb-1 text-[10px] tracking-[0.16em] text-white/35">V13</span>
         </div>
+        <SearchBar items={storeProducts} catalog={catalog} count={visibleProducts.length} reset={()=>setSelectedCategory("ALL")}/>
         <div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-3">
-  {products
-  .filter((product) => {
-    const isWatch = isWatchProduct(product);
-    const belongsToStore = store === "watches" ? isWatch : !isWatch;
-    const categoryGroups: Record<string, string[]> = {
-      MUSIC_MERCH: ["MUSIC", "MERCH", "BAND MERCH", "MUSIC MERCH", "BAND"],
-      FOOTWEAR: ["SHOES", "FOOTWEAR", "SNEAKERS", "BOOTS", "GUTAL"],
-      CLOTHING: ["HOODIE", "HOODIES", "T-SHIRT", "TSHIRT", "T-SHIRTS", "TSHIRTS", "CLOTHING", "JACKET", "PANTS"],
-      FILM_CINEMA: ["FILM", "CINEMA", "MOVIE", "POSTER", "COLLECTIBLES"],
-      MUSIC_VINYL: ["VINYL", "CD", "CASSETTE", "MUSIC"],
-      ACCESSORIES: ["ACCESSORIES", "CAP", "CAPS", "BEANIE", "BAG", "BAGS"],
-    };
-    const matchesCategory = selectedCategory === "ALL" ||
-      categories(product.category).some(category =>
-        category === selectedCategory ||
-        (selectedCategory === "WATCHES" && ["WATCH", "ЦАГ"].includes(category)) ||
-        categoryGroups[selectedCategory]?.includes(category));
-    return belongsToStore && matchesCategory;
-  })
+  {visibleProducts
   .map((product, index) => {
-    const canAddToCart = isPreorderProduct(product) || product.stock > 0;
+    const needsSize = Boolean(sizeCategory(product.category) && product.variants?.length);
+    const canAddToCart = needsSize || isPreorderProduct(product) || product.stock > 0;
 
     return (
     <div
@@ -643,6 +659,9 @@ return (
       onClick={() => setSelectedProduct(product)}
     >
     <div className="vault-card-image relative aspect-[4/5] overflow-hidden bg-[#151515]">
+      {product.id && <button type="button" aria-label={product.name + " хадгалах"} aria-pressed={catalog.favorites.includes(product.id)}
+        className="absolute right-2 top-2 z-10 grid h-10 w-10 place-items-center rounded-full border border-white/20 bg-black/65 text-xl text-white aria-pressed:text-[#ff8998]"
+        onClick={e=>{e.stopPropagation();catalog.toggle(Number(product.id));}}>{catalog.favorites.includes(product.id)?"♥":"♡"}</button>}
       <button
         type="button"
         aria-label={`${product.name} барааг үзэх`}
@@ -669,7 +688,7 @@ return (
           {product.name}
         </h3>
 
-        <p className="mt-2 text-sm text-[#e6d5c3]">{formatPrice(product.price)}</p>
+        <p className="mt-2 text-sm text-[#e6d5c3]">{formatPrice(product.price)}<Sale before={product.original_price} now={product.price}/></p>
 
 <div className="mt-3">
   {isPreorderProduct(product) ? (
@@ -688,6 +707,7 @@ return (
 onClick={(e) => {
   e.stopPropagation();
 
+  if (needsSize) { setSelectedProduct(product); return; }
   setCart((prev) => prev + 1);
   setCartItems((prev) => [...prev, product]);
   showCartAddedNotice();
@@ -704,7 +724,7 @@ onClick={(e) => {
 
     className="vault-card-action mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-[#8e2a38] bg-[#6e2430] px-3 py-2 text-[10px] font-semibold tracking-[0.1em] text-white transition hover:bg-[#8e2a38]"
   >
-    <span aria-hidden="true" className="text-lg leading-none">+</span> САГСАНД НЭМЭХ
+    <span aria-hidden="true" className="text-lg leading-none">+</span> {needsSize ? "РАЗМЕР СОНГОХ" : "САГСАНД НЭМЭХ"}
   </button>
 ) : (
   <button
@@ -790,37 +810,10 @@ onClick={(e) => {
         </div>
 
         {/* Only this region scrolls; the page behind the modal is locked */}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div key={selectedProduct.id ?? selectedProduct.name} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <div className="grid grid-cols-1 md:grid-cols-[1.05fr_0.95fr]">
             <div className="min-w-0 bg-[#101010] md:sticky md:top-0 md:self-start">
-              <div className="relative m-3 flex h-[42dvh] min-h-[270px] max-h-[430px] items-center justify-center overflow-hidden rounded-[2rem_3rem_2rem_2.5rem] bg-white sm:h-[48dvh] sm:max-h-[520px] md:h-[min(72vh,720px)] md:max-h-none">
-                <img
-                  src={activeProductImage || selectedProduct.image}
-                  alt={selectedProduct.name}
-                  className="h-full w-full object-contain"
-                />
-                <div className="pointer-events-none absolute left-4 top-4 border border-black/10 bg-white/80 px-3 py-2 text-[9px] font-semibold tracking-[0.22em] text-black/65 backdrop-blur">
-                  VAULT 13
-                </div>
-              </div>
-
-              {Array.isArray(selectedProduct.images) && selectedProduct.images.filter(Boolean).length > 1 && (
-                <div className="flex gap-2 overflow-x-auto bg-[#101010] p-3 sm:p-4">
-                  {[...new Set([selectedProduct.image, ...selectedProduct.images].filter(Boolean))].map((image, index) => (
-                    <button
-                      key={`${image}-${index}`}
-                      type="button"
-                      onClick={() => setActiveProductImage(image)}
-                      aria-label={`Зураг ${index + 1}`}
-                      aria-pressed={activeProductImage === image}
-                      className={`h-16 w-16 shrink-0 overflow-hidden rounded-xl border bg-white transition sm:h-20 sm:w-20 ${activeProductImage === image ? "border-[#d7bd8d]" : "border-white/15 opacity-65 hover:opacity-100"}`}
-                    >
-                      <img src={image} alt="" className="h-full w-full object-contain" />
-                    </button>
-                  ))}
-                </div>
-              )}
-
+              <Gallery name={selectedProduct.name} active={photos.includes(activeProductImage) ? activeProductImage : photos[0]} choose={setActiveProductImage} images={photos}/>
               {Array.isArray(selectedProduct.videos) && selectedProduct.videos.filter(Boolean).length > 0 && (
                 <div className="space-y-3 bg-[#101010] p-3 sm:p-4">
                   {selectedProduct.videos.filter(Boolean).map((video: string, index: number) => (
@@ -844,6 +837,7 @@ onClick={(e) => {
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-[#b99a63]/25 pb-6">
                 <p className="text-2xl font-medium tracking-tight text-[#d8b76e] sm:text-3xl">
                   {formatPrice(isVariantProduct && selectedVariant ? String(selectedVariant.price ?? selectedProduct.price) : selectedProduct.price)}
+                  <Sale before={selectedProduct.original_price} now={isVariantProduct ? selectedVariant?.price ?? selectedProduct.price : selectedProduct.price}/>
                 </p>
                 {(isVariantProduct ? selectedVariantPreorder : isPreorderProduct(selectedProduct)) ? (
                   <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-[#f26a35]/15 bg-[#3a1e12] px-3 py-2 text-[9px] font-semibold tracking-[0.06em] text-[#ff713d] sm:px-4 sm:text-[10px]">
@@ -860,6 +854,14 @@ onClick={(e) => {
                 )}
               </div>
 
+              {selectedProduct.size_guide && <details className="mt-5 text-sm text-[#d7bd8d]">
+                <summary className="cursor-pointer">Размерын хүснэгт</summary>
+                <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-white/80"><tbody>
+                  {selectedProduct.size_guide.split("\n").filter(Boolean).map((row,i)=><tr key={i} className="border-b border-white/15 first:bg-white/10">
+                    {row.split("|").map((cell,j)=><td key={j} className="whitespace-nowrap p-2">{cell.trim()}</td>)}
+                  </tr>)}
+                </tbody></table></div>
+              </details>}
               {isVariantProduct && selectedProduct.variants && (
                 <div className="mt-6 space-y-5 border-b border-[#b99a63]/20 pb-6">
                   <div>
@@ -891,26 +893,6 @@ onClick={(e) => {
 
                   {selectedVariant && (
                     <>
-                      {selectedVariant.images.length > 0 && (
-                        <div className="flex gap-2 overflow-x-auto">
-                          {selectedVariant.images.map((image, index) => (
-                            <button
-                              key={`${image}-${index}`}
-                              type="button"
-                              onClick={() => setActiveProductImage(image)}
-                              aria-label={`${selectedVariant.color} зураг ${index + 1}`}
-                              className={`h-16 w-16 shrink-0 overflow-hidden border bg-white ${
-                                activeProductImage === image
-                                  ? "border-[#d7bd8d]"
-                                  : "border-white/15 opacity-70"
-                              }`}
-                            >
-                              <img src={image} alt="" className="h-full w-full object-contain" />
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
                       <div>
                         <p className="mb-3 text-xs font-semibold tracking-wider text-[#d7bd8d]">
                           РАЗМЕР СОНГОХ
@@ -1033,7 +1015,21 @@ onClick={(e) => {
                 </div>
               )}
 
-              <div className="mt-6 grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2 md:mt-auto md:pt-8">
+              {similar.length>0 && <section className="mt-7">
+                <h3 className="mb-3 text-xs tracking-widest text-[#d7bd8d]">ТӨСТЭЙ БАРАА</h3>
+                <div className="flex gap-3 overflow-x-auto">
+                  {similar.map(p=><button key={p.id} className="w-28 shrink-0 text-left text-xs" onClick={()=>setSelectedProduct(p)}>
+                    <img src={p.image} alt="" className="mb-2 aspect-square w-full rounded-xl object-cover"/>
+                    <span className="line-clamp-2">{p.name}</span>
+                    <span className="text-[#d7bd8d]">{formatPrice(p.price)}</span>
+                  </button>)}
+                </div>
+              </section>}
+              <p className="mt-5 text-center text-[9px] tracking-[0.2em] text-white/30">VAULT 13 — CURATED FOR MODERN LIFE</p>
+            </div>
+          </div>
+        </div>
+              <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-white/10 bg-[#100d0d] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
                 <button
                   type="button"
                   disabled={
@@ -1043,7 +1039,7 @@ onClick={(e) => {
                     (store === "culture" && cultureQuantityCap < 1)
                   }
                   onClick={addSelectedProductToCart}
-                  className="vault-card-action w-full rounded-full border border-[#8e2a38] bg-[#6e2430] px-5 py-4 text-[11px] font-semibold tracking-[0.16em] text-white transition hover:bg-[#8e2a38] disabled:cursor-not-allowed disabled:opacity-40"
+                  className="vault-card-action w-full rounded-full border border-[#8e2a38] bg-[#6e2430] px-1 py-4 text-[10px] font-semibold tracking-wide sm:text-xs text-white transition hover:bg-[#8e2a38] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   САГСАНД НЭМЭХ
                 </button>
@@ -1060,15 +1056,11 @@ onClick={(e) => {
                     setCheckoutStep(1);
                     setCheckoutOpen(true);
                   }}
-                  className="w-full rounded-full bg-[#b58a3a] px-5 py-4 text-[11px] font-semibold tracking-[0.16em] text-[#100d08] transition hover:bg-[#c49b50] disabled:cursor-not-allowed disabled:opacity-40"
+                  className="w-full rounded-full bg-[#b58a3a] px-1 py-4 text-[10px] font-semibold tracking-wide sm:text-xs text-[#100d08] transition hover:bg-[#c49b50] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   ХУДАЛДАН АВАХ
                 </button>
               </div>
-              <p className="mt-5 text-center text-[9px] tracking-[0.2em] text-white/30">VAULT 13 — CURATED FOR MODERN LIFE</p>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   )}
@@ -1410,7 +1402,7 @@ onClick={(e) => {
         ? await supabase.from("products").select("*").order("id", { ascending: false })
         : { data: null };
 
-      if (refreshedProducts) setProducts(refreshedProducts as Product[]);
+      if (refreshedProducts) setProducts(refreshedProducts.filter(p=>!p.hidden) as Product[]);
       setCart(0);
       setCartItems([]);
       setQpayUrls([]);

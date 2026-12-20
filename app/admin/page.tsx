@@ -1,7 +1,8 @@
 "use client";
 
 import { categories, categoryOptions, sizeCategory, toggleCategory } from "@/lib/product-categories";
-import { useState, useEffect } from "react";
+import { SalesPanel, compressPhoto } from "./merchandising";
+import { useRef, useState, useEffect } from "react";
 import { normalizeAvailability, PREORDER_ORDER_STATUSES } from "@/lib/commerce";
 
 type MetaInsight = {
@@ -54,6 +55,9 @@ const footwearSizes = Array.from({ length: 10 }, (_, index) => String(index + 36
 const oneSize = "One Size";
 
 type AdminProduct = {
+  hidden?: boolean;
+  original_price?: number | null;
+  size_guide?: string | null;
   id: number;
   name: string;
   category: string;
@@ -112,7 +116,13 @@ export default function AdminPage() {
   const [storefrontSaving, setStorefrontSaving] = useState<string | null>(null);
   const [storefrontMessage, setStorefrontMessage] = useState("");
 
-  const [productImageFiles, setProductImageFiles] = useState<File[]>([]);
+  const pending = useRef(new Map<string, File>());
+  const [costs, setCosts] = useState<{product_id:number;unit_cost:number}[]>([]);
+  const clearImages = () => {
+    pending.current.forEach((_, url) => URL.revokeObjectURL(url));
+    pending.current.clear();
+  };
+  useEffect(() => () => clearImages(), []);
   const [productVideoFiles, setProductVideoFiles] = useState<File[]>([]);
   const [variantImageFiles, setVariantImageFiles] = useState<Record<number, File[]>>({});
   const [editingProductId, setEditingProductId] = useState<number | null>(null);
@@ -122,6 +132,7 @@ export default function AdminPage() {
     name: "",
     store: "watches" as "watches" | "culture",
     category: "WATCHES",
+    original_price: "", hidden: false, size_guide: "",
     price: "",
     stock: "0",
     availability: "IN_STOCK",
@@ -198,6 +209,7 @@ useEffect(() => {
 }
 
 setProducts(productsResult.products ?? []);
+setCosts(productsResult.costs ?? []);
 
 if (!ordersResponse.ok) {
   setAdminMessage(ordersResult.error || "Захиалга ачаалж чадсангүй.");
@@ -272,13 +284,14 @@ useEffect(() => {
 
 const resetProductForm = () => {
  setEditingProductId(null);
- setProductImageFiles([]);
+ clearImages();
  setProductVideoFiles([]);
  setVariantImageFiles({});
  setProductForm({
    name: "",
    store: "watches",
    category: "WATCHES",
+   original_price: "", hidden: false, size_guide: "",
    price: "",
    stock: "0",
    availability: "IN_STOCK",
@@ -292,7 +305,7 @@ const resetProductForm = () => {
 
 const editProduct = (product: AdminProduct) => {
  setEditingProductId(Number(product.id));
- setProductImageFiles([]);
+ clearImages();
  setProductVideoFiles([]);
  setVariantImageFiles({});
  const existingImages = Array.isArray(product.images) && product.images.length
@@ -302,6 +315,7 @@ const editProduct = (product: AdminProduct) => {
    name: String(product.name ?? ""),
    store: product.store === "culture" ? "culture" : "watches",
    category: String(product.category ?? "WATCHES"),
+   original_price: String(product.original_price ?? ""), hidden: !!product.hidden, size_guide: product.size_guide ?? "",
    price: String(product.price ?? ""),
    stock: String(product.stock ?? 0),
    availability: normalizeAvailability(product.availability),
@@ -317,7 +331,7 @@ const uploadMediaFiles = async (files: File[]) => {
  const uploaded: string[] = [];
  for (const file of files) {
    const formData = new FormData();
-   formData.append("file", file);
+   formData.append("file", await compressPhoto(file));
    const response = await fetch("/api/admin/upload", {
      method: "POST",
      body: formData,
@@ -344,16 +358,22 @@ const saveProduct = async () => {
 
  setIsSavingProduct(true);
  try {
-   if (productImageFiles.length + (productForm.images?.length ?? 0) > 12) {
+   if (productForm.original_price && Number(productForm.original_price) <= Number(productForm.price.replace(/[^0-9]/g, ""))) {
+     throw new Error("Хуучин үнэ одоогийн үнээс өндөр байх ёстой.");
+   }
+   if ((productForm.images?.length ?? 0) > 12) {
      throw new Error("Нэг бараанд хамгийн ихдээ 12 зураг оруулна уу.");
    }
    if (productVideoFiles.length + (productForm.videos?.length ?? 0) > 5) {
      throw new Error("Нэг бараанд хамгийн ихдээ 5 видео оруулна уу.");
    }
-   const uploadedImages = await uploadMediaFiles(productImageFiles);
+   const images: string[] = [];
+   for (const url of productForm.images) {
+     const file = pending.current.get(url);
+     if (!file && url.startsWith("blob:")) throw new Error("Зургаа дахин сонгоно уу.");
+     images.push(file ? (await uploadMediaFiles([file]))[0] : url);
+   }
    const uploadedVideos = await uploadMediaFiles(productVideoFiles);
-   const existingImages = Array.isArray(productForm.images) ? productForm.images : [];
-   const images = [...existingImages, ...uploadedImages];
    const videos = [...(Array.isArray(productForm.videos) ? productForm.videos : []), ...uploadedVideos];
    const image = images[0] || productForm.image.trim();
 
@@ -383,6 +403,9 @@ const saveProduct = async () => {
        name: productForm.name.trim(),
        store: productForm.store,
        category: productForm.category,
+       original_price: productForm.original_price ? Number(productForm.original_price) : null,
+       hidden: productForm.hidden,
+       size_guide: productForm.size_guide.trim() || null,
        price: Number(productForm.price.replace(/[^\d]/g, "")),
        stock: Number(productForm.stock),
        availability: productForm.availability,
@@ -750,9 +773,15 @@ if (!loggedIn) {
             >
               <option value="">Шинэ бараа үүсгэх / засах бараа сонгох</option>
               {products.map((product) => (
-                <option key={product.id} value={product.id}>{product.name}</option>
+                <option key={product.id} value={product.id}>{product.hidden ? "◌ Нуусан · " : ""}{product.name}</option>
               ))}
             </select>
+            {editingProductId !== null && <button type="button" className="border border-[#d7bd8d] px-4 py-2 text-[#d7bd8d]" onClick={() => {
+              setEditingProductId(null);
+              setProductForm(current => ({ ...current, name: current.name + " (хуулбар)", hidden: true, stock: "0",
+                variants: current.variants.map(v => ({...v, sizes:v.sizes.map(size => ({...size, stock:0}))})) }));
+              setAdminMessage("Хуулбар бэлэн. Үлдэгдэл, харагдацаа шалгаад хадгална уу.");
+            }}>Хуулбарлах</button>}
             {editingProductId !== null && (
               <button type="button" onClick={() => void deleteProduct()} className="border border-red-400 px-4 py-2 text-red-300">
                 БАРАА УСТГАХ
@@ -817,10 +846,17 @@ if (!loggedIn) {
                 Урьдчилсан захиалга 6–9 хоногт ирнэ. Барааны биет үлдэгдлээс хасахгүй.
               </p>
             )}
+            <label className="space-y-2 text-sm">Хямдралын өмнөх үнэ (₮)
+              <input className="w-full border border-white/20 bg-black p-3" type="number" min="1" placeholder="Хямдралгүй бол хоосон үлдээнэ" value={productForm.original_price} onChange={e=>setProductForm({...productForm,original_price:e.target.value})}/>
+            </label>
+            <label className="flex items-center gap-3"><input type="checkbox" checked={productForm.hidden} onChange={e=>setProductForm({...productForm,hidden:e.target.checked})}/>Дэлгүүрээс түр нуух</label>
+            <label className="space-y-2 text-sm md:col-span-2">Размерын хүснэгт · багануудыг | тэмдгээр тусгаарлана
+              <textarea className="block w-full border border-white/20 bg-black p-3" maxLength={3000} rows={3} placeholder="Размер | Цээж (см) | Урт (см)" value={productForm.size_guide} onChange={e=>setProductForm({...productForm,size_guide:e.target.value})}/>
+            </label>
             <div className="space-y-3 text-sm text-gray-300 md:col-span-2">
               <label className="block space-y-2">
                 <span>Зургийн URL (эхний зураг)</span>
-                <input value={productForm.image} onChange={(event) => setProductForm({
+                <input value={productForm.image.startsWith("blob:") ? "" : productForm.image} onChange={(event) => setProductForm({
                   ...productForm,
                   image: event.target.value,
                   images: event.target.value.trim()
@@ -830,29 +866,46 @@ if (!loggedIn) {
               </label>
               <label className="block space-y-2">
                 <span>Олон зураг upload хийх</span>
-                <input type="file" accept="image/*" multiple onChange={(event) => setProductImageFiles(Array.from(event.target.files ?? []))} className="w-full border border-white/20 bg-black p-3" />
-                <span className="block text-xs text-gray-500">Нэг зураг 15MB-аас бага байна. Одоо сонгосон: {productImageFiles.length}</span>
+                <input type="file" accept="image/*" multiple onChange={event => {
+                  const added = Array.from(event.target.files ?? []).map(file => {
+                    const url = URL.createObjectURL(file);
+                    pending.current.set(url, file);
+                    return url;
+                  });
+                  event.target.value = "";
+                  const images = [...productForm.images, ...added];
+                  setProductForm({...productForm, images, image: images[0] ?? ""});
+                }} className="w-full border border-white/20 bg-black p-3" />
+                <span className="block text-xs text-gray-400">Зураг {productForm.images.length}/12 · Чирж эсвэл сумаар эрэмбэлнэ. Том JPEG, PNG зургийг автоматаар шахна.</span>
               </label>
-              {((productForm.images ?? []).length > 0 || productImageFiles.length > 0) && (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {(productForm.images ?? []).map((url, index) => (
-                    <div key={`${url}-${index}`} className="space-y-2 border border-white/15 p-2">
-                      <img src={url} alt={`Барааны зураг ${index + 1}`} className="aspect-square w-full object-cover" />
-                      <p className="text-xs text-gray-400">{index === 0 ? "Үндсэн зураг" : `Зураг ${index + 1}`}</p>
-                      <button type="button" onClick={() => {
-                        const next = (productForm.images ?? []).filter((_, imageIndex) => imageIndex !== index);
-                        setProductForm({ ...productForm, images: next, image: next[0] ?? "" });
-                      }} className="text-xs text-red-300 underline">Устгах</button>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {productForm.images.map((url,index) => {
+                  const move = (from:number,to:number) => {
+                    const images = [...productForm.images];
+                    if (!Number.isInteger(from) || !images[from] || !images[to]) return;
+                    images.splice(to,0,...images.splice(from,1));
+                    setProductForm({...productForm,images,image:images[0]});
+                  };
+                  return <div key={url+index} draggable onDragStart={e=>e.dataTransfer.setData("application/x-vault-image",String(index))}
+                    onDragOver={e=>e.preventDefault()} onDrop={e=>{
+                      e.preventDefault();
+                      const from=e.dataTransfer.getData("application/x-vault-image");
+                      if (from) move(Number(from),index);
+                    }} className="rounded-lg border border-white/15 p-2">
+                    <img draggable={false} src={url} alt={"Зураг "+(index+1)} className="aspect-square w-full object-contain"/>
+                    <p className="text-xs text-gray-400">{index === 0 ? "Үндсэн зураг" : "Зураг "+(index+1)}</p>
+                    <div className="flex flex-wrap items-center justify-between">
+                      <button type="button" className="p-2 disabled:opacity-20" aria-label="Урагш" disabled={!index} onClick={()=>move(index,index-1)}>←</button>
+                      <button type="button" className="p-2 disabled:opacity-20" aria-label="Хойш" disabled={index===productForm.images.length-1} onClick={()=>move(index,index+1)}>→</button>
+                      <button type="button" className="text-xs text-red-300" onClick={()=>{
+                        const images=productForm.images.filter((_,i)=>i!==index);
+                        if (pending.current.delete(url)) URL.revokeObjectURL(url);
+                        setProductForm({...productForm,images,image:images[0]??""});
+                      }}>Хасах</button>
                     </div>
-                  ))}
-                  {productImageFiles.map((file, index) => (
-                    <div key={`${file.name}-${index}`} className="border border-white/15 p-2 text-xs text-gray-400">
-                      {file.name}
-                      <p className="mt-1">Шинэ зураг upload хийнэ</p>
-                    </div>
-                  ))}
-                </div>
-              )}
+                  </div>;
+                })}
+              </div>
               <label className="block space-y-2">
                 <span>Видео upload хийх (сонголтоор)</span>
                 <input type="file" accept="video/*" multiple onChange={(event) => setProductVideoFiles(Array.from(event.target.files ?? []))} className="w-full border border-white/20 bg-black p-3" />
@@ -1133,6 +1186,7 @@ if (!loggedIn) {
           </div>
         </section>
 
+   <SalesPanel orders={filteredOrders} products={products} initial={costs}/>
    <div className="mt-6 border border-white/20 p-6">
   <h2 className="text-xl font-bold">ЗАХИАЛГУУД</h2>
 

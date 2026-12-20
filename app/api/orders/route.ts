@@ -76,12 +76,12 @@ export async function POST(request: Request) {
     const supabase = createSupabaseAdminClient();
     const { data, error } = await supabase
       .from("products")
-      .select("id, name, category, price, image, stock, availability, variants")
+      .select("id, name, category, price, image, stock, availability, variants, hidden")
       .in("id", [...productIds]);
 
     if (error) throw error;
 
-    const products = (data ?? []) as ProductRecord[];
+    const products = (data ?? []).filter(row => !row.hidden) as ProductRecord[];
     if (products.length !== productIds.size) {
       return NextResponse.json({ error: "Сагсанд байхгүй болсон бараа байна." }, { status: 409 });
     }
