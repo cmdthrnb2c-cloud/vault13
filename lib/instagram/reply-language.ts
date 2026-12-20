@@ -1,4 +1,5 @@
-import { convertLatinMongolianReply, customerWroteLatin, isBrandLatinToken, normalizeCustomerText } from "@/lib/instagram/latin";
+import { ENGLISH_DICTIONARY } from "@/lib/instagram/english-dictionary";
+import { convertLatinMongolianReply, customerWroteLatin, isBrandLatinToken, knownLatinMongolian, normalizeCustomerText } from "@/lib/instagram/latin";
 import type { ConversationTurn } from "@/lib/instagram/types";
 
 export type CustomerLanguage = "mn" | "en" | "ru" | "ko" | "zh" | "ja" | "other";
@@ -202,6 +203,14 @@ const ENGLISH_SHOP_PHRASES: [RegExp, string][] = [
   [/\bfree\b/gi, "үнэгүй"],
 ];
 
+function isLatinMongolianToken(word: string) {
+  return MONGOLIAN_LATIN_MARKERS.has(word)
+    || LATIN_MN_WORDS.has(word)
+    || LATIN_REPLY_WORDS.has(word)
+    || LATIN_MONGOLIAN_SHORT.has(word)
+    || Boolean(knownLatinMongolian(word));
+}
+
 function looksLikeLatinMongolianReply(reply: string) {
   if (/[А-Яа-яЁёӨөҮү]/.test(reply)) return false;
   const words = tokens(reply);
@@ -219,17 +228,25 @@ const LATIN_MONGOLIAN_SHORT = new Set([
   "zahialah", "zahialakh", "zahialga", "bolno", "uu", "une", "hed", "sain",
 ]);
 
+const CHAT_ENGLISH = new Set([
+  "alrighty", "okie", "thx", "pls", "brb", "asap", "fyi", "idk", "lol", "np", "ty", "k",
+]);
+
 export function looksLikeEnglishReply(reply: string) {
   if (/[А-Яа-яЁёӨөҮү\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]/.test(reply)) return false;
   if (looksLikeLatinMongolianReply(reply) || isLatinMongolian(reply)) return false;
   const words = tokens(reply);
   if (words.length === 0) return false;
-  if (words.every((word) => /^[0-9]+[a-z]*$/i.test(word) || isBrandLatinToken(word))) return false;
-  return words.some((word) => (
-    ENGLISH_MARKERS.has(word)
+  if (words.some((word) => isLatinMongolianToken(word))) return false;
+  const remaining = words.filter((word) => !/^[0-9]+[a-z]*$/i.test(word) && !isBrandLatinToken(word));
+  if (remaining.length === 0) return false;
+  return remaining.some((word) => (
+    CHAT_ENGLISH.has(word)
+    || ENGLISH_MARKERS.has(word)
     || SHORT_ENGLISH_REPLIES.has(word)
     || ENGLISH_FUNCTION_WORDS.has(word)
     || COMMON_ENGLISH_WORDS.has(word)
+    || (word.length >= 3 && ENGLISH_DICTIONARY.has(word))
   ));
 }
 

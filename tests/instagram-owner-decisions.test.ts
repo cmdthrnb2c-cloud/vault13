@@ -1316,6 +1316,75 @@ describe("owner decisions for the Instagram reply bot", () => {
       expect(kept.reply).not.toBe(STAFF_HANDOFF);
     }
 
+    const englishHandoffs = [
+      "Confirm", "confirm", "Unavailable", "Restocked",
+      "Understood", "Noted", "Cheers", "Exactly", "Indeed", "Confirmed", "Received",
+      "Discontinued", "Pending", "Processing", "Shipped", "Delivered", "Reserved",
+      "Approved", "Valid", "Ready", "Wrong", "Genuine", "Original", "Waterproof",
+      "Dunno", "Kinda", "Gonna", "Wanna",
+      "Alrighty", "Okie", "Thx", "Pls", "BRB", "ASAP", "FYI", "idk", "lol", "K", "Np", "Ty",
+    ];
+    for (const reply of englishHandoffs) {
+      const turn = await runAiSellerTurn({
+        text: "тийм үү",
+        catalog: [omega],
+        turns,
+        complete: failingComplete(reply),
+      });
+      expect(turn.reply).toBe(STAFF_HANDOFF);
+      expect(turn.reply).not.toBe(reply);
+      expect(turn.reply).not.toBe("Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?");
+    }
+
+    const unchangedLatin: [string, string][] = [
+      ["Tiim.", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Za", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Bayrlalaa.", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Margash", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Odoo", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Bayarlalaa", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Medehgui", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Medehgui ee", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Tiim ee", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Zugeer ee", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Tiim shuu", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Za aa", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Bolno oo", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Baina uu dee", "Байна уу дээ"],
+      ["Ter ni", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Bas baina", "Бас байна"],
+      ["Neg ni", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Hun", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Har ungu", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Tsagaan", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Bas", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Sain", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Ene", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Ene baina", "Энэ байна"],
+      ["Baina uu", "Байна уу"],
+      ["Hurgelt unegui", "Хүргэлт үнэгүй"],
+      ["Omega.", "Omega."],
+      ["Tissot PRX", "Tissot PRX"],
+      ["Seiko 5 Sports", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Julius", "Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?"],
+      ["Rolex Datejust", "Rolex Datejust"],
+      ["Hugo Boss", "Hugo Boss"],
+      ["Casio", "Casio"],
+      ["TOMI", "TOMI"],
+      ["PRX bnu", "Tissot PRX Powermatic 80 — 300,000₮."],
+      ["Omega 350k", "Omega 350,000₮"],
+    ];
+    for (const [reply, expected] of unchangedLatin) {
+      const turn = await runAiSellerTurn({
+        text: "тийм үү",
+        catalog: [omega],
+        turns,
+        complete: failingComplete(reply),
+      });
+      expect(turn.reply).toBe(expected);
+      expect(turn.reply).not.toBe(STAFF_HANDOFF);
+    }
+
     for (const reply of ["Yep", "Of course", "Cool", "Great", "Alright", "Sorry", "Welcome"]) {
       const turn = await runAiSellerTurn({
         text: "тийм үү",
