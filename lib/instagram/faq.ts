@@ -1,3 +1,4 @@
+import { categories } from "../product-categories";
 import { PREORDER_ARRIVAL_DAYS } from "@/lib/commerce";
 import type { BotProduct } from "@/lib/instagram/catalog";
 import { normalizeText } from "@/lib/instagram/catalog";
@@ -207,7 +208,7 @@ export function movementOf(product: BotProduct | null) {
 
 export function qualityReply(product: BotProduct | null) {
   if (!product) return QUALITY_GENERAL;
-  if (product.category.toUpperCase() !== "WATCHES") {
+  if (!categories(product.category).includes("WATCHES")) {
     return `«${product.name}» захиалах уу, хүргэлтээр авах уу?`;
   }
   return `«${product.name}» ${WATCH_QUALITY}`;

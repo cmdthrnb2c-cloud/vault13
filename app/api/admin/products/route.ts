@@ -1,4 +1,5 @@
 
+import { sizeCategory, validCategories } from "@/lib/product-categories";
 import { NextResponse } from "next/server";
 import { hasAdminSession } from "@/lib/admin-auth";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
@@ -72,7 +73,7 @@ function validateProduct(input: ProductInput) {
   const stock = Number(input.stock);
 
   if (
-    !name || !category || !image ||
+    !name || !validCategories(category, input.store) || !image ||
     price === null ||
     !Number.isSafeInteger(stock) || stock < 0 ||
     (input.store !== undefined &&
@@ -80,7 +81,7 @@ function validateProduct(input: ProductInput) {
     (input.images !== undefined && !validUrlArray(input.images)) ||
     (input.videos !== undefined && !validUrlArray(input.videos)) ||
     (input.variants !== undefined && (
-      !["CLOTHING", "FOOTWEAR"].includes(category) ||
+      !sizeCategory(category) ||
       !validVariants(input.variants)
     ))
   ) {
@@ -212,7 +213,7 @@ export async function PATCH(request: Request) {
   }
 
   if ("category" in source) {
-    if (typeof source.category !== "string" || !source.category.trim()) {
+    if (typeof source.category !== "string" || !validCategories(source.category, source.store)) {
       return NextResponse.json({ error: "Ангилал буруу байна." }, { status: 400 });
     }
     updates.category = source.category.trim();
@@ -264,7 +265,7 @@ export async function PATCH(request: Request) {
 
   if ("variants" in source) {
     if (
-      !["CLOTHING", "FOOTWEAR"].includes(String(source.category ?? "")) ||
+      !sizeCategory(String(source.category ?? "")) ||
       !validVariants(source.variants)
     ) {
       return NextResponse.json(

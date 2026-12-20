@@ -1,3 +1,4 @@
+import { categories } from "../product-categories";
 import {
   findProducts,
   linePrice,
@@ -129,7 +130,7 @@ function validateModelSlots(
     ? findCatalogProducts(catalog, model.productQuery, null, null)
     : [];
   const categoryMatches = model.category
-    ? catalog.filter((product) => product.category.toUpperCase() === model.category)
+    ? catalog.filter((product) => categories(product.category).includes(model.category ?? ""))
     : [];
   const validated: Partial<Slots> = {};
 

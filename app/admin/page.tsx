@@ -1,5 +1,6 @@
 "use client";
 
+import { categories, categoryOptions, sizeCategory, toggleCategory } from "@/lib/product-categories";
 import { useState, useEffect } from "react";
 import { normalizeAvailability, PREORDER_ORDER_STATUSES } from "@/lib/commerce";
 
@@ -331,6 +332,10 @@ const uploadMediaFiles = async (files: File[]) => {
 };
 
 const saveProduct = async () => {
+ if (!productForm.category) {
+   setAdminMessage("Дор хаяж нэг ангилал сонгоно уу.");
+   return;
+ }
  setAdminMessage("");
  if (!productForm.name.trim() || !productForm.price) {
    setAdminMessage("Барааны нэр болон үнийг оруулна уу.");
@@ -385,7 +390,7 @@ const saveProduct = async () => {
        image,
        images,
        videos,
-       ...(["CLOTHING", "FOOTWEAR"].includes(productForm.category)
+       ...(sizeCategory(productForm.category)
          ? { variants }
          : {}),
      }),
@@ -771,26 +776,26 @@ if (!loggedIn) {
                 <option value="culture">CULTURE</option>
               </select>
             </label>
-            <label className="space-y-2 text-sm text-gray-300">
-              <span>Ангилал</span>
-              <select value={productForm.category} onChange={(event) => setProductForm({ ...productForm, category: event.target.value })} className="w-full border border-white/20 bg-black p-3">
-                {productForm.store === "watches" ? (
-                  <>
-                    <option value="WATCHES">ЦАГ</option>
-                    <option value="ACCESSORIES">АКСЕССУАР</option>
-                  </>
-                ) : (
-                  <>
-                    <option value="MUSIC_MERCH">MUSIC MERCH</option>
-                    <option value="FOOTWEAR">FOOTWEAR</option>
-                    <option value="CLOTHING">CLOTHING</option>
-                    <option value="FILM_CINEMA">FILM / CINEMA</option>
-                    <option value="MUSIC_VINYL">MUSIC / VINYL</option>
-                    <option value="ACCESSORIES">ACCESSORIES</option>
-                  </>
-                )}
-              </select>
-            </label>
+            <fieldset className="min-w-0 space-y-2 text-sm text-gray-300">
+              <legend>Ангилал · {categories(productForm.category).length}/3</legend>
+              <div className="flex flex-wrap gap-2">
+                {categoryOptions[productForm.store === "culture" ? "culture" : "watches"].map(option => {
+                  const selected = categories(productForm.category);
+                  const checked = selected.includes(option);
+                  return (
+                    <label key={option} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs has-[:disabled]:opacity-50 ${checked ? "border-[#d7bd8d] text-[#d7bd8d]" : "border-white/20"}`}>
+                      <input type="checkbox" checked={checked}
+                        disabled={!checked && selected.length >= 3}
+                        onChange={() => setProductForm(current => ({
+                          ...current, category: toggleCategory(current.category, option),
+                        }))} />
+                      {option === "WATCHES" ? "ЦАГ" : option.replaceAll("_", " ")}
+                    </label>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-gray-400">1–3 ангилал сонгоно уу.</p>
+            </fieldset>
             <label className="space-y-2 text-sm text-gray-300">
               <span>Үнэ (₮)</span>
               <input type="number" min="1" value={productForm.price.replace(/[^\d]/g, "")} onChange={(event) => setProductForm({ ...productForm, price: event.target.value })} className="w-full border border-white/20 bg-black p-3" />
@@ -867,7 +872,7 @@ if (!loggedIn) {
                 </div>
               )}
             </div>
-            {["CLOTHING", "FOOTWEAR"].includes(productForm.category) && (
+            {sizeCategory(productForm.category) && (
               <div className="space-y-4 border border-white/20 p-4 md:col-span-2">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h3 className="font-bold">ӨНГӨ, РАЗМЕР, ҮЛДЭГДЭЛ</h3>
@@ -1051,7 +1056,7 @@ if (!loggedIn) {
                       <div className="space-y-2">
                         <span className="text-sm font-semibold">Размер сонгоно уу</span>
                         <div className="flex flex-wrap gap-2">
-                          {[oneSize, ...(productForm.category === "FOOTWEAR" ? footwearSizes : clothingSizes)].map((size) => {
+                          {[oneSize, ...(sizeCategory(productForm.category) === "FOOTWEAR" ? footwearSizes : clothingSizes)].map((size) => {
                             const selected = variant.sizes.some((item) => item.size === size);
                             return (
                               <button
