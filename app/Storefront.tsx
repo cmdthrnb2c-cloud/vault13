@@ -1,6 +1,6 @@
 "use client";
 
-import { Gallery, useProductDismiss } from "./TouchGallery";
+import { Gallery, usePullDismiss } from "./TouchGallery";
 import { Heart, matches, Sale, SearchBar, useCatalog } from "./ShopTools";
 import { categories, sizeCategory } from "@/lib/product-categories";
 import { useState, useEffect, useRef } from "react";
@@ -387,7 +387,7 @@ const [qpayCheckoutToken, setQpayCheckoutToken] = useState("");
 const [isCreatingQpayInvoice, setIsCreatingQpayInvoice] = useState(false);
 const qpayInvoiceRequestInFlight = useRef(false);
 const catalog = useCatalog();
-const dismissProduct = useProductDismiss(()=>setSelectedProduct(null));
+const dismissProduct = usePullDismiss(()=>setSelectedProduct(null));
 const storeProducts = products.filter(p=>isWatchProduct(p)===(store==="watches"));
 const visibleProducts = products
   .filter((product) => {
@@ -796,11 +796,11 @@ onClick={(e) => {
       </footer>
   {selectedProduct && (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/90 p-0 backdrop-blur-sm sm:p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/90 p-0 sm:p-4"
       onClick={() => setSelectedProduct(null)}
     >
       <div
-        {...dismissProduct}
+        ref={dismissProduct}
         role="dialog"
         aria-modal="true"
         aria-label={`Барааны мэдээлэл — ${selectedProduct.name}`}
@@ -1026,21 +1026,7 @@ onClick={(e) => {
                 </div>
               )}
 
-              {similar.length>0 && <section className="mt-7">
-                <h3 className="mb-3 text-xs tracking-widest text-[#d7bd8d]">ТӨСТЭЙ БАРАА</h3>
-                <div className="flex gap-3 overflow-x-auto">
-                  {similar.map(p=><button key={p.id} className="w-28 shrink-0 text-left text-xs" onClick={()=>setSelectedProduct(p)}>
-                    <img src={p.image} alt="" className="mb-2 aspect-square w-full rounded-xl object-cover"/>
-                    <span className="line-clamp-2">{p.name}</span>
-                    <span className="text-[#d7bd8d]">{formatPrice(p.price)}</span>
-                  </button>)}
-                </div>
-              </section>}
-              <p className="mt-5 text-center text-[9px] tracking-[0.2em] text-white/30">VAULT 13 — CURATED FOR MODERN LIFE</p>
-            </div>
-          </div>
-        </div>
-              <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-white/10 bg-[#100d0d] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+              <div className="mt-6 grid grid-cols-2 gap-2 border-t border-white/10 pt-5">
                 <button
                   type="button"
                   disabled={
@@ -1072,6 +1058,21 @@ onClick={(e) => {
                   ХУДАЛДАН АВАХ
                 </button>
               </div>
+
+              {similar.length>0 && <section className="mt-7">
+                <h3 className="mb-3 text-xs tracking-widest text-[#d7bd8d]">ТӨСТЭЙ БАРАА</h3>
+                <div className="flex gap-3 overflow-x-auto">
+                  {similar.map(p=><button key={p.id} className="w-28 shrink-0 text-left text-xs" onClick={()=>setSelectedProduct(p)}>
+                    <img src={p.image} alt="" className="mb-2 aspect-square w-full rounded-xl object-cover"/>
+                    <span className="line-clamp-2">{p.name}</span>
+                    <span className="text-[#d7bd8d]">{formatPrice(p.price)}</span>
+                  </button>)}
+                </div>
+              </section>}
+              <p className="mt-5 text-center text-[9px] tracking-[0.2em] text-white/30">VAULT 13 — CURATED FOR MODERN LIFE</p>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   )}

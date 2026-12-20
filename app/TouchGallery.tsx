@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type TouchEvent } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useEffect,
+  useRef,
+  useState,
+  type TouchEvent,
+} from "react";
 
 type Point = { x: number; y: number };
 type Start = Point & { time: number };
@@ -7,43 +14,129 @@ const begin = (touch: React.Touch, time: number) => ({
   ...point(touch),
   time,
 });
-function flickDown(start: Start, end: Point, time: number) {
-  const dy = end.y - start.y;
-  return (
-    dy > 65 &&
-    dy > Math.abs(end.x - start.x) * 1.4 &&
-    dy / (time - start.time + 1) > 0.38
-  );
-}
-
-export function useProductDismiss(close: () => void) {
-  const start = useRef<Start | null>(null);
-  return {
-    onTouchStart(e: TouchEvent<HTMLDivElement>) {
-      const target = e.target as HTMLElement;
-      const scroll = target.closest("[data-product-scroll]");
-      start.current =
-        e.touches.length === 1 &&
-        !target.closest("dialog,video") &&
-        (!scroll || scroll.scrollTop <= 1)
-          ? begin(e.touches[0], e.timeStamp)
-          : null;
-    },
-    onTouchCancel() {
-      start.current = null;
-    },
-    onTouchEnd(e: TouchEvent<HTMLDivElement>) {
+export function usePullDismiss(close: () => void) {
+  const finish = useRef(close);
+  useLayoutEffect(() => {
+    finish.current = close;
+  });
+  return useCallback((panel: HTMLElement | null) => {
+    if (!panel) return;
+    const photo = panel instanceof HTMLDialogElement;
+    const shade = photo ? panel : panel.parentElement!;
+    let start: Start | null = null;
+    let pulling = false;
+    let closing = false;
+    let timer: number | undefined;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    function paint(
+      y: number,
+      scale: number,
+      opacity: number,
+      radius: number,
+      dim: number,
+      duration: number,
+    ) {
+      const timing =
+        duration && !reduced.matches
+          ? duration + "ms cubic-bezier(.22,.72,.2,1)"
+          : "0ms";
+      panel!.style.transition = ["transform", "opacity", "border-radius"]
+        .map((k) => k + " " + timing)
+        .join(",");
+      panel!.style.transform = y
+        ? `translate3d(0,${y}px,0) scale(${scale})`
+        : "";
+      panel!.style.opacity = String(opacity);
+      panel!.style.borderRadius = radius ? radius + "px" : "";
+      if (!photo) {
+        shade.style.transition = "background-color " + timing;
+        shade.style.backgroundColor = "rgba(0,0,0," + dim + ")";
+      }
+    }
+    function cancel() {
+      start = null;
+      if (pulling && !closing) paint(0, 1, 1, 0, 0.9, 220);
+      pulling = false;
+    }
+    function down(e: globalThis.TouchEvent) {
+      cancel();
+      const target = e.target as Element;
       if (
-        start.current &&
-        !e.touches.length &&
-        flickDown(start.current, point(e.changedTouches[0]), e.timeStamp)
+        closing ||
+        e.touches.length !== 1 ||
+        target.closest("video") ||
+        target.closest("dialog") !== (photo ? panel : null)
       )
-        close();
-      start.current = null;
-    },
-  };
+        return;
+      const scroller = target.closest("[data-product-scroll]");
+      if (!photo && scroller && scroller.scrollTop > 1) return;
+      const t = e.touches[0];
+      start = { x: t.clientX, y: t.clientY, time: e.timeStamp };
+    }
+    function move(e: globalThis.TouchEvent) {
+      if (!start || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - start.x;
+      const dy = e.touches[0].clientY - start.y;
+      if (!pulling) {
+        if (Math.abs(dx) + Math.abs(dy) < 5) return;
+        if (dy <= Math.abs(dx) * 1.25) {
+          start = null;
+          return;
+        }
+        pulling = true;
+      }
+      if (e.cancelable) e.preventDefault();
+      const distance = Math.max(0, dy);
+      const progress = Math.min(1, distance / (panel!.clientHeight * 0.55));
+      paint(
+        distance * 0.78,
+        1 - progress * 0.43,
+        1 - progress * 0.15,
+        progress * 42,
+        0.9 - progress * 0.78,
+        0,
+      );
+    }
+    function up(e: globalThis.TouchEvent) {
+      if (!start || e.touches.length || !pulling) {
+        cancel();
+        return;
+      }
+      const dy = e.changedTouches[0].clientY - start.y;
+      const speed = dy / Math.max(1, e.timeStamp - start.time);
+      if (
+        dy < Math.min(165, panel!.clientHeight * 0.22) &&
+        (dy < 65 || speed < 0.38)
+      ) {
+        cancel();
+        return;
+      }
+      closing = true;
+      start = null;
+      pulling = false;
+      paint(Math.max(dy, panel!.clientHeight * 0.48), 0.14, 0, 56, 0, 205);
+      timer = window.setTimeout(
+        () => {
+          closing = false;
+          finish.current();
+          if (photo) paint(0, 1, 1, 0, 0.9, 0);
+        },
+        reduced.matches ? 0 : 210,
+      );
+    }
+    panel.addEventListener("touchstart", down, { passive: true });
+    panel.addEventListener("touchmove", move, { passive: false });
+    panel.addEventListener("touchend", up);
+    panel.addEventListener("touchcancel", cancel);
+    return () => {
+      clearTimeout(timer);
+      panel.removeEventListener("touchstart", down);
+      panel.removeEventListener("touchmove", move);
+      panel.removeEventListener("touchend", up);
+      panel.removeEventListener("touchcancel", cancel);
+    };
+  }, []);
 }
-
 const normal = { x: 0, y: 0, scale: 1 };
 function clamp(n: number, max: number) {
   return Math.max(-max, Math.min(max, n));
@@ -139,6 +232,14 @@ export function Gallery({
     setFull(false);
     reset();
   }
+  const attachDismiss = usePullDismiss(close);
+  const attachDialog = useCallback(
+    (node: HTMLDialogElement | null) => {
+      dialog.current = node;
+      return attachDismiss(node);
+    },
+    [attachDismiss],
+  );
   function zoom(at: Point, box: HTMLElement) {
     if (view.scale > 1) {
       setView(normal);
@@ -245,10 +346,7 @@ export function Gallery({
     const end = point(e.changedTouches[0]);
     const dx = end.x - first.x,
       dt = e.timeStamp - first.time;
-    if (full && flickDown(first, end, e.timeStamp)) {
-      close();
-      return;
-    }
+
     if (Math.hypot(dx, end.y - first.y) < 10 && dt < 260 && !axis.current) {
       const tap = lastTap.current;
       if (
@@ -397,10 +495,10 @@ export function Gallery({
         </div>
       )}
       <dialog
-        ref={dialog}
+        ref={attachDialog}
         onCancel={close}
         aria-label="Томруулсан зураг"
-        className="m-auto h-dvh max-h-dvh w-screen max-w-full overflow-hidden bg-black text-white backdrop:bg-black"
+        className="m-auto h-dvh max-h-dvh w-screen max-w-full overflow-hidden bg-black text-white backdrop:bg-transparent"
       >
         {surface(true)}
         <div className="absolute inset-x-0 bottom-[env(safe-area-inset-bottom)]">
