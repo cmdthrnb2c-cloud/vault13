@@ -1235,4 +1235,72 @@ describe("owner decisions for the Instagram reply bot", () => {
     expect(turn.handoff).not.toBeNull();
     expect(turn.reply).not.toMatch(/next shipment|next week/i);
   });
+
+  it("translates short English replies in a Mongolian chat and does not replace them with another question", async () => {
+    const failingComplete = (reply: string) => async (request: { system: string; user: string }) => {
+      const payload = JSON.parse(request.user) as { translate?: boolean };
+      if (payload.translate) return null;
+      return JSON.stringify({ reply, handoff: null });
+    };
+    const turns = [{ role: "bot" as const, text: "Сайн байна уу." }];
+
+    const yes = await runAiSellerTurn({
+      text: "тийм үү",
+      catalog: [omega],
+      turns,
+      complete: failingComplete("Yes."),
+    });
+    expect(yes.reply).toBe("Тийм.");
+    expect(yes.reply).not.toMatch(/Yes/i);
+    expect(yes.handoff).toBeNull();
+
+    const ok = await runAiSellerTurn({
+      text: "тийм үү",
+      catalog: [omega],
+      turns,
+      complete: failingComplete("OK"),
+    });
+    expect(ok.reply).toBe("За.");
+    expect(ok.reply).not.toMatch(/\bOK\b/);
+    expect(ok.handoff).toBeNull();
+
+    const sure = await runAiSellerTurn({
+      text: "тийм үү",
+      catalog: [omega],
+      turns,
+      complete: failingComplete("Sure!"),
+    });
+    expect(sure.reply).toBe("За.");
+    expect(sure.reply).not.toMatch(/Sure|аль загвар/i);
+    expect(sure.handoff).toBeNull();
+
+    const price = await runAiSellerTurn({
+      text: "тийм үү",
+      catalog: [omega],
+      turns,
+      complete: failingComplete("Omega Seamaster Diver 300M 350,000₮."),
+    });
+    expect(price.reply).toContain("Omega Seamaster Diver 300M");
+    expect(price.reply).toContain("350,000₮");
+    expect(price.handoff).toBeNull();
+
+    const brand = await runAiSellerTurn({
+      text: "тийм үү",
+      catalog: [omega],
+      turns,
+      complete: failingComplete("Tissot PRX"),
+    });
+    expect(brand.reply).toContain("Tissot PRX");
+    expect(brand.handoff).toBeNull();
+
+    const latin = await runAiSellerTurn({
+      text: "тийм үү",
+      catalog: [omega],
+      turns,
+      complete: failingComplete("Omega Seamaster Diver 300M belen baina."),
+    });
+    expect(latin.reply).toContain("Omega Seamaster Diver 300M");
+    expect(latin.reply).toMatch(/бэлэн байна/);
+    expect(latin.handoff).toBeNull();
+  });
 });

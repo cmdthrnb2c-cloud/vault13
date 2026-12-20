@@ -609,6 +609,7 @@ function groundedLatinReply(reply: string, catalog: BotProduct[], language: stri
   if (language !== "mn") return null;
   if (!customerWroteLatin(reply)) return null;
   if (detectCustomerLanguage(reply) === "en") return null;
+  if (/^(yes|ok|okay|sure|no|thanks)[.!]*$/i.test(reply.trim())) return null;
   if (/(904L|gan|sapfir|shiltei|avtomat|delivery|free|stock|available|hurgelt|өнгө|хар|цэнхэр|ногоон|black|blue|green)/i.test(reply)) {
     return null;
   }
@@ -737,7 +738,12 @@ async function finishSellerReply(input: {
       input.catalog.map((product) => product.name),
       input.complete ?? null,
     );
-    if (language === "mn" && replyNeedsTranslation(reply, "mn") && /[A-Za-z]/.test(reply) && !/[А-Яа-яЁёӨөҮү]/.test(reply)) {
+    if (
+      language === "mn"
+      && /[A-Za-z]/.test(reply)
+      && !/[А-Яа-яЁёӨөҮү]/.test(reply)
+      && (replyNeedsTranslation(reply, "mn") || /^(yes|ok|okay|sure|no|thanks)[.!]*$/i.test(reply.trim()))
+    ) {
       return staff([input.photoNote, input.text].filter(Boolean).join("\n").slice(0, 300) || "зураг");
     }
   }

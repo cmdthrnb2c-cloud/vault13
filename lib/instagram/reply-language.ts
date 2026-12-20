@@ -149,8 +149,8 @@ export function replyLooksLike(language: CustomerLanguage, reply: string) {
     if (looksLikeLatinMongolianReply(reply) || isLatinMongolian(reply)) {
       return !tokens(reply).some((word) => ENGLISH_MARKERS.has(word));
     }
-    if (tokens(reply).some((word) => ENGLISH_MARKERS.has(word))) return false;
-    return !/\b(the|is|are|and|for|with|you|can|has|have|delivery|payment|stock|free|card|cash|warranty|year)\b/i.test(reply);
+    if (tokens(reply).some((word) => ENGLISH_MARKERS.has(word) || SHORT_ENGLISH_REPLIES.has(word))) return false;
+    return !/\b(the|is|are|and|for|with|you|can|has|have|delivery|payment|stock|free|card|cash|warranty|year|yes|ok|okay|sure)\b/i.test(reply);
   }
   if (language === "en") return /[A-Za-z]/.test(reply) && !/[А-Яа-яЁёӨөҮү\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]/.test(reply);
   if (language === "ru") return /[А-Яа-яЁё]/.test(reply);
@@ -166,6 +166,8 @@ function isLatinMongolian(reply: string) {
   const markers = words.filter((word) => MONGOLIAN_LATIN_MARKERS.has(word) || LATIN_MN_WORDS.has(word)).length;
   return markers > 0 && markers >= words.filter((word) => ENGLISH_MARKERS.has(word)).length;
 }
+
+const SHORT_ENGLISH_REPLIES = new Set(["yes", "ok", "okay", "sure", "no", "thanks"]);
 
 const LATIN_MN_WORDS = new Set([
   "gan", "sapfir", "shiltei", "shil", "avtomat", "kvarts", "belen", "hurgelt", "une", "hed",
@@ -339,6 +341,9 @@ const COLOR_WORDS: Record<CustomerLanguage, Record<string, string>> = {
 };
 
 export function translateReplyDeterministically(reply: string, language: CustomerLanguage, catalogNames: string[] = []) {
+  const short = reply.trim().toLowerCase().replace(/[.!]+$/g, "");
+  if (language === "mn" && short === "yes") return "Тийм.";
+  if (language === "mn" && (short === "ok" || short === "okay" || short === "sure")) return "За.";
   const facts = extractReplyFacts(reply, catalogNames);
   const sentences: string[] = [];
   const colors = facts.colors.map((color) => COLOR_WORDS[language][color]).filter(Boolean);
