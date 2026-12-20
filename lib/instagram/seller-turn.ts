@@ -211,7 +211,7 @@ function stripMaterialClaims(reply: string) {
     .replace(/^[,.\s]+|[,.\s]+$/g, "")
     .replace(/([A-Za-z0-9])тэй\b/g, "$1")
     .trim()
-    .replace(/([^.!?])$/, "$1.");
+    .replace(/([^.!?。])$/, "$1.");
 }
 
 function namedCatalogProducts(text: string, catalog: BotProduct[]) {
@@ -737,6 +737,9 @@ async function finishSellerReply(input: {
       input.catalog.map((product) => product.name),
       input.complete ?? null,
     );
+    if (language === "mn" && replyNeedsTranslation(reply, "mn") && /[A-Za-z]/.test(reply) && !/[А-Яа-яЁёӨөҮү]/.test(reply)) {
+      return staff([input.photoNote, input.text].filter(Boolean).join("\n").slice(0, 300) || "зураг");
+    }
   }
   if (reply !== STAFF_LINE) {
     reply = ensureOpeningGreeting(reply, language, input.turns);
@@ -838,20 +841,20 @@ export function shapeCustomerReply(input: {
   if (!sawPrice) {
     const mentionsOrder = hasOrderAsk(next, softAsk, directAsk);
     if (mentionsOrder && !next.includes(ORDER_WEBSITE)) {
-      next = `${next.replace(/\s+$/, "")} ${siteLine}`;
+      next = `${ensureSentenceEnd(next, language)} ${siteLine}`;
     }
     return { reply: cleanReplyPunctuation(next.replace(/\s{2,}/g, " ").trim()), handoff: input.handoff };
   }
   if (explicit && !hasOrderAsk(next, directAsk, DIRECT_ADDRESS_ASK)) {
-    next = appendOrderAsk(next, directAsk);
+    next = appendOrderAsk(next, directAsk, language);
   }
   if (!explicit && !hasOrderAsk(next, softAsk, SOFT_ORDER_CTA)) {
-    next = appendOrderAsk(next, softAsk);
+    next = appendOrderAsk(next, softAsk, language);
   }
   next = dedupeOrderAsks(next, softAsk, directAsk, explicit);
   const mentionsOrder = hasOrderAsk(next, softAsk, directAsk);
   if (mentionsOrder && !next.includes(ORDER_WEBSITE)) {
-    next = `${next.replace(/\s+$/, "")} ${siteLine}`;
+    next = `${ensureSentenceEnd(next, language)} ${siteLine}`;
   }
   return { reply: cleanReplyPunctuation(next.replace(/\s{2,}/g, " ").trim()), handoff: input.handoff };
 }
@@ -863,10 +866,17 @@ function hasOrderAsk(reply: string, ...asks: string[]) {
     || /배송 주소와 전화번호/.test(reply);
 }
 
-function appendOrderAsk(reply: string, ask: string) {
+function ensureSentenceEnd(reply: string, language: string) {
   const trimmed = reply.replace(/\s+$/, "");
-  if (/[?!]$/.test(trimmed)) return `${trimmed} ${ask}`;
-  return `${trimmed.replace(/[.\s]+$/, "")}. ${ask}`;
+  if (/[.!?。！？]$/.test(trimmed)) return trimmed;
+  return `${trimmed}${language === "zh" || language === "ja" ? "。" : "."}`;
+}
+
+function appendOrderAsk(reply: string, ask: string, language = "mn") {
+  const trimmed = reply.replace(/\s+$/, "");
+  if (/[?!？]$/.test(trimmed)) return `${trimmed} ${ask}`;
+  if (/[。]$/.test(trimmed)) return `${trimmed}${ask}`;
+  return `${ensureSentenceEnd(trimmed, language)} ${ask}`;
 }
 
 function dedupeOrderAsks(reply: string, softAsk: string, directAsk: string, explicit: boolean) {
@@ -900,7 +910,11 @@ function removeOrderAsk(reply: string, ask: string, container: string) {
 }
 
 function cleanReplyPunctuation(reply: string) {
-  return reply.replace(/\?\./g, "?").replace(/!\./g, "!");
+  return reply
+    .replace(/\?\./g, "?")
+    .replace(/!\./g, "!")
+    .replace(/。\./g, "。")
+    .replace(/。。+/g, "。");
 }
 
 async function unclearWithoutModel(input: {

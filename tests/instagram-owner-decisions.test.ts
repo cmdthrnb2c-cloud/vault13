@@ -1113,4 +1113,126 @@ describe("owner decisions for the Instagram reply bot", () => {
     expect(translateReplyDeterministically(delivery, "zh")).toMatch(/运费|配送/);
     expect(translateReplyDeterministically(delivery, "ja")).toMatch(/送料|配送/);
   });
+
+  it("separates an order sentence that has no final period from the site line", async () => {
+    const mongolian = await runAiSellerTurn({
+      text: "бэлэн үү",
+      catalog: [omega],
+      turns: [{ role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." }],
+      complete: async () => JSON.stringify({
+        reply: "Omega Seamaster Diver 300M бэлэн байна. Та захиалах бол хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй",
+        handoff: null,
+      }),
+    });
+    expect(mongolian.reply).toContain("үлдээгээрэй. Сайтаас ч захиалж болно: https://vault13-six.vercel.app/watches");
+    expect(mongolian.reply).not.toMatch(/үлдээгээрэй Сайтаас/);
+
+    const withPeriod = await runAiSellerTurn({
+      text: "бэлэн үү",
+      catalog: [omega],
+      turns: [{ role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." }],
+      complete: async () => JSON.stringify({
+        reply: "Omega Seamaster Diver 300M бэлэн байна. Та захиалах бол хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.",
+        handoff: null,
+      }),
+    });
+    expect(withPeriod.reply).toContain("үлдээгээрэй. Сайтаас ч захиалж болно:");
+    expect(withPeriod.reply).not.toContain("үлдээгээрэй..");
+
+    const switched = [
+      {
+        first: "가격이 얼마인가요?",
+        second: "재고 있나요?",
+        reply: "Omega Seamaster Diver 300M 재고가 있습니다. 주문하시려면 배송 주소와 전화번호를 남겨 주세요",
+        joined: "남겨 주세요. 여기에서 주문할 수도 있습니다:",
+      },
+      {
+        first: "How much is the Omega?",
+        second: "Do you have it in stock?",
+        reply: "Omega Seamaster Diver 300M is in stock. If you want to order, please leave your delivery address and phone number",
+        joined: "phone number. You can also order at",
+      },
+      {
+        first: "多少钱？",
+        second: "有货吗？",
+        reply: "Omega Seamaster Diver 300M 有货。如果要订购，请留下送货地址和电话号码",
+        joined: "电话号码。 也可以在这里订购：",
+      },
+      {
+        first: "いくらですか？",
+        second: "在庫はありますか？",
+        reply: "Omega Seamaster Diver 300M は在庫があります。注文する場合は、配送先住所と電話番号を残してください",
+        joined: "ください。 こちらからも注文できます:",
+      },
+    ] as const;
+    for (const item of switched) {
+      const turn = await runAiSellerTurn({
+        text: item.second,
+        turns: [
+          { role: "customer", text: item.first },
+          { role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." },
+        ],
+        catalog: [omega],
+        complete: async () => JSON.stringify({ reply: item.reply, handoff: null }),
+      });
+      expect(turn.reply).toContain(item.joined);
+      expect(turn.reply).toContain("https://vault13-six.vercel.app/watches");
+    }
+  });
+
+  it("does not add a Latin period after Chinese or Japanese punctuation", async () => {
+    const chinese = await runAiSellerTurn({
+      text: "有货吗？",
+      turns: [
+        { role: "customer", text: "多少钱？" },
+        { role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." },
+      ],
+      catalog: [omega],
+      complete: async () => JSON.stringify({
+        reply: "Omega Seamaster Diver 300M 有货。",
+        handoff: null,
+      }),
+    });
+    expect(chinese.reply).toContain("有货。");
+    expect(chinese.reply).toContain("如果要订购，请留下送货地址和电话号码。");
+    expect(chinese.reply).not.toContain("。.");
+    expect(chinese.reply).not.toContain("。。");
+
+    const japanese = await runAiSellerTurn({
+      text: "在庫はありますか？",
+      turns: [
+        { role: "customer", text: "いくらですか？" },
+        { role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." },
+      ],
+      catalog: [omega],
+      complete: async () => JSON.stringify({
+        reply: "Omega Seamaster Diver 300M は在庫があります。",
+        handoff: null,
+      }),
+    });
+    expect(japanese.reply).toContain("あります。");
+    expect(japanese.reply).toContain("注文する場合は、配送先住所と電話番号を残してください。");
+    expect(japanese.reply).not.toContain("。.");
+    expect(japanese.reply).not.toContain("。。");
+  });
+
+  it("hands off when an English reply cannot be translated into Mongolian", async () => {
+    const turn = await runAiSellerTurn({
+      text: "дараагийн бараа хэзээ ирэх вэ",
+      catalog: [omega],
+      turns: [{ role: "bot", text: "Сайн байна уу." }],
+      complete: async (request) => {
+        const payload = JSON.parse(request.user) as { translate?: boolean };
+        if (payload.translate) return null;
+        return JSON.stringify({
+          reply: "The next shipment arrives next week.",
+          handoff: null,
+        });
+      },
+    });
+    expect(turn.reply).toBe(STAFF_HANDOFF);
+    expect(turn.reply).toContain("Би таныг ажилтантай холболоо, хариу өгтөл түр хүлээнэ үү");
+    expect(turn.handoff).not.toBeNull();
+    expect(turn.reply).not.toMatch(/next shipment|next week/i);
+  });
 });
