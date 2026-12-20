@@ -14,6 +14,12 @@ const begin = (touch: React.Touch, time: number) => ({
   ...point(touch),
   time,
 });
+const closeMs = 390;
+function gestureAxis(dx: number, dy: number) {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return null;
+  return Math.abs(dx) * 1.15 >= Math.abs(dy) ? "x" : "y";
+}
+
 export function usePullDismiss(close: () => void) {
   const finish = useRef(close);
   useLayoutEffect(() => {
@@ -25,6 +31,9 @@ export function usePullDismiss(close: () => void) {
     const shade = photo ? panel : panel.parentElement!;
     let start: Start | null = null;
     let pulling = false;
+    let onPhoto = false;
+    let atTop = false;
+    let direction: "x" | "y" | null = null;
     let closing = false;
     let timer: number | undefined;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -38,7 +47,7 @@ export function usePullDismiss(close: () => void) {
     ) {
       const timing =
         duration && !reduced.matches
-          ? duration + "ms cubic-bezier(.22,.72,.2,1)"
+          ? duration + "ms cubic-bezier(.32,.08,.24,1)"
           : "0ms";
       panel!.style.transition = ["transform", "opacity", "border-radius"]
         .map((k) => k + " " + timing)
@@ -55,7 +64,7 @@ export function usePullDismiss(close: () => void) {
     }
     function cancel() {
       start = null;
-      if (pulling && !closing) paint(0, 1, 1, 0, 0.9, 220);
+      if (pulling && !closing) paint(0, 1, 1, 0, 0.9, 340);
       pulling = false;
     }
     function down(e: globalThis.TouchEvent) {
@@ -69,7 +78,10 @@ export function usePullDismiss(close: () => void) {
       )
         return;
       const scroller = target.closest("[data-product-scroll]");
-      if (!photo && scroller && scroller.scrollTop > 1) return;
+      direction = null;
+      onPhoto = !!target.closest("[data-swipe-photo]");
+      atTop = photo || !scroller || scroller.scrollTop <= 1;
+      if (!atTop && !onPhoto) return;
       const t = e.touches[0];
       start = { x: t.clientX, y: t.clientY, time: e.timeStamp };
     }
@@ -77,9 +89,15 @@ export function usePullDismiss(close: () => void) {
       if (!start || e.touches.length !== 1) return;
       const dx = e.touches[0].clientX - start.x;
       const dy = e.touches[0].clientY - start.y;
+      direction ??= gestureAxis(dx, dy);
+      if (!direction) return;
+      // The non-passive listener owns scrolling for the entire horizontal gesture.
+      if (direction === "x") {
+        if (onPhoto && e.cancelable) e.preventDefault();
+        return;
+      }
       if (!pulling) {
-        if (Math.abs(dx) + Math.abs(dy) < 5) return;
-        if (dy <= Math.abs(dx) * 1.25) {
+        if (!atTop || dy <= 0) {
           start = null;
           return;
         }
@@ -89,8 +107,8 @@ export function usePullDismiss(close: () => void) {
       const distance = Math.max(0, dy);
       const progress = Math.min(1, distance / (panel!.clientHeight * 0.55));
       paint(
-        distance * 0.78,
-        1 - progress * 0.43,
+        distance * 0.69,
+        1 - progress * 0.36,
         1 - progress * 0.15,
         progress * 42,
         0.9 - progress * 0.78,
@@ -106,7 +124,7 @@ export function usePullDismiss(close: () => void) {
       const speed = dy / Math.max(1, e.timeStamp - start.time);
       if (
         dy < Math.min(165, panel!.clientHeight * 0.22) &&
-        (dy < 65 || speed < 0.38)
+        (dy < 88 || speed < 0.5)
       ) {
         cancel();
         return;
@@ -114,14 +132,21 @@ export function usePullDismiss(close: () => void) {
       closing = true;
       start = null;
       pulling = false;
-      paint(Math.max(dy, panel!.clientHeight * 0.48), 0.14, 0, 56, 0, 205);
+      paint(
+        Math.max(dy * 0.72, panel!.clientHeight * 0.37),
+        0.22,
+        0,
+        56,
+        0,
+        closeMs,
+      );
       timer = window.setTimeout(
         () => {
           closing = false;
           finish.current();
           if (photo) paint(0, 1, 1, 0, 0.9, 0);
         },
-        reduced.matches ? 0 : 210,
+        reduced.matches ? 0 : closeMs + 10,
       );
     }
     panel.addEventListener("touchstart", down, { passive: true });
@@ -311,8 +336,7 @@ export function Gallery({
     if (!start.current || e.touches.length !== 1) return;
     const dx = e.touches[0].clientX - start.current.x,
       dy = e.touches[0].clientY - start.current.y;
-    if (!axis.current && Math.max(Math.abs(dx), Math.abs(dy)) > 6)
-      axis.current = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    axis.current ??= gestureAxis(dx, dy);
     if (!axis.current) return;
     setDragging(true);
     if (initial.current.scale > 1) {
@@ -360,13 +384,12 @@ export function Gallery({
       return;
     }
     lastTap.current = null;
-    if (initial.current.scale > 1 || Math.abs(dx) <= Math.abs(end.y - first.y))
-      return;
+    if (initial.current.scale > 1 || axis.current !== "x") return;
     const next = index + (dx < 0 ? 1 : -1);
     if (
       images[next] &&
       Math.abs(dx) >
-        Math.min(e.currentTarget.clientWidth * 0.23, dt * 0.38 + 18)
+        Math.min(e.currentTarget.clientWidth * 0.26, dt * 0.32 + 38)
     )
       choose(images[next]);
   }
@@ -376,6 +399,7 @@ export function Gallery({
     return (
       <div
         className="relative h-full w-full select-none overflow-hidden"
+        data-swipe-photo
         style={{ touchAction: screen ? "none" : "pan-y" }}
         onTouchStart={down}
         onTouchMove={move}
@@ -392,7 +416,7 @@ export function Gallery({
             transform: `translate3d(calc(${-100 * index}% + ${slide}px),0,0)`,
             transition: dragging
               ? "none"
-              : "transform 280ms cubic-bezier(.2,.75,.3,1)",
+              : "transform 420ms cubic-bezier(.28,.1,.25,1)",
           }}
         >
           {images.map((url, i) => (
