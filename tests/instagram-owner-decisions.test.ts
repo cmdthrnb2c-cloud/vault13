@@ -1303,15 +1303,17 @@ describe("owner decisions for the Instagram reply bot", () => {
     expect(latin.reply).toMatch(/бэлэн байна/);
     expect(latin.handoff).toBeNull();
 
-    for (const reply of ["Tiim.", "Za", "Bayrlalaa."]) {
+    for (const reply of ["Tiim.", "Za", "Bayrlalaa.", "Bayna", "Zahialah uu", "baina", "bayna", "zahialah", "zahialakh", "bolno", "bgaa", "bn", "bnu", "une", "hed", "sain", "bayrlalaa", "tiim"]) {
       const kept = await runAiSellerTurn({
         text: "тийм үү",
         catalog: [omega],
         turns,
         complete: failingComplete(reply),
       });
-      expect(kept.reply).toBe("Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?");
+      if (reply === "baina") expect(kept.reply).toBe("байна");
+      else expect(kept.reply).toBe("Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?");
       expect(kept.handoff).toBeNull();
+      expect(kept.reply).not.toBe(STAFF_HANDOFF);
     }
 
     for (const reply of ["Yep", "Of course"]) {

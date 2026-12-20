@@ -213,7 +213,11 @@ function looksLikeLatinMongolianReply(reply: string) {
   ));
 }
 
-const LATIN_MONGOLIAN_SHORT = new Set(["za", "bayrlalaa", "bayarlaa", "bayrlala", "tiim", "tiimee"]);
+const LATIN_MONGOLIAN_SHORT = new Set([
+  "za", "bayrlalaa", "bayarlaa", "bayrlala", "tiim", "tiimee",
+  "bayna", "baina", "bainaa", "bn", "bna", "bnu", "bgaa", "bga",
+  "zahialah", "zahialakh", "zahialga", "bolno", "uu", "une", "hed", "sain",
+]);
 
 export function looksLikeEnglishReply(reply: string) {
   if (/[А-Яа-яЁёӨөҮү\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]/.test(reply)) return false;
