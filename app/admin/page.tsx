@@ -1,6 +1,7 @@
 "use client";
 
 import "./dashboard.css";
+import { colorOnly, defaultColor, oneSize, updateSizes } from "@/lib/product-options";
 
 import { categories, categoryOptions, sizeCategory, toggleCategory } from "@/lib/product-categories";
 import { SalesPanel, compressPhoto } from "./merchandising";
@@ -54,7 +55,7 @@ const variantColors = [
 
 const clothingSizes = ["XS", "S", "M", "L", "XL", "XXL", "XXXL"];
 const footwearSizes = Array.from({ length: 10 }, (_, index) => String(index + 36));
-const oneSize = "One Size";
+
 
 type AdminProduct = {
   hidden?: boolean;
@@ -299,6 +300,7 @@ useEffect(() => {
 const resetProductForm = () => {
  setDirty(false);
  setEditorKey(key=>key+1);
+ setSizeTarget("all");
  setEditingProductId(null);
  clearImages();
  setProductVideoFiles([]);
@@ -322,6 +324,7 @@ const resetProductForm = () => {
 const editProduct = (product: AdminProduct) => {
  setDirty(false);
  setEditorKey(key=>key+1);
+ setSizeTarget("all");
  setEditingProductId(Number(product.id));
  clearImages();
  setProductVideoFiles([]);
@@ -363,6 +366,33 @@ const uploadMediaFiles = async (files: File[]) => {
  return uploaded;
 };
 
+const [sizeTarget,setSizeTarget] = useState("all");
+const footwear = sizeCategory(productForm.category)==="FOOTWEAR";
+const choices = footwear ? footwearSizes : clothingSizes;
+const usesVariants = Boolean(sizeCategory(productForm.category) && productForm.variants.length);
+const sizesOnly = productForm.variants.length===1 && productForm.variants[0].color===defaultColor;
+const selectedRows = productForm.variants.filter((_,i)=>sizeTarget==="all" || String(i)===sizeTarget);
+const availability = productForm.availability==="PREORDER" ? "PREORDER" : "IN_STOCK";
+const makeVariant=(color:string):ProductVariant=>({
+  color, images:[], availability, sizes:[{size:oneSize,stock:productForm.variants.length?0:Number(productForm.stock)}]
+});
+const changeSizes=(options:string[],remove=false)=>{
+  const current=productForm.variants.length ? productForm.variants : [makeVariant(defaultColor)];
+  const variants=current.map((variant,i)=>{
+    if(sizeTarget!=="all" && String(i)!==sizeTarget)return variant;
+    return {...variant,sizes:updateSizes(variant.sizes,options,remove)};
+  });
+  setProductForm({...productForm,variants:variants.length===1 && variants[0].color===defaultColor && colorOnly(variants[0])?[]:variants});
+};
+const addColor=()=>{
+  const color = variantColors.find(c=>!productForm.variants.some(v=>v.color===c.value))?.value ?? "Custom";
+  const first = productForm.variants[0];
+  const variants = sizesOnly ? [{...first,color}] : [...productForm.variants,{
+    ...makeVariant(color),sizes:first ? first.sizes.map(row=>({...row,stock:0})) : makeVariant(color).sizes
+  }];
+  setProductForm({...productForm,variants});
+  setSizeTarget("all");
+};
 const saveProduct = async () => {
  if (!productForm.category) {
    setAdminMessage("Дор хаяж нэг ангилал сонгоно уу.");
@@ -376,8 +406,9 @@ const saveProduct = async () => {
 
  setIsSavingProduct(true);
  try {
-   if (sizeCategory(productForm.category) && productForm.variants.some(v=>!v.color.trim() || !v.sizes.length || v.sizes.some(row=>!row.size.trim()))) {
-     throw new Error("Өнгө бүрд дор хаяж нэг размер сонгоно уу.");
+   if (usesVariants && (productForm.variants.some(v=>!v.color.trim() || v.color==="Custom" || (!sizesOnly && v.color.trim()===defaultColor) || !v.sizes.length || v.sizes.some(row=>!row.size.trim())) ||
+       new Set(productForm.variants.map(v=>v.color.trim().toLowerCase())).size !== productForm.variants.length)) {
+     throw new Error("Өнгөний нэр хоосон эсвэл давхардсан байна.");
    }
    if (productForm.original_price && Number(productForm.original_price) <= Number(productForm.price.replace(/[^0-9]/g, ""))) {
      throw new Error("Хуучин үнэ одоогийн үнээс өндөр байх ёстой.");
@@ -407,6 +438,7 @@ const saveProduct = async () => {
        const uploadedVariantImages = await uploadMediaFiles(files);
        return {
          ...variant,
+         color:variant.color.trim(),
          images: [...variant.images, ...uploadedVariantImages],
        };
      })
@@ -428,7 +460,7 @@ const saveProduct = async () => {
        hidden: productForm.hidden,
        size_guide: productForm.size_guide.trim() || null,
        price: Number(productForm.price.replace(/[^\d]/g, "")),
-       stock: Number(productForm.stock),
+       stock: usesVariants ? variants.reduce((total,v)=>total+(v.availability==="PREORDER"?0:v.sizes.reduce((sum,row)=>sum+row.stock,0)),0) : Number(productForm.stock),
        availability: productForm.availability,
        description: productForm.description,
        image,
@@ -804,18 +836,16 @@ if (!loggedIn) {
               <option value="">Бүгд</option><option value="culture">Culture</option><option value="watches">Watches</option><option value="hidden">Нуусан</option>
             </select>
           </div>
-          <div className="divide-y divide-white/10">
-            {catalog.map(item=><button className="row" key={item.id} onClick={()=>openEditor(item)}>
-              <img src={item.image} alt="" loading="lazy" className="size-14 shrink-0 rounded-lg bg-white object-contain"/>
-              <span className="min-w-0 flex-1">
-                <span className="line-clamp-2 text-sm font-medium">{item.name}</span>
-                <span className="mt-1 block truncate text-[11px] text-white/50">#{item.id} · {item.category.replaceAll("_"," ")}</span>
+          <div className="grid grid-cols-3 gap-x-2 gap-y-5 sm:gap-4">
+            {catalog.map(item=><button className="min-w-0 text-left group" key={item.id} onClick={()=>openEditor(item)}>
+              <span className="relative block aspect-square overflow-hidden rounded-xl bg-white ring-1 ring-white/10 group-hover:ring-[#d7bd8d]">
+                <img src={item.image} alt="" loading="lazy" className="h-full w-full object-contain"/>
+                {item.hidden && <span className="absolute bottom-1 left-1 rounded-md bg-black/75 px-1.5 py-1 text-[10px] text-white">Нуусан</span>}
               </span>
-              <span className="shrink-0 text-right text-xs text-[#dec59a]">{Number(String(item.price).replace(/[^0-9.]/g,"")).toLocaleString("en-US")}₮
-                <span className="mt-1 block text-[11px] text-white/60">{item.hidden?"Нуусан":item.availability==="PREORDER"?"Захиалгаар":"Засах ›"}</span>
-              </span>
+              <span className="mt-2 line-clamp-2 min-h-8 break-words text-xs leading-4 sm:text-sm">{item.name}</span>
+              <span className="mt-1 block truncate text-xs font-medium text-[#dec59a] sm:text-sm">{Number(String(item.price).replace(/[^0-9.]/g,"")).toLocaleString("en-US")}₮</span>
             </button>)}
-            {!catalog.length && <p className="py-10 text-center text-sm text-white/60">Бараа олдсонгүй</p>}
+            {!catalog.length && <p className="col-span-3 py-10 text-center text-sm text-white/60">Бараа олдсонгүй</p>}
           </div>
         </section>
         <section hidden={tab!=="products" || !editor} className="panel mt-4" key={editorKey}
@@ -843,7 +873,7 @@ if (!loggedIn) {
             </label>
             <label className="space-y-2 text-sm text-gray-300">
               <span>Үнэ (₮)</span>
-              <input type="number" min="1" value={productForm.price.replace(/[^\d]/g, "")} onChange={(event) => setProductForm({ ...productForm, price: event.target.value })} className="w-full border border-white/20 bg-black p-3" />
+              <input type="number" inputMode="numeric" pattern="[0-9]*" min="1" value={productForm.price.replace(/[^\d]/g, "")} onChange={(event) => setProductForm({ ...productForm, price: event.target.value })} className="w-full border border-white/20 bg-black p-3" />
             </label>
             <label className="space-y-2 text-sm text-gray-300">
               <span>Дэлгүүр</span>
@@ -878,15 +908,15 @@ if (!loggedIn) {
             </fieldset>
             <label className="space-y-2 text-sm text-gray-300">
               <span>Нийлүүлэлт</span>
-              <select value={productForm.availability} onChange={(event) => setProductForm({ ...productForm, availability: event.target.value })} className="w-full border border-white/20 bg-black p-3">
+              <select value={productForm.availability} onChange={(event) => setProductForm({ ...productForm, availability: event.target.value, variants:productForm.variants.map(v=>({...v,availability:event.target.value as ProductVariant["availability"]})) })} className="w-full border border-white/20 bg-black p-3">
                 <option value="IN_STOCK">Бэлэн байгаа</option>
                 <option value="PREORDER">Урьдчилсан захиалга</option>
               </select>
             </label>
-            {productForm.availability === "IN_STOCK" ? (
+            {productForm.availability === "IN_STOCK" ? usesVariants ? null : (
               <label className="space-y-2 text-sm text-gray-300">
                 <span>Үлдэгдэл</span>
-                <input type="number" min="0" step="1" value={productForm.stock} onChange={(event) => setProductForm({ ...productForm, stock: event.target.value })} className="w-full border border-white/20 bg-black p-3" />
+                <input type="number" inputMode="numeric" pattern="[0-9]*" min="0" step="1" value={productForm.stock} onFocus={e=>e.target.select()} onChange={(event) => setProductForm({ ...productForm, stock: event.target.value })} className="w-full border border-white/20 bg-black p-3" />
               </label>
             ) : (
               <p className="self-end border border-amber-300/30 p-3 text-sm text-amber-200">
@@ -943,47 +973,25 @@ if (!loggedIn) {
               </div>
             </div>
             {sizeCategory(productForm.category) && (
-              <div className="min-w-0 space-y-3 border-t border-white/15 pt-4 md:col-span-2">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="text-sm font-semibold">Өнгө, размер, үлдэгдэл</h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextColor = variantColors.find((color) =>
-                        !productForm.variants.some((variant) => variant.color === color.value)
-                      )?.value ?? "Black";
-                      setProductForm({
-                        ...productForm,
-                        variants: [
-                          ...productForm.variants,
-                          {
-                            color: nextColor,
-                            price: undefined,
-                            images: [],
-                            availability: productForm.availability as "IN_STOCK" | "PREORDER",
-                            sizes: [{ size: "", stock: 0 }],
-                          },
-                        ],
-                      });
-                    }}
-                    className="border border-white/40 px-3 py-2 text-sm"
-                  >
-                    + ӨНГӨ НЭМЭХ
-                  </button>
+              <div className="min-w-0 space-y-4 md:col-span-2">
+                <div className="fold">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold">Өнгө</h3>
+                    <button type="button" onClick={addColor} className="border border-[#d7bd8d]/50 px-3 py-2 text-xs text-[#d7bd8d]">+ Өнгө нэмэх</button>
+                  </div>
                 </div>
-
-                {(productForm.variants ?? []).map((variant, variantIndex) => (
+                {!sizesOnly && productForm.variants.map((variant, variantIndex) => (
                   <details key={variantIndex} open={editingProductId===null || variantIndex>=(products.find(p=>p.id===editingProductId)?.variants?.length ?? 0)} className="space-y-3 rounded-lg border border-white/15 p-3">
-                    <summary>{variantColors.find(c=>c.value===variant.color)?.label ?? variant.color} · {variant.sizes.filter(row=>row.size).map(row=>row.size).join(", ") || "Размер сонгох"}</summary>
+                    <summary>{variantColors.find(c=>c.value===variant.color)?.label ?? variant.color}</summary>
                     <div className="flex items-center justify-between gap-3">
                       <strong>Өнгө {variantIndex + 1}</strong>
                       <button
                         type="button"
                         onClick={() => {
-                          setProductForm({
-                            ...productForm,
-                            variants: productForm.variants.filter((_, i) => i !== variantIndex),
-                          });
+                          setSizeTarget("all");
+                          const remaining=productForm.variants.filter((_, i) => i !== variantIndex);
+                          if(!remaining.length && !colorOnly(variant)) remaining.push({...makeVariant(defaultColor),sizes:variant.sizes});
+                          setProductForm({...productForm,variants:remaining});
                           setVariantImageFiles((current) => {
                             const next: Record<number, File[]> = {};
                             for (const [key,files] of Object.entries(current)) {
@@ -1052,7 +1060,7 @@ if (!loggedIn) {
                     <label className="block space-y-1 text-sm">
                       <span>Энэ өнгөний үнэ (₮) — хоосон бол үндсэн үнэ</span>
                       <input
-                        type="number"
+                        type="number" inputMode="numeric" pattern="[0-9]*"
                         min="1"
                         value={variant.price ?? ""}
                         onChange={(event) => {
@@ -1067,7 +1075,7 @@ if (!loggedIn) {
                       />
                     </label>
 
-                    <label className="block space-y-1 text-sm">
+                    {productForm.availability==="IN_STOCK" && <label className="block space-y-1 text-sm">
                       <span>Нийлүүлэлт</span>
                       <select
                         value={variant.availability}
@@ -1084,7 +1092,7 @@ if (!loggedIn) {
                         <option value="IN_STOCK">Бэлэн байгаа</option>
                         <option value="PREORDER">Урьдчилсан захиалга</option>
                       </select>
-                    </label>
+                    </label>}
 
                     <details className="space-y-2">
                       <summary>Өнгөний зураг · {variant.images.length+(variantImageFiles[variantIndex]?.length ?? 0)}</summary>
@@ -1126,82 +1134,46 @@ if (!loggedIn) {
                       )}
                     </details>
 
-                    <div className="space-y-3">
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sm font-semibold">Размер</span>
-                          <button type="button" className="border border-[#d7bd8d]/50 px-3 py-2 text-xs text-[#d7bd8d]"
-                            onClick={()=>{
-                              const preset=sizeCategory(productForm.category)==="FOOTWEAR"?footwearSizes.slice(2,8):clothingSizes.slice(1);
-                              const sizes=variant.sizes.filter(row=>row.size && row.size!==oneSize);
-                              for(const size of preset) if(!sizes.some(row=>row.size===size)) sizes.push({size,stock:0});
-                              setProductForm({...productForm,variants:productForm.variants.map((v,i)=>i===variantIndex?{...v,sizes}:v)});
-                            }}>
-                            {sizeCategory(productForm.category)==="FOOTWEAR"?"+ 38–43":"+ S–3XL"}
-                          </button>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {[oneSize, ...(sizeCategory(productForm.category) === "FOOTWEAR" ? footwearSizes : clothingSizes)].map((size) => {
-                            const selected = variant.sizes.some((item) => item.size === size);
-                            return (
-                              <button
-                                key={size}
-                                type="button"
-                                aria-pressed={selected}
-                                onClick={() => {
-                                  const variants = [...productForm.variants];
-                                  const currentSizes = variant.sizes.filter((item) => item.size.trim());
-                                  const sizes = size === oneSize
-                                    ? selected ? [] : [{ size: oneSize, stock: 0 }]
-                                    : selected
-                                      ? currentSizes.filter((item) => item.size !== size)
-                                      : [...currentSizes.filter((item) => item.size !== oneSize), { size, stock: 0 }];
-                                  variants[variantIndex] = { ...variant, sizes };
-                                  setProductForm({ ...productForm, variants });
-                                }}
-                                className={`min-h-11 min-w-12 border px-3 text-sm transition ${selected ? "border-amber-300 bg-amber-300/10 text-amber-200" : "border-white/20 hover:border-white/50"}`}
-                              >
-                                {size === oneSize ? "Нэг размер" : size}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {variant.availability!=="PREORDER" && variant.sizes.filter((sizeItem) => sizeItem.size.trim()).map((sizeItem) => (
-                        <div key={sizeItem.size} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
-                          <span className="text-sm font-medium">{sizeItem.size === oneSize ? "Нэг размер" : sizeItem.size}</span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            value={sizeItem.stock}
-                            onChange={(event) => {
-                              const variants = [...productForm.variants];
-                              const sizes = [...variant.sizes];
-                              const sizeIndex = sizes.findIndex((item) => item.size === sizeItem.size);
-                              if (sizeIndex < 0) return;
-                              sizes[sizeIndex] = { ...sizeItem, stock: Math.max(0, Number(event.target.value)) };
-                              variants[variantIndex] = { ...variant, sizes };
-                              setProductForm({ ...productForm, variants });
-                            }}
-                            disabled={variant.availability === "PREORDER"}
-                            placeholder="Үлдэгдэл"
-                            className="min-w-0 border border-white/20 bg-black p-2 text-sm disabled:opacity-40"
-                          />
-                        </div>
-                      ))}
-                      {variant.sizes.filter((sizeItem) => sizeItem.size.trim()).length === 0 && (
-                        <p className="text-xs text-gray-500">Борлуулах размеруудаа сонгоно уу.</p>
-                      )}
-                      {variant.availability === "PREORDER" && (
-                        <p className="text-xs text-amber-200">
-                          Урьдчилсан захиалга: размер сонгох боломжтой, биет үлдэгдэл хасахгүй.
-                        </p>
-                      )}
-                    </div>
                   </details>
                 ))}
+                <div className="fold space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold">Размер</h3>
+                    <button type="button" className="border border-[#d7bd8d]/50 px-3 py-2 text-xs text-[#d7bd8d]" onClick={()=>changeSizes(footwear?footwearSizes.slice(2,8):clothingSizes.slice(1))}>
+                      {footwear?"+ 38–43":"+ S–3XL"}
+                    </button>
+                  </div>
+                  {productForm.variants.length>1 && <select aria-label="Размер тохируулах өнгө" value={sizeTarget} onChange={e=>setSizeTarget(e.target.value)}>
+                    <option value="all">Бүх өнгө</option>
+                    {productForm.variants.map((v,i)=><option key={i} value={i}>{variantColors.find(c=>c.value===v.color)?.label ?? v.color}</option>)}
+                  </select>}
+                  <div className="flex flex-wrap gap-2">
+                  {[...new Set([...choices,...selectedRows.flatMap(v=>v.sizes.map(row=>row.size).filter(size=>size!==oneSize))])].map(size=>{
+                    const count=selectedRows.filter(v=>v.sizes.some(row=>row.size===size)).length;
+                    const active=count>0 && count===selectedRows.length;
+                    return <button type="button" key={size} aria-pressed={active?true:count?"mixed":false} onClick={()=>changeSizes([size],active)}
+                      className="min-h-10 min-w-10 border border-white/15 px-2 text-sm aria-pressed:border-[#d7bd8d] aria-pressed:bg-[#d7bd8d]/10 aria-pressed:text-[#d7bd8d] aria-[pressed=mixed]:border-dashed">{size}</button>
+                  })}
+                  </div>
+                  <p className="text-xs text-white/55">Размер сонгохгүй бол нэг размертай гэж хадгална.</p>
+                </div>
+                {availability==="IN_STOCK" && productForm.variants.some(v=>v.availability==="IN_STOCK") && <div className="fold space-y-3">
+                  <h3 className="text-sm font-semibold">Үлдэгдэл</h3>
+                  {productForm.variants.map((v,i)=>v.availability==="IN_STOCK" && <div key={i}>
+                    {!sizesOnly && <p className="mb-2 text-sm text-[#d7bd8d]">{variantColors.find(c=>c.value===v.color)?.label ?? v.color}</p>}
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                    {v.sizes.map(row=><label key={row.size} className="text-xs text-white/70">
+                      {row.size===oneSize?"Тоо":row.size}
+                      <input aria-label={[sizesOnly?"":v.color,row.size===oneSize?"":row.size,"үлдэгдэл"].filter(Boolean).join(" ")}
+                        type="number" inputMode="numeric" pattern="[0-9]*" min="0" step="1" value={row.stock} onFocus={e=>e.target.select()}
+                        onChange={e=>{
+                          const stock=Math.max(0,Math.floor(Number(e.target.value)));
+                          setProductForm({...productForm,variants:productForm.variants.map((item,index)=>i===index?{...v,sizes:v.sizes.map(entry=>entry===row?{...entry,stock}:entry)}:item)});
+                        }}/>
+                    </label>)}
+                    </div>
+                  </div>)}
+                </div>}
               </div>
             )}
 
@@ -1213,7 +1185,7 @@ if (!loggedIn) {
               <summary>Хямдрал, харагдац, размерын хүснэгт{productForm.hidden?" · Нуусан":""}{productForm.original_price?" · Хямдралтай":""}</summary>
               <div className="mt-3 grid gap-4 md:grid-cols-2">
             <label className="space-y-2 text-sm">Хямдралын өмнөх үнэ (₮)
-              <input className="w-full border border-white/20 bg-black p-3" type="number" min="1" placeholder="Хямдралгүй бол хоосон үлдээнэ" value={productForm.original_price} onChange={e=>setProductForm({...productForm,original_price:e.target.value})}/>
+              <input className="w-full border border-white/20 bg-black p-3" type="number" inputMode="numeric" pattern="[0-9]*" min="1" placeholder="Хямдралгүй бол хоосон үлдээнэ" value={productForm.original_price} onChange={e=>setProductForm({...productForm,original_price:e.target.value})}/>
             </label>
             <label className="flex items-center gap-3"><input type="checkbox" checked={productForm.hidden} onChange={e=>setProductForm({...productForm,hidden:e.target.checked})}/>Дэлгүүрээс түр нуух</label>
             <label className="space-y-2 text-sm md:col-span-2">Размерын хүснэгт · багануудыг | тэмдгээр тусгаарлана

@@ -1,3 +1,4 @@
+import {defaultColor} from "@/lib/product-options";
 import { useEffect, useState } from "react";
 
 type Item = {
@@ -126,7 +127,7 @@ export function SearchBar({
   const { filters: f, setFilters: set } = catalog;
   const variants = items.flatMap((p) => p.variants ?? []);
   const choices = {
-    color: [...new Set(variants.map((v) => v.color))],
+    color: [...new Set(variants.map((v) => v.color).filter(color=>color!==defaultColor))],
     size: [...new Set(variants.flatMap((v) => v.sizes.map((s) => s.size)))],
     status: ["IN_STOCK", "PREORDER"],
   };
@@ -190,7 +191,7 @@ export function SearchBar({
             <input
               key={k}
               className={input}
-              type="number"
+              type="number" inputMode="numeric" pattern="[0-9]*"
               min="0"
               aria-label={k === "min" ? "Доод үнэ" : "Дээд үнэ"}
               placeholder={k === "min" ? "Доод үнэ ₮" : "Дээд үнэ ₮"}

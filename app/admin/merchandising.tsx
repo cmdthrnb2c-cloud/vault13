@@ -176,7 +176,7 @@ export function SalesPanel({
                 name="cost"
                 aria-label={p.name + " өртөг"}
                 className="w-28 bg-black p-2"
-                type="number"
+                type="number" inputMode="numeric" pattern="[0-9]*"
                 required
                 min="0"
                 defaultValue={
