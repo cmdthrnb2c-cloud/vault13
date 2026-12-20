@@ -792,8 +792,8 @@ onClick={(e) => {
 
         {/* Only this region scrolls; the page behind the modal is locked */}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div className="grid md:grid-cols-[1.05fr_0.95fr]">
-            <div className="bg-[#101010] md:sticky md:top-0 md:self-start">
+          <div className="grid grid-cols-1 md:grid-cols-[1.05fr_0.95fr]">
+            <div className="min-w-0 bg-[#101010] md:sticky md:top-0 md:self-start">
               <div className="relative m-3 flex h-[42dvh] min-h-[270px] max-h-[430px] items-center justify-center overflow-hidden rounded-[2rem_3rem_2rem_2.5rem] bg-white sm:h-[48dvh] sm:max-h-[520px] md:h-[min(72vh,720px)] md:max-h-none">
                 <img
                   src={activeProductImage || selectedProduct.image}
