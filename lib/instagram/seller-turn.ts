@@ -14,6 +14,12 @@ import {
   ASK_WHICH_PRODUCT,
   asksAuthenticity,
   asksComplaint,
+  asksExchange,
+  asksPaymentDiscrepancy,
+  asksPhotoOrVideo,
+  asksRefund,
+  asksReturn,
+  isPhotoPurchase,
   asksUnconfirmedMovement,
   asksUnknownPurchase,
   customerExplicitlyWantsStaff,
@@ -21,6 +27,23 @@ import {
   isGenericAdPrompt,
   isUnclearCustomerMessage,
 } from "@/lib/instagram/handoff-policy";
+import {
+  askWhichProductFor,
+  chatAlreadyGreeted,
+  askPhotoModelFor,
+  askWhichWatchFor,
+  detectCustomerLanguage,
+  ensureOpeningGreeting,
+  orderAskFor,
+  orderSiteLineFor,
+  orderThanksFor,
+  preservedFacts,
+  replyLanguageForChat,
+  looksLikeEnglishReply,
+  replyNeedsTranslation,
+  rewriteReplyForLanguage,
+  translateReplyDeterministically,
+} from "@/lib/instagram/reply-language";
 import { customerWroteLatin, normalizeCustomerText } from "@/lib/instagram/latin";
 import { formatMnt } from "@/lib/instagram/money";
 import { ownerExamplesPrompt, type OwnerReplyExample } from "@/lib/instagram/owner-examples";
@@ -68,14 +91,16 @@ export function sellerSystemPrompt(knowledge: string, ownerExamples: OwnerReplyE
   return [
     "You are the person who sells watches for VAULT13 on Instagram DM.",
     "You write every customer reply yourself. Understand Mongolian Cyrillic, Mongolian Latin, English, and short names (Pepsi, Starbucks, PRX, Gold).",
-    "Style: 1 or 2 short sentences, warm, natural Mongolian Cyrillic.",
+    "Style: 1 or 2 short sentences, warm, natural. Default language is Mongolian Cyrillic. Greet once at the start of a chat.",
+    "Any customer message written in Cyrillic is Mongolian. Do not treat Cyrillic as Russian or another language. Cyrillic messages do not count toward a foreign-language switch. If the customer writes in Cyrillic again, reply in Mongolian. Switch to a foreign language only when the customer has written 2 or more separate messages in that same foreign language. Mongolian written in Latin script, such as \"ene bnu\" or \"une\", is not a foreign language and stays Mongolian Cyrillic. A single foreign-language message does not switch the language.",
     "When you talk about a watch, start with its full model name.",
     "You may ask one natural follow-up, such as Submariner Black or Green.",
     "Never invent a price, stock count, date, or spec.",
     "The section \"Latest owner-confirmed facts\" overrides any older line in this knowledge.",
+    "Follow the \"Customer-service guidelines (owner, 2026-12-20)\" in the knowledge for tone, honesty, recommendations, complaints, and forbidden claims. Owner decisions on 2026-12-20 resolve the earlier conflicts: language switching after two foreign messages, 904L/sapphire only for confirmed watch models, photo requests hand off, order asks stay address and phone, complaints hand off immediately, and staff cases now also include returns, exchanges, refunds, and payment discrepancies.",
     "Live catalog rows in the user message win over the knowledge file for price and stock.",
     "Conversation context and recent turns resolve short follow-ups. conversationContext.currentProductId is the watch already identified in this chat; later messages are about that catalog row unless the customer names a different watch. Verify any product id against the live catalog and ask one clear question when the reference is uncertain.",
-    "When photoIdentified is true, or the photo note says the watch is identified, that photo matches one catalog watch. Reply at once with its full model name, short confirmed specs, and formatted price. Do not ask the customer to confirm, and do not say байж магадгүй or баталгаажуулж хэлээч. Confirmed specs for every watch are 904L steel, sapphire glass, and free delivery inside the city. Add movement only for Omega (automatic), Casio (quartz), or BOSS (quartz). A post caption that uniquely matches one live catalog item can identify the product they mean; answer price and availability from that catalog row without asking them to name it again. If the photo is blurry, unrelated, or several models are equally likely, ask one focused question. Never infer facts outside the live catalog.",
+    "When photoIdentified is true, or the photo note says the watch is identified, that photo matches one catalog watch. Reply at once with its full model name, short confirmed specs, and formatted price. Do not ask the customer to confirm, and do not say байж магадгүй or баталгаажуулж хэлээч. Confirmed watch models (Rolex, Tissot PRX, Omega, Casio, TOMI, BOSS) are 904L steel and sapphire glass. Do not automatically apply 904L or sapphire to a new or unconfirmed product. Free delivery inside the city still applies. Add movement only for Omega (automatic), Casio (quartz), or BOSS (quartz). A post caption that uniquely matches one live catalog item can identify the product they mean; answer price and availability from that catalog row without asking them to name it again. If the photo is blurry, unrelated, or several models are equally likely, ask one focused question. Never infer facts outside the live catalog.",
     "Only Omega Seamaster Diver 300M is automatic. Casio and BOSS are quartz. Any other movement: hand off, do not guess.",
     "Never say эзэн. Never claim authenticity, оригинал, or жинхэнэ.",
     "Never mention prepayment. Never quote a delivery fee number.",
@@ -88,12 +113,15 @@ export function sellerSystemPrompt(knowledge: string, ownerExamples: OwnerReplyE
     `On a later turn, after a previous reply already showed the price, if they have not explicitly said they want to order (авъя, захиалъя), include this exact sentence once: ${SOFT_ORDER_CTA} Also tell them they can order at the website.`,
     `Use "${DIRECT_ADDRESS_ASK}" without "Та захиалах бол" only after they explicitly want to order, and only once the price was already sent.`,
     "If they already left a phone number and an address, do not ask for them again.",
-    "Hand off only when they explicitly ask for a person, or the question is an agreed staff case: unconfirmed movement (anything except Omega automatic, Casio quartz, and BOSS quartz), authenticity, a complaint or damaged item, or a stock, price, or custom-order exception the catalog does not cover.",
+    "Keep asking for delivery address and phone with the existing order sentence and timing. Clarify product model, color, or quantity only when those are unclear. Do not require the customer's name or a payment choice.",
+    "The bot never sends photos or videos. If the customer asks for photos or videos, hand off to staff.",
+    "Complaints and damaged items hand off immediately. Do not decide a refund or return yourself.",
+    "Hand off when they explicitly ask for a person or staff, or the question is an agreed staff case: unconfirmed movement (anything except Omega automatic, Casio quartz, and BOSS quartz), authenticity, a complaint or damaged item, a stock, price, or custom-order exception the catalog does not cover, a photo or video request, a return, an exchange, a refund, or a payment discrepancy.",
     `For those cases set handoff and use this exact reply: ${STAFF_LINE}`,
     "Never hand off because a message is vague, in English, or a Meta ad button such as \"Can I learn more about your business?\" or \"Can you check the price of a product?\".",
     `When the product is not identified, ask which product in one warm Mongolian sentence: ${ASK_WHICH_PRODUCT}`,
     "Never send the staff sentence for an unidentified photo, a model confirmation, a short «do you have this» message, or a vague message.",
-    "If ownerExamples are present, learn the owner's concise friendly tone and the product they named. Always answer in warm Mongolian Cyrillic. Tissot-300k means Tissot at 300,000₮. Catalog prices and these rules override the examples. Never copy a phone, address, bank account, or customer name.",
+    "If ownerExamples are present, learn the owner's concise friendly tone and the product they named. Default to warm Mongolian Cyrillic unless the chat has already switched after two foreign-language messages. Tissot-300k means Tissot at 300,000₮. Catalog prices and these rules override the examples. Never copy a phone, address, bank account, or customer name.",
     ownerExamplesPrompt(ownerExamples),
     "Return JSON only: {\"reply\":\"...\",\"handoff\":null|{\"reason\":\"unanswered\"|\"unknown_product\"|\"out_of_stock\"|\"manual_order\"|\"human\"},\"order\":null|{\"model\":string|null,\"name\":string|null,\"phone\":string|null,\"address\":string|null,\"price\":number|null}}.",
     "",
@@ -140,6 +168,8 @@ export function sellerUserPayload(input: {
       } : {}),
     } : null,
     liveCatalog: catalog,
+    replyLanguage: replyLanguageForChat(input.text, input.turns),
+    greetOnce: !chatAlreadyGreeted(input.turns),
     ...(input.ownerExamples && input.ownerExamples.length > 0
       ? { ownerExamples: input.ownerExamples.slice(0, 6) }
       : {}),
@@ -155,13 +185,106 @@ function staff(summary: string, reason: HandoffReason = "unanswered"): SellerRes
   };
 }
 
-function askWhichProduct(): SellerResult {
+function askWhichProduct(turns: ConversationTurn[] = [], text = ""): SellerResult {
+  const language = replyLanguageForChat(text, turns);
   return {
-    reply: ASK_WHICH_PRODUCT,
+    reply: askWhichProductFor(language, !chatAlreadyGreeted(turns)),
     handoff: null,
     order: null,
     intent: "unknown",
   };
+}
+
+export function hasConfirmedWatchMaterial(name: string) {
+  return /rolex|ролекс|tissot|тиссот|\bprx\b|прх|omega|омега|seamaster|симастер|casio|касио|\btomi\b|томи|\bboss\b|босс/i.test(name);
+}
+
+function stripMaterialClaims(reply: string) {
+  return reply
+    .replace(/\s*,?\s*904L(?:\s*(?:ган|steel|stainless))?/gi, "")
+    .replace(/\s*,?\s*(?:сафир|sapphire)\s*(?:шилтэй|шил|glass|crystal)?/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+,/g, ",")
+    .replace(/,\s*,/g, ",")
+    .replace(/—\s*,/g, "—")
+    .replace(/,\s*\./g, ".")
+    .replace(/\s+\./g, ".")
+    .replace(/^[,.\s]+|[,.\s]+$/g, "")
+    .replace(/([A-Za-z0-9])тэй\b/g, "$1")
+    .trim()
+    .replace(/([^.!?。])$/, "$1.");
+}
+
+function namedCatalogProducts(text: string, catalog: BotProduct[]) {
+  const blob = normalizeText(text);
+  return catalog.filter((product) => blob.includes(normalizeText(product.name)));
+}
+
+function identifiedMaterialProduct(reply: string, input: {
+  text: string;
+  catalog: BotProduct[];
+  photoNote?: string | null;
+  context?: ConversationContext;
+}) {
+  const textHits = namedCatalogProducts(input.text, input.catalog);
+  const replyHits = namedCatalogProducts(reply, input.catalog);
+  const namedInText = namedWatchLabels(`${input.text}\n${reply}`);
+  if (textHits.length === 1) return textHits[0].name;
+  if (replyHits.length === 1 && textHits.length === 0) return replyHits[0].name;
+  if (namedInText.length === 1) return namedInText[0];
+  if (textHits.length > 1 || namedInText.length > 1) return namedInText[0] ?? textHits[0]?.name ?? null;
+  const current = input.context?.currentProductId
+    ? input.catalog.find((product) => product.id === input.context?.currentProductId)?.name ?? null
+    : null;
+  if (current) return current;
+  const photo = photoIsIdentified(input.photoNote) ? watchNameFromPhotoNote(input.photoNote ?? null) : null;
+  if (photo) return photo;
+  return null;
+}
+
+function namedWatchLabels(text: string) {
+  const found: string[] = [];
+  const catalogish = text.match(/\b(Seiko(?:\s+5(?:\s+Sports)?)?|Julius|Rolex(?:\s+[A-Za-z0-9-]+)*|Tissot(?:\s+PRX)?|Omega(?:\s+Seamaster(?:\s+Diver(?:\s+300M)?)?)?|Casio|TOMI|BOSS|Boss)\b/gi) ?? [];
+  for (const item of catalogish) {
+    if (!found.some((name) => name.toLowerCase() === item.toLowerCase())) found.push(item);
+  }
+  return found;
+}
+
+function stripUnconfirmedMaterial(reply: string, input: {
+  text: string;
+  catalog: BotProduct[];
+  photoNote?: string | null;
+  context?: ConversationContext;
+}) {
+  if (!/904L|сафир|sapphire/i.test(reply)) return reply;
+  const identified = identifiedMaterialProduct(reply, input);
+  if (identified && hasConfirmedWatchMaterial(identified)) return reply;
+  return stripMaterialClaims(reply);
+}
+
+function stripNameAndPaymentAsks(reply: string) {
+  return reply
+    .replace(/(?:таны\s+)?нэр(?:ээ|ийг)?\s+(?:үлдээгээрэй|бичээрэй|хэлээрэй)[.!]?/gi, "")
+    .replace(/(?:төлбөр(?:ийн)?\s+(?:сонголт|хэлбэр)|бэлэн үү,? данс уу|cash or (?:bank )?transfer)[^.?!]*[.?!]?/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function discussedWatchName(input: {
+  text: string;
+  catalog: BotProduct[];
+  photoNote?: string | null;
+  context?: ConversationContext;
+}) {
+  const catalogHit = searchCatalog(input.catalog, { query: input.text });
+  const catalogName = catalogHit.length === 1
+    ? input.catalog.find((product) => product.id === catalogHit[0].id)?.name ?? null
+    : null;
+  return productHint(input)
+    ?? catalogName
+    ?? matchFallbackPrice(input.text)?.label
+    ?? null;
 }
 
 function readReason(value: unknown): HandoffReason | null {
@@ -374,7 +497,8 @@ export function describeCustomerPhoto(match: WatchVisionMatch | null, catalog: B
 }
 
 export function confirmedWatchBlurb(name: string) {
-  const parts = ["904L ган", "сафир шил"];
+  const parts: string[] = [];
+  if (hasConfirmedWatchMaterial(name)) parts.push("904L ган", "сафир шил");
   if (isOmegaWatch(name)) parts.push("автомат");
   else if (/casio|касио/i.test(name)) parts.push("кварц");
   else if (/\bboss\b|босс/i.test(name)) parts.push("кварц");
@@ -415,10 +539,13 @@ export function asksToConfirmModel(reply: string) {
 }
 
 function replyStatesIdentifiedWatch(reply: string, name: string) {
+  const materialOk = !hasConfirmedWatchMaterial(name)
+    || (/904L/i.test(reply) && /сафир|sapphire/i.test(reply));
+  const inventedMaterial = !hasConfirmedWatchMaterial(name) && /904L|сафир|sapphire/i.test(reply);
   return reply.includes(name)
     && /₮/.test(reply)
-    && /904L/i.test(reply)
-    && /сафир|sapphire/i.test(reply)
+    && materialOk
+    && !inventedMaterial
     && !asksToConfirmModel(reply)
     && !/эзэн/i.test(reply);
 }
@@ -457,7 +584,12 @@ function forcedStaffTurn(input: {
   if (customerExplicitlyWantsStaff(input.text)) return staff(summary, "human");
   if (asksUnconfirmedMovement(input.text, productHint(input))) return staff(summary);
   if (asksAuthenticity(input.text) || asksComplaint(input.text)) return staff(summary);
-  if (asksUnknownPurchase(input.text, input.catalog)) return staff(summary, "unknown_product");
+  if (asksPhotoOrVideo(input.text) || asksReturn(input.text) || asksExchange(input.text) || asksRefund(input.text) || asksPaymentDiscrepancy(input.text)) {
+    return staff(summary);
+  }
+  if (asksUnknownPurchase(input.text, input.catalog) && !isPhotoPurchase(input.text)) {
+    return staff(summary, "unknown_product");
+  }
   return null;
 }
 
@@ -474,8 +606,16 @@ function shouldAskWhichProduct(input: {
   return isGenericAdPrompt(input.text);
 }
 
-function groundedLatinReply(reply: string, catalog: BotProduct[]) {
+function groundedLatinReply(reply: string, catalog: BotProduct[], language: string) {
+  if (language !== "mn") return null;
   if (!customerWroteLatin(reply)) return null;
+  if (detectCustomerLanguage(reply) === "en") return null;
+  if (looksLikeEnglishReply(reply)) return null;
+  if (/(904L|gan|sapfir|shiltei|avtomat|delivery|free|stock|available|hurgelt|өнгө|хар|цэнхэр|ногоон|black|blue|green)/i.test(reply)) {
+    return null;
+  }
+  if (/(belen|baina)/i.test(reply) && !/\d+\s*k\b|\d{1,3},\d{3}\s*₮|\d{4,}\s*₮/i.test(reply)) return null;
+  if (reply.trim().split(/\s+/).length > 5) return null;
   const fallback = matchFallbackPrice(reply);
   if (!fallback) return ASK_WHICH_PRODUCT;
   const hits = searchCatalog(catalog, { query: fallback.label });
@@ -498,17 +638,133 @@ export function prematureClarification(input: {
   reply: string;
   catalog?: BotProduct[];
   hint?: string | null;
+  turns?: ConversationTurn[];
 }) {
   if (input.reply.trim() !== STAFF_LINE) return null;
   if (customerExplicitlyWantsStaff(input.text)) return null;
   if (isAgreedStaffCase(input.text, input.catalog ?? [], input.hint ?? null)) return null;
   if (photoIsIdentified(input.photoNote)) return null;
+  const language = replyLanguageForChat(input.text, input.turns ?? []);
   const named = watchNameFromPhotoNote(input.photoNote ?? null);
-  if (named) return `${named} байж магадгүй байна. Энэ мөн үү?`;
-  if (photoWasUnidentified(input.photoNote ?? null)) return ASK_PHOTO_MODEL;
-  if (isDanglingWatchReference(input.text)) return ASK_WHICH_WATCH;
-  if (isGenericAdPrompt(input.text) || isUnclearCustomerMessage(input.text)) return ASK_WHICH_PRODUCT;
+  if (named) {
+    return language === "mn"
+      ? `${named} байж магадгүй байна. Энэ мөн үү?`
+      : `This may be ${named}. Is that the model?`;
+  }
+  if (photoWasUnidentified(input.photoNote ?? null)) return askPhotoModelFor(language);
+  if (isDanglingWatchReference(input.text)) return askWhichWatchFor(language);
+  if (isGenericAdPrompt(input.text) || isUnclearCustomerMessage(input.text)) {
+    return askWhichProductFor(language, !chatAlreadyGreeted(input.turns ?? []));
+  }
   return null;
+}
+
+const TRANSLATE_SYSTEM = [
+  "Translate the shop reply into the target language.",
+  "Keep every product name, price, color, stock fact, delivery condition, payment condition, material, warranty, and number.",
+  "Do not add any fact that is not already in the reply.",
+  "Return JSON only: {\"reply\":\"...\"}.",
+].join(" ");
+
+function parseTranslatedReply(raw: string | null) {
+  const parsed = parseSellerJson(raw) ?? (() => {
+    const text = (raw ?? "").trim();
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start < 0 || end <= start) return null;
+    try {
+      const value = JSON.parse(text.slice(start, end + 1)) as { reply?: unknown };
+      return typeof value.reply === "string" ? { reply: value.reply, handoff: null, order: null } : null;
+    } catch {
+      return null;
+    }
+  })();
+  return parsed?.reply?.trim() ?? "";
+}
+
+function acceptedTranslation(original: string, translated: string, language: string, catalogNames: string[]) {
+  return Boolean(
+    translated
+    && preservedFacts(original, translated, catalogNames)
+    && !replyNeedsTranslation(translated, language as "mn"),
+  );
+}
+
+async function translateReplyWithModel(
+  reply: string,
+  language: string,
+  catalogNames: string[],
+  complete: ((request: { system: string; user: string }) => Promise<string | null>) | null,
+) {
+  const rewritten = rewriteReplyForLanguage(reply, language as "mn");
+  if (!replyNeedsTranslation(rewritten, language as "mn")) return rewritten;
+  if (complete) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const raw = await complete({
+          system: TRANSLATE_SYSTEM,
+          user: JSON.stringify({ translate: true, language, reply }),
+        });
+        const translated = parseTranslatedReply(raw);
+        if (acceptedTranslation(reply, translated, language, catalogNames)) return translated;
+      } catch (error) {
+        console.warn("[instagram] reply translation failed", error instanceof Error ? error.message : "error");
+      }
+    }
+  }
+  const deterministic = translateReplyDeterministically(reply, language as "mn", catalogNames)
+    ?? translateReplyDeterministically(rewritten, language as "mn", catalogNames);
+  if (deterministic && acceptedTranslation(reply, deterministic, language, catalogNames)) return deterministic;
+  return rewritten;
+}
+
+async function finishSellerReply(input: {
+  reply: string;
+  text: string;
+  turns: ConversationTurn[];
+  catalog: BotProduct[];
+  photoNote?: string | null;
+  context?: ConversationContext;
+  order: SellerOrder | null;
+  handoff: Handoff | null;
+  complete?: ((request: { system: string; user: string }) => Promise<string | null>) | null;
+}): Promise<SellerResult> {
+  const language = replyLanguageForChat(input.text, input.turns);
+  let reply = stripNameAndPaymentAsks(input.reply);
+  reply = stripUnconfirmedMaterial(reply, input);
+  if (reply !== STAFF_LINE && !input.handoff) {
+    reply = await translateReplyWithModel(
+      reply,
+      language,
+      input.catalog.map((product) => product.name),
+      input.complete ?? null,
+    );
+    if (
+      language === "mn"
+      && /[A-Za-z]/.test(reply)
+      && !/[А-Яа-яЁёӨөҮү]/.test(reply)
+      && (replyNeedsTranslation(reply, "mn") || looksLikeEnglishReply(reply))
+    ) {
+      return staff([input.photoNote, input.text].filter(Boolean).join("\n").slice(0, 300) || "зураг");
+    }
+  }
+  if (reply !== STAFF_LINE) {
+    reply = ensureOpeningGreeting(reply, language, input.turns);
+  }
+  const shaped = shapeCustomerReply({
+    reply,
+    text: input.text,
+    turns: input.turns,
+    order: input.order,
+    handoff: input.handoff,
+    language,
+  });
+  return {
+    reply: shaped.reply,
+    handoff: shaped.handoff,
+    order: input.order,
+    intent: shaped.handoff ? "handoff" : "availability",
+  };
 }
 
 function replaceBluntAsk(reply: string) {
@@ -550,13 +806,28 @@ export function shapeCustomerReply(input: {
   turns: ConversationTurn[];
   order: SellerOrder | null;
   handoff: Handoff | null;
+  language?: string;
 }) {
-  const reply = formatBareTugrik(input.reply);
+  const language = input.language ?? "mn";
+  const softAsk = language === "mn" ? SOFT_ORDER_CTA : orderAskFor(language as "en", false);
+  const directAsk = language === "mn" ? DIRECT_ADDRESS_ASK : orderAskFor(language as "en", true);
+  const siteLine = language === "mn" ? ORDER_SITE_LINE : orderSiteLineFor(language as "en", ORDER_WEBSITE);
+  let reply = formatBareTugrik(input.reply);
+  if (language !== "mn") {
+    reply = reply
+      .replaceAll(SOFT_ORDER_CTA, softAsk)
+      .replaceAll(DIRECT_ADDRESS_ASK, directAsk)
+      .replaceAll(ORDER_SITE_LINE, siteLine);
+  }
   if (reply.trim() === STAFF_LINE) return { reply, handoff: input.handoff };
   if (input.order?.phone && input.order.address) {
-    const stripped = stripOrderAsks(reply);
+    const stripped = stripOrderAsks(reply)
+      .replaceAll(softAsk, "")
+      .replaceAll(directAsk, "")
+      .replaceAll(siteLine, "")
+      .trim();
     return {
-      reply: stripped || "Баярлалаа, захиалгыг тань бүртгэлээ.",
+      reply: stripped || orderThanksFor(language as "mn"),
       handoff: input.handoff,
     };
   }
@@ -565,47 +836,123 @@ export function shapeCustomerReply(input: {
   const explicit = customerExplicitlyOrdering(input.text, input.turns);
   const sawPrice = customerAlreadySawPrice(input.turns);
   let next = explicit
-    ? reply.replaceAll(SOFT_ORDER_CTA, DIRECT_ADDRESS_ASK)
+    ? reply.replaceAll(softAsk, directAsk).replaceAll(SOFT_ORDER_CTA, DIRECT_ADDRESS_ASK)
     : replaceBluntAsk(reply);
+  if (language !== "mn") {
+    next = next.replaceAll(SOFT_ORDER_CTA, softAsk).replaceAll(DIRECT_ADDRESS_ASK, directAsk);
+  }
+  next = dedupeOrderAsks(next, softAsk, directAsk, explicit);
   if (!sawPrice && /₮/.test(next)) {
-    return { reply: stripOrderPitch(next), handoff: input.handoff };
+    return { reply: cleanReplyPunctuation(stripOrderPitch(removeOrderAsk(removeOrderAsk(next, softAsk, directAsk), directAsk, softAsk)).replaceAll(siteLine, "").trim()), handoff: input.handoff };
   }
   if (!sawPrice) {
-    const mentionsOrder = next.includes(SOFT_ORDER_CTA) || next.includes(DIRECT_ADDRESS_ASK);
+    const mentionsOrder = hasOrderAsk(next, softAsk, directAsk);
     if (mentionsOrder && !next.includes(ORDER_WEBSITE)) {
-      next = `${next.replace(/\s+$/, "")} ${ORDER_SITE_LINE}`;
+      next = `${ensureSentenceEnd(next, language)} ${siteLine}`;
     }
-    return { reply: next.replace(/\s{2,}/g, " ").trim(), handoff: input.handoff };
+    return { reply: cleanReplyPunctuation(next.replace(/\s{2,}/g, " ").trim()), handoff: input.handoff };
   }
-  if (explicit && !next.includes(DIRECT_ADDRESS_ASK)) {
-    next = `${next.replace(/[.\s]+$/, "")}. ${DIRECT_ADDRESS_ASK}`;
+  if (explicit && !hasOrderAsk(next, directAsk, DIRECT_ADDRESS_ASK)) {
+    next = appendOrderAsk(next, directAsk, language);
   }
-  if (!explicit && !next.includes(SOFT_ORDER_CTA)) {
-    next = `${next.replace(/[.\s]+$/, "")}. ${SOFT_ORDER_CTA}`;
+  if (!explicit && !hasOrderAsk(next, softAsk, SOFT_ORDER_CTA)) {
+    next = appendOrderAsk(next, softAsk, language);
   }
-  const mentionsOrder = next.includes(SOFT_ORDER_CTA) || next.includes(DIRECT_ADDRESS_ASK);
+  next = dedupeOrderAsks(next, softAsk, directAsk, explicit);
+  const mentionsOrder = hasOrderAsk(next, softAsk, directAsk);
   if (mentionsOrder && !next.includes(ORDER_WEBSITE)) {
-    next = `${next.replace(/\s+$/, "")} ${ORDER_SITE_LINE}`;
+    next = `${ensureSentenceEnd(next, language)} ${siteLine}`;
   }
-  return { reply: next.replace(/\s{2,}/g, " ").trim(), handoff: input.handoff };
+  return { reply: cleanReplyPunctuation(next.replace(/\s{2,}/g, " ").trim()), handoff: input.handoff };
 }
 
-function unclearWithoutModel(input: {
+function hasOrderAsk(reply: string, ...asks: string[]) {
+  return asks.some((ask) => reply.includes(ask))
+    || /хүргүүлэх хаяг,\s*утасны дугаараа үлдээ(?:гэ)?эрэй/i.test(reply)
+    || /delivery address and phone number/i.test(reply)
+    || /배송 주소와 전화번호/.test(reply);
+}
+
+function ensureSentenceEnd(reply: string, language: string) {
+  const trimmed = reply.replace(/\s+$/, "");
+  if (/[.!?。！？]$/.test(trimmed)) return trimmed;
+  return `${trimmed}${language === "zh" || language === "ja" ? "。" : "."}`;
+}
+
+function appendOrderAsk(reply: string, ask: string, language = "mn") {
+  const trimmed = reply.replace(/\s+$/, "");
+  if (/[?!？]$/.test(trimmed)) return `${trimmed} ${ask}`;
+  if (/[。]$/.test(trimmed)) return `${trimmed}${ask}`;
+  return `${ensureSentenceEnd(trimmed, language)} ${ask}`;
+}
+
+function dedupeOrderAsks(reply: string, softAsk: string, directAsk: string, explicit: boolean) {
+  let next = reply;
+  if (explicit) {
+    next = next
+      .replace(/Та захиалах бол\s+хүргүүлэх хаяг,\s*утасны дугаараа үлдээ(?:гэ)?эрэй\.?/gi, directAsk)
+      .replaceAll(softAsk, directAsk)
+      .replaceAll(SOFT_ORDER_CTA, DIRECT_ADDRESS_ASK);
+  }
+  if (hasStandaloneAsk(next, directAsk, softAsk) || hasStandaloneAsk(next, DIRECT_ADDRESS_ASK, SOFT_ORDER_CTA)) {
+    next = removeOrderAsk(next, softAsk, directAsk).replaceAll(SOFT_ORDER_CTA, "");
+  }
+  for (const ask of [softAsk, directAsk, SOFT_ORDER_CTA, DIRECT_ADDRESS_ASK]) {
+    while (next.includes(`${ask} ${ask}`)) next = next.replace(`${ask} ${ask}`, ask);
+  }
+  return next.replace(/\s{2,}/g, " ").trim();
+}
+
+function hasStandaloneAsk(reply: string, ask: string, container: string) {
+  if (!reply.includes(ask)) return false;
+  if (container.includes(ask)) return reply.replaceAll(container, "").includes(ask);
+  return true;
+}
+
+function removeOrderAsk(reply: string, ask: string, container: string) {
+  if (container.includes(ask) && reply.includes(container)) {
+    return reply.replaceAll(container, "\u0000").replaceAll(ask, "").replaceAll("\u0000", container);
+  }
+  return reply.replaceAll(ask, "");
+}
+
+function cleanReplyPunctuation(reply: string) {
+  return reply
+    .replace(/\?\./g, "?")
+    .replace(/!\./g, "!")
+    .replace(/。\./g, "。")
+    .replace(/。。+/g, "。");
+}
+
+async function unclearWithoutModel(input: {
   text: string;
   catalog: BotProduct[];
+  turns?: ConversationTurn[];
   photoNote?: string | null;
   context?: ConversationContext;
+  complete?: ((request: { system: string; user: string }) => Promise<string | null>) | null;
 }) {
   if (photoWasUnidentified(input.photoNote ?? null) && !input.text.trim()) {
-    return {
-      reply: ASK_PHOTO_MODEL,
-      handoff: null,
+    return await finishSellerReply({
+      reply: askPhotoModelFor(replyLanguageForChat(input.text, input.turns ?? [])),
+      complete: input.complete ?? null,
+      text: input.text,
+      turns: input.turns ?? [],
+      catalog: input.catalog,
+      photoNote: input.photoNote,
+      context: input.context,
       order: null,
-      intent: "availability",
-    } satisfies SellerResult;
+      handoff: null,
+    });
   }
-  if (shouldAskWhichProduct(input) || isUnclearCustomerMessage(input.text)) return askWhichProduct();
+  if (shouldAskWhichProduct(input) || isUnclearCustomerMessage(input.text)) {
+    return askWhichProduct(input.turns ?? [], input.text);
+  }
   return null;
+}
+
+function refundOrReturnDecision(reply: string) {
+  return /(буцааж өгнө|буцаалт хийнэ|refund(?:ed)?|мөнгө(?:ийг)? буцаа|солиод өгнө)/i.test(reply);
 }
 
 export async function runAiSellerTurn(input: {
@@ -618,22 +965,26 @@ export async function runAiSellerTurn(input: {
   complete: ((request: { system: string; user: string }) => Promise<string | null>) | null;
 }): Promise<SellerResult> {
   const summary = [input.photoNote, input.text].filter(Boolean).join("\n").slice(0, 300) || "зураг";
+  const turns = input.turns ?? [];
   const forced = forcedStaffTurn(input);
   if (forced) return forced;
-  if (shouldAskWhichProduct(input)) return askWhichProduct();
+  if (shouldAskWhichProduct(input)) return askWhichProduct(turns, input.text);
   const identifiedNow = directIntroFromPhoto(input.photoNote, input.catalog);
   if (!input.complete) {
     if (identifiedNow) {
-      const shaped = shapeCustomerReply({
+      return await finishSellerReply({
         reply: identifiedNow,
         text: input.text,
-        turns: input.turns ?? [],
+        turns,
+        catalog: input.catalog,
+        photoNote: input.photoNote,
+        context: input.context,
         order: null,
         handoff: null,
+        complete: input.complete,
       });
-      return { reply: shaped.reply, handoff: null, order: null, intent: "availability" };
     }
-    return unclearWithoutModel(input) ?? staff(summary);
+    return await unclearWithoutModel({ ...input, turns, complete: input.complete }) ?? staff(summary);
   }
   const knowledge = loadVaultKnowledge();
   const ownerExamples = input.ownerExamples ?? [];
@@ -653,23 +1004,26 @@ export async function runAiSellerTurn(input: {
     raw = await input.complete(request);
   } catch (error) {
     console.warn("[instagram] seller reply failed", error instanceof Error ? error.message : "error");
-    return unclearWithoutModel(input) ?? staff(summary);
+    return await unclearWithoutModel({ ...input, turns, complete: input.complete }) ?? staff(summary);
   }
   const parsed = parseSellerJson(raw);
   const identifiedReply = directIntroFromPhoto(input.photoNote, input.catalog);
   const identifiedName = watchNameFromPhotoNote(input.photoNote ?? null);
   if (!parsed) {
     if (identifiedReply) {
-      const shaped = shapeCustomerReply({
+      return await finishSellerReply({
         reply: identifiedReply,
         text: input.text,
-        turns: input.turns ?? [],
+        turns,
+        catalog: input.catalog,
+        photoNote: input.photoNote,
+        context: input.context,
         order: null,
         handoff: null,
+        complete: input.complete,
       });
-      return { reply: shaped.reply, handoff: null, order: null, intent: "availability" };
     }
-    return unclearWithoutModel(input) ?? staff(summary);
+    return await unclearWithoutModel({ ...input, turns, complete: input.complete }) ?? staff(summary);
   }
   const allowed = allowedPrices(knowledge, input.catalog);
   const modelReply = expandAllowedThousands(parsed.reply, allowed);
@@ -682,27 +1036,35 @@ export async function runAiSellerTurn(input: {
     && replyStatesIdentifiedWatch(formatted, identifiedName),
   );
   if (identifiedReply && !modelCoversWatch) {
-    const shaped = shapeCustomerReply({
+    return await finishSellerReply({
       reply: identifiedReply,
       text: input.text,
-      turns: input.turns ?? [],
+      turns,
+      catalog: input.catalog,
+      photoNote: input.photoNote,
+      context: input.context,
       order: null,
       handoff: null,
+      complete: input.complete,
     });
-    return { reply: shaped.reply, handoff: null, order: null, intent: "availability" };
   }
   if (blocked) return blocked;
-  const latin = groundedLatinReply(modelReply, input.catalog);
+  if (refundOrReturnDecision(modelReply)) return staff(summary);
+  const language = replyLanguageForChat(input.text, turns);
+  const latin = groundedLatinReply(modelReply, input.catalog, language);
   if (latin) {
-    if (latin === ASK_WHICH_PRODUCT) return askWhichProduct();
-    const shaped = shapeCustomerReply({
+    if (latin === ASK_WHICH_PRODUCT) return askWhichProduct(turns, input.text);
+    return await finishSellerReply({
       reply: latin,
       text: input.text,
-      turns: input.turns ?? [],
+      turns,
+      catalog: input.catalog,
+      photoNote: input.photoNote,
+      context: input.context,
       order: null,
       handoff: null,
+      complete: input.complete,
     });
-    return { reply: shaped.reply, handoff: null, order: null, intent: "availability" };
   }
   const hint = productHint(input);
   const clarification = prematureClarification({
@@ -711,14 +1073,25 @@ export async function runAiSellerTurn(input: {
     reply: modelReply,
     catalog: input.catalog,
     hint,
+    turns,
   });
   if (clarification) {
-    return { reply: clarification, handoff: null, order: null, intent: "availability" };
+    return await finishSellerReply({
+      reply: clarification,
+      text: input.text,
+      turns,
+      catalog: input.catalog,
+      photoNote: input.photoNote,
+      context: input.context,
+      order: null,
+      handoff: null,
+      complete: input.complete,
+    });
   }
   let handoff = parsed.handoff;
   const order = parsed.order;
   if ((isUnclearCustomerMessage(input.text) || isGenericAdPrompt(input.text)) && handoff && !isAgreedStaffCase(input.text, input.catalog, hint)) {
-    return askWhichProduct();
+    return askWhichProduct(turns, input.text);
   }
   if (order?.phone && order.address) {
     const note = [
@@ -731,19 +1104,17 @@ export async function runAiSellerTurn(input: {
     handoff = { reason: "manual_order", summary: note.slice(0, 300) };
   }
   if (modelReply === STAFF_LINE && !handoff) handoff = { reason: "unanswered", summary };
-  const shaped = shapeCustomerReply({
+  return await finishSellerReply({
     reply: modelReply,
     text: input.text,
-    turns: input.turns ?? [],
+    turns,
+    catalog: input.catalog,
+    photoNote: input.photoNote,
+    context: input.context,
     order,
     handoff,
+    complete: input.complete,
   });
-  return {
-    reply: shaped.reply,
-    handoff: shaped.handoff,
-    order,
-    intent: shaped.handoff ? "handoff" : "availability",
-  };
 }
 
 export { SELLER_TEMPERATURE };

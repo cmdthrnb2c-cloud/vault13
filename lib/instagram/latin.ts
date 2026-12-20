@@ -2,6 +2,30 @@ import { FALLBACK_PRICES, KEEP_LATIN_WORDS, PREORDER_WATCHES, STORE_FACTS } from
 
 // Whole-word exceptions. A character map turns "bgaa" into "бгаа" and "huntei" into "хунтэй".
 const WORD_MAP: Record<string, string> = {
+  gan: "ган",
+  sapfir: "сапфир",
+  shiltei: "шилтэй",
+  shil: "шил",
+  avtomat: "автомат",
+  kvarts: "кварц",
+  hot: "хот",
+  dotor: "дотор",
+  unegui: "үнэгүй",
+  unequi: "үнэгүй",
+  uldeegeerei: "үлдээгээрэй",
+  uldegeerei: "үлдээгээрэй",
+  utasaa: "утасаа",
+  utas: "утас",
+  hayag: "хаяг",
+  hayaq: "хаяг",
+  hurgvvleh: "хүргүүлэх",
+  hurgvvlekh: "хүргүүлэх",
+  oron: "орон",
+  nutag: "нутаг",
+  hariultsagch: "харилцагч",
+  hariltsagch: "харилцагч",
+  tulnu: "төлнө",
+  tulna: "төлнө",
   belen: "бэлэн",
   beleng: "бэлэн",
   ymr: "ямар",
@@ -10,6 +34,10 @@ const WORD_MAP: Record<string, string> = {
   bn: "байна",
   bna: "байна",
   baina: "байна",
+  bayna: "байна",
+  bolno: "болно",
+  uu: "уу",
+  zahialakh: "захиалах",
   bainaa: "байна",
   bnu: "байна уу",
   hed: "хэд",
@@ -211,6 +239,35 @@ function mapToken(token: string) {
   if (PRESERVE.has(key)) return key;
   if (/^[a-z]+$/.test(key)) return transliterate(key);
   return token;
+}
+
+export function knownLatinMongolian(token: string) {
+  return WORD_MAP[token.toLowerCase()] ?? null;
+}
+
+const BRAND_LATIN = new Set([
+  ...STORE_FACTS.flatMap((fact) => fact.aliases.filter((alias) => /^[a-z0-9]+$/i.test(alias))),
+  ...FALLBACK_PRICES.flatMap((item) => item.aliases.map((alias) => alias.text).filter((alias) => /^[a-z0-9]+$/i.test(alias))),
+  ...PREORDER_WATCHES.flatMap((item) => item.aliases.filter((alias) => /^[a-z0-9]+$/i.test(alias))),
+  ...KEEP_LATIN_WORDS,
+  "seiko", "sports", "julius", "omega", "seamaster", "diver", "tissot", "prx", "rolex", "casio", "tomi", "boss",
+]);
+
+export function isBrandLatinToken(token: string) {
+  return BRAND_LATIN.has(token.toLowerCase());
+}
+
+export function convertLatinMongolianReply(reply: string) {
+  return reply.replace(/\b[A-Za-z]+\b/g, (word) => {
+    const key = word.toLowerCase();
+    if (WORD_MAP[key]) {
+      const mapped = WORD_MAP[key];
+      return /^[A-Z]/.test(word) ? mapped.charAt(0).toUpperCase() + mapped.slice(1) : mapped;
+    }
+    if (PRESERVE.has(key) || /^[A-Z]/.test(word)) return word;
+    if (/^[a-z]+$/.test(key)) return transliterate(key);
+    return word;
+  });
 }
 
 export function customerWroteLatin(value: string) {

@@ -49,6 +49,12 @@ describe("AI seller replies", () => {
     expect(knowledge).toContain("Do not ask \"байж магадгүй\"");
     expect(knowledge).toContain("https://vault13-six.vercel.app/watches");
     expect(knowledge).not.toContain("vault13-production.up.railway.app");
+    expect(knowledge).toContain("Customer-service guidelines (owner, 2026-12-20)");
+    expect(knowledge).toContain("Trust > Short-term Sales");
+    expect(knowledge).toContain("Confirmed watch models (Rolex models, Tissot PRX, Omega, Casio, TOMI, BOSS): 904L steel + sapphire glass.");
+    expect(knowledge).toContain("Do not automatically apply 904L or sapphire to a new or unconfirmed product.");
+    expect(system).toContain("Customer-service guidelines (owner, 2026-12-20)");
+    expect(system).toContain("Default language is Mongolian Cyrillic");
     const user = sellerUserPayload({
       text: "Ямар механизмтай вэ?",
       turns: [
@@ -203,7 +209,8 @@ describe("AI seller replies", () => {
         handoff: { reason: "unanswered" },
       }),
     });
-    expect(turn.reply).toBe(ASK_WHICH_WATCH);
+    expect(turn.reply).toContain(ASK_WHICH_WATCH);
+    expect(turn.reply.startsWith("Сайн байна уу")).toBe(true);
     expect(turn.reply).not.toContain("ажилтантай холболоо");
     expect(turn.handoff).toBeNull();
   });
@@ -218,7 +225,8 @@ describe("AI seller replies", () => {
         handoff: { reason: "unanswered" },
       }),
     });
-    expect(turn.reply).toBe(ASK_PHOTO_MODEL);
+    expect(turn.reply).toContain(ASK_PHOTO_MODEL);
+    expect(turn.reply.startsWith("Сайн байна уу")).toBe(true);
     expect(turn.handoff).toBeNull();
   });
 });
@@ -278,8 +286,9 @@ describe("recognized watch photos", () => {
         order: null,
       }),
     });
-    expect(turn.reply).toBe(directWatchIntro(pepsi.name, pepsi.price));
-    expect(turn.reply.startsWith("Rolex GMT-Master II Pepsi")).toBe(true);
+    expect(turn.reply).toContain("Сайн байна уу");
+    expect(turn.reply).toContain(directWatchIntro(pepsi.name, pepsi.price));
+    expect(turn.reply).toContain("Rolex GMT-Master II Pepsi");
     expect(turn.reply).toContain("904L ган");
     expect(turn.reply).toContain("сафир шил");
     expect(turn.reply).toContain("хот дотор үнэгүй хүргэлт");
