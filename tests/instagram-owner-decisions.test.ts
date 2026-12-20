@@ -1302,5 +1302,31 @@ describe("owner decisions for the Instagram reply bot", () => {
     expect(latin.reply).toContain("Omega Seamaster Diver 300M");
     expect(latin.reply).toMatch(/бэлэн байна/);
     expect(latin.handoff).toBeNull();
+
+    for (const reply of ["Tiim.", "Za", "Bayrlalaa."]) {
+      const kept = await runAiSellerTurn({
+        text: "тийм үү",
+        catalog: [omega],
+        turns,
+        complete: failingComplete(reply),
+      });
+      expect(kept.reply).toBe("Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?");
+      expect(kept.handoff).toBeNull();
+    }
+
+    for (const reply of ["Yep", "Of course"]) {
+      const turn = await runAiSellerTurn({
+        text: "тийм үү",
+        catalog: [omega],
+        turns,
+        complete: failingComplete(reply),
+      });
+      expect(turn.reply).not.toBe("Та аль загварын бүтээгдэхүүн сонирхож байгаа вэ?");
+      expect(turn.reply).not.toMatch(new RegExp(reply.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
+      expect(
+        turn.reply === STAFF_HANDOFF
+        || /[А-Яа-яӨөҮү]/.test(turn.reply),
+      ).toBe(true);
+    }
   });
 });

@@ -241,6 +241,18 @@ export function knownLatinMongolian(token: string) {
   return WORD_MAP[token.toLowerCase()] ?? null;
 }
 
+const BRAND_LATIN = new Set([
+  ...STORE_FACTS.flatMap((fact) => fact.aliases.filter((alias) => /^[a-z0-9]+$/i.test(alias))),
+  ...FALLBACK_PRICES.flatMap((item) => item.aliases.map((alias) => alias.text).filter((alias) => /^[a-z0-9]+$/i.test(alias))),
+  ...PREORDER_WATCHES.flatMap((item) => item.aliases.filter((alias) => /^[a-z0-9]+$/i.test(alias))),
+  ...KEEP_LATIN_WORDS,
+  "seiko", "sports", "julius", "omega", "seamaster", "diver", "tissot", "prx", "rolex", "casio", "tomi", "boss",
+]);
+
+export function isBrandLatinToken(token: string) {
+  return BRAND_LATIN.has(token.toLowerCase());
+}
+
 export function convertLatinMongolianReply(reply: string) {
   return reply.replace(/\b[A-Za-z]+\b/g, (word) => {
     const key = word.toLowerCase();

@@ -1,4 +1,4 @@
-import { convertLatinMongolianReply, customerWroteLatin, normalizeCustomerText } from "@/lib/instagram/latin";
+import { convertLatinMongolianReply, customerWroteLatin, isBrandLatinToken, normalizeCustomerText } from "@/lib/instagram/latin";
 import type { ConversationTurn } from "@/lib/instagram/types";
 
 export type CustomerLanguage = "mn" | "en" | "ru" | "ko" | "zh" | "ja" | "other";
@@ -149,6 +149,7 @@ export function replyLooksLike(language: CustomerLanguage, reply: string) {
     if (looksLikeLatinMongolianReply(reply) || isLatinMongolian(reply)) {
       return !tokens(reply).some((word) => ENGLISH_MARKERS.has(word));
     }
+    if (looksLikeEnglishReply(reply)) return false;
     if (tokens(reply).some((word) => ENGLISH_MARKERS.has(word) || SHORT_ENGLISH_REPLIES.has(word))) return false;
     return !/\b(the|is|are|and|for|with|you|can|has|have|delivery|payment|stock|free|card|cash|warranty|year|yes|ok|okay|sure)\b/i.test(reply);
   }
@@ -204,8 +205,33 @@ const ENGLISH_SHOP_PHRASES: [RegExp, string][] = [
 function looksLikeLatinMongolianReply(reply: string) {
   if (/[А-Яа-яЁёӨөҮү]/.test(reply)) return false;
   const words = tokens(reply);
-  return words.some((word) => MONGOLIAN_LATIN_MARKERS.has(word) || LATIN_MN_WORDS.has(word) || LATIN_REPLY_WORDS.has(word));
+  return words.some((word) => (
+    MONGOLIAN_LATIN_MARKERS.has(word)
+    || LATIN_MN_WORDS.has(word)
+    || LATIN_REPLY_WORDS.has(word)
+    || LATIN_MONGOLIAN_SHORT.has(word)
+  ));
 }
+
+const LATIN_MONGOLIAN_SHORT = new Set(["za", "bayrlalaa", "bayarlaa", "bayrlala", "tiim", "tiimee"]);
+
+export function looksLikeEnglishReply(reply: string) {
+  if (/[А-Яа-яЁёӨөҮү\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]/.test(reply)) return false;
+  if (looksLikeLatinMongolianReply(reply) || isLatinMongolian(reply)) return false;
+  const words = tokens(reply);
+  if (words.length === 0) return false;
+  if (words.every((word) => /^[0-9]+[a-z]*$/i.test(word) || isBrandLatinToken(word))) return false;
+  if (words.some((word) => ENGLISH_MARKERS.has(word) || SHORT_ENGLISH_REPLIES.has(word) || ENGLISH_FUNCTION_WORDS.has(word))) {
+    return true;
+  }
+  return words.length <= 4
+    && words.every((word) => /^[a-z]+$/i.test(word))
+    && !words.every((word) => isBrandLatinToken(word));
+}
+
+const ENGLISH_FUNCTION_WORDS = new Set([
+  "of", "the", "a", "an", "to", "for", "and", "or", "in", "on", "at", "is", "are", "be", "it", "this", "that",
+]);
 
 const LATIN_REPLY_WORDS = new Set([
   "hot", "dotor", "unegui", "hurgelt", "belen", "baina", "uldeegeerei", "utasaa",
