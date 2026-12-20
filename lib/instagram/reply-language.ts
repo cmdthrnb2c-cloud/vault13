@@ -5,6 +5,7 @@ export type CustomerLanguage = "mn" | "en" | "ru" | "ko" | "zh" | "ja" | "other"
 
 const ENGLISH_MARKERS = new Set([
   "the", "is", "are", "am", "was", "were", "you", "your", "yours", "have", "has", "had",
+  "year", "years", "warranty", "comes", "made", "accept", "only", "sold", "out", "pay", "cash", "card",
   "what", "which", "who", "whom", "whose", "how", "much", "many", "please", "can", "could",
   "would", "should", "do", "does", "did", "this", "that", "these", "those", "with", "from",
   "for", "and", "or", "but", "not", "want", "need", "like", "about", "more", "info",
@@ -145,8 +146,11 @@ export function orderThanksFor(language: CustomerLanguage) {
 export function replyLooksLike(language: CustomerLanguage, reply: string) {
   if (language === "mn") {
     if (/[А-Яа-яЁёӨөҮү]/.test(reply)) return true;
-    if (isLatinMongolian(reply) && !tokens(reply).some((word) => ENGLISH_MARKERS.has(word))) return true;
-    return !/\b(the|is|are|and|for|with|you|can|delivery|payment|stock|free|card|cash)\b/i.test(reply);
+    if (looksLikeLatinMongolianReply(reply) || isLatinMongolian(reply)) {
+      return !tokens(reply).some((word) => ENGLISH_MARKERS.has(word));
+    }
+    if (tokens(reply).some((word) => ENGLISH_MARKERS.has(word))) return false;
+    return !/\b(the|is|are|and|for|with|you|can|has|have|delivery|payment|stock|free|card|cash|warranty|year)\b/i.test(reply);
   }
   if (language === "en") return /[A-Za-z]/.test(reply) && !/[А-Яа-яЁёӨөҮү\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]/.test(reply);
   if (language === "ru") return /[А-Яа-яЁё]/.test(reply);
@@ -227,7 +231,7 @@ const FACT_GROUPS: { source: RegExp; kept: RegExp }[] = [
   { source: /\bdelivery\b|хүргэлт/i, kept: /\bdelivery\b|хүргэлт|배송|достав|配送/i },
   { source: /\bfree\b|үнэгүй/i, kept: /\bfree\b|үнэгүй|무료|бесплат|免费|無料/i },
   { source: /\bcountryside\b|орон нутаг/i, kept: /\bcountryside\b|орон нут|지방|сельск|外地|地方/i },
-  { source: /\bcargo\b|ачаа/i, kept: /\bcargo\b|ачаа|운임|груз|运费|運賃/i },
+  { source: /\bcargo\b|ачаа/i, kept: /\bcargo\b|ачаа|운임|화물|груз|运费|送料|運賃/i },
   { source: /\bcash\b|бэлнээр|бэлэн мөнгө/i, kept: /\bcash\b|бэлнээр|бэлэн мөнгө|현금|наличн|现金|現金/i },
   { source: /\bcard\b|карт/i, kept: /\bcard\b|карт|카드|刷卡|カード/i },
   { source: /904L/i, kept: /904L/i },
@@ -255,8 +259,14 @@ export function preservedFacts(original: string, translated: string, catalogName
   if (originalOut && translatedIn) return false;
   const originalPaid = /(pays the cargo|customer pays|paid by the customer|харилцагч төлнө)/i.test(original);
   const translatedFreeOnly = /(free|үнэгүй|무료|免费|無料)/i.test(translated)
-    && !/(pays|paid|төлнө|부담|客户|お客様負担)/i.test(translated);
+    && !/(pays|paid|төлнө|부담|顾客|客户|お客様負担)/i.test(translated);
   if (originalPaid && translatedFreeOnly) return false;
+  const originalCash = /\bcash\b|бэлнээр|бэлэн мөнгө/i.test(original);
+  const originalCard = /\bcard\b|карт/i.test(original);
+  const translatedCash = /\bcash\b|бэлнээр|бэлэн мөнгө|현금|наличн|现金|現金/i.test(translated);
+  const translatedCard = /\bcard\b|карт|카드|刷卡|カード/i.test(translated);
+  if (originalCash && !originalCard && translatedCard) return false;
+  if (originalCard && !originalCash && translatedCash) return false;
   return true;
 }
 
@@ -265,6 +275,9 @@ type ReplyFacts = {
   price: string | null;
   colors: string[];
   stock: "in" | "out" | null;
+  soldOutColors: string[];
+  cash: boolean;
+  card: boolean;
   payment: boolean;
   cityFree: boolean;
   countrysidePaid: boolean;
@@ -282,17 +295,30 @@ function extractReplyFacts(reply: string, catalogNames: string[]): ReplyFacts {
     ["green", "ногоон", "초록"],
     ["white", "цагаан", "흰"],
   ].flatMap(([en, mn, ko]) => new RegExp(`\\b${en}\\b|${mn}|${ko}`, "i").test(reply) ? [en] : []);
-  const stock = /\b(?:out of stock|not available|unavailable|sold out)\b|бэлэн биш|дууссан/i.test(reply)
+  const soldOutColors = [
+    ["black", "хар"],
+    ["blue", "цэнхэр"],
+    ["green", "ногоон"],
+    ["white", "цагаан"],
+  ].flatMap(([en, mn]) => new RegExp(`(?:\\b${en}\\b|${mn}).{0,16}(?:sold out|out of stock|дууссан)|(?:sold out|out of stock|дууссан).{0,16}(?:\\b${en}\\b|${mn})`, "i").test(reply) ? [en] : []);
+  const productOut = /\b(?:out of stock|not available|unavailable)\b|бэлэн биш/i.test(reply)
+    || (/\bsold out\b|дууссан/i.test(reply) && soldOutColors.length === 0);
+  const stock = productOut
     ? "out"
     : /\b(?:in stock|available)\b|бэлэн(?!ээр| биш)/i.test(reply)
       ? "in"
       : null;
+  const cash = /\bcash\b|бэлнээр|бэлэн мөнгө/i.test(reply);
+  const card = /\bcard\b|карт/i.test(reply);
   return {
     product,
     price,
     colors,
     stock,
-    payment: /\b(?:pay|payment|cash|card)\b|бэлнээр|карт|хүргэлт дээр/i.test(reply),
+    soldOutColors,
+    cash,
+    card,
+    payment: cash || card || /\b(?:pay|payment)\b|хүргэлт дээр/i.test(reply),
     cityFree: (/\bcity\b|хот дотор/i.test(reply) && /\bfree\b|үнэгүй/i.test(reply))
       || /delivery in the city is free|хот дотор хүргэлт үнэгүй/i.test(reply),
     countrysidePaid: /\bcountryside\b|орон нут|cargo fee|ачаа/i.test(reply),
@@ -318,11 +344,26 @@ export function translateReplyDeterministically(reply: string, language: Custome
   const colors = facts.colors.map((color) => COLOR_WORDS[language][color]).filter(Boolean);
   const name = facts.product;
 
-  if (facts.payment && language === "mn") sentences.push("Хүргэлт дээр бэлнээр эсвэл картаар төлж болно.");
-  if (facts.payment && language === "ko") sentences.push("결제는 배송 시 현금 또는 카드로 할 수 있습니다.");
-  if (facts.payment && language === "en") sentences.push("You can pay on delivery by cash or card.");
-  if (facts.payment && language === "zh") sentences.push("货到付款，可现金或刷卡。");
-  if (facts.payment && language === "ja") sentences.push("配達時に現金またはカードで支払えます。");
+  if (facts.payment) {
+    const cash = facts.cash;
+    const card = facts.card;
+    if (language === "mn" && cash && card) sentences.push("Хүргэлт дээр бэлнээр эсвэл картаар төлж болно.");
+    else if (language === "mn" && cash) sentences.push("Хүргэлт дээр бэлнээр төлнө.");
+    else if (language === "mn" && card) sentences.push("Зөвхөн картаар төлнө.");
+    else if (language === "ko" && cash && card) sentences.push("결제는 배송 시 현금 또는 카드로 할 수 있습니다.");
+    else if (language === "ko" && cash) sentences.push("배송 시 현금으로 결제합니다.");
+    else if (language === "ko" && card) sentences.push("카드로만 결제합니다.");
+    else if (language === "en" && cash && card) sentences.push("You can pay on delivery by cash or card.");
+    else if (language === "en" && cash) sentences.push("Payment is made on delivery in cash.");
+    else if (language === "en" && card) sentences.push("We accept card payment only.");
+    else if (language === "zh" && cash && card) sentences.push("货到付款，可现金或刷卡。");
+    else if (language === "zh" && cash) sentences.push("货到付款，仅收现金。");
+    else if (language === "zh" && card) sentences.push("仅接受刷卡。");
+    else if (language === "ja" && cash && card) sentences.push("配達時に現金またはカードで支払えます。");
+    else if (language === "ja" && cash) sentences.push("配達時に現金で支払います。");
+    else if (language === "ja" && card) sentences.push("カード払いのみです。");
+    else return null;
+  }
 
   if (facts.cityFree && language === "mn") sentences.push("Хот дотор хүргэлт үнэгүй.");
   if (facts.cityFree && language === "ko") sentences.push("시내 배송은 무료입니다.");
@@ -341,8 +382,17 @@ export function translateReplyDeterministically(reply: string, language: Custome
   if (name && colors.length > 0 && language === "zh") sentences.push(`${name} 有${colors.join("、")}。`);
   if (name && colors.length > 0 && language === "ja") sentences.push(`${name} は${colors.join("、")}があります。`);
 
+  for (const color of facts.soldOutColors) {
+    const label = COLOR_WORDS[language][color];
+    if (language === "mn") sentences.push(`${label} дууссан.`);
+    if (language === "ko") sentences.push(`${label} 색상은 품절입니다.`);
+    if (language === "en") sentences.push(`${color} is sold out.`);
+    if (language === "zh") sentences.push(`${label}已售罄。`);
+    if (language === "ja") sentences.push(`${label}は売り切れです。`);
+  }
+
   if (name && facts.stock === "in" && language === "mn") {
-    sentences.push(facts.colors.includes("black") ? "Хар нь бэлэн." : `${name} бэлэн байна.`);
+    sentences.push(facts.colors.includes("black") && facts.soldOutColors.length === 0 ? "Хар нь бэлэн." : `${name} бэлэн байна.`);
   }
   if (name && facts.stock === "out" && language === "mn") sentences.push(`${name} бэлэн биш.`);
   if (name && facts.stock === "in" && language === "ko") sentences.push(`${name} 재고가 있습니다.`);

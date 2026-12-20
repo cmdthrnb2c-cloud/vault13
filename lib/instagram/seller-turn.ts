@@ -612,6 +612,7 @@ function groundedLatinReply(reply: string, catalog: BotProduct[], language: stri
   if (/(904L|gan|sapfir|shiltei|avtomat|delivery|free|stock|available|hurgelt|өнгө|хар|цэнхэр|ногоон|black|blue|green)/i.test(reply)) {
     return null;
   }
+  if (/(belen|baina)/i.test(reply) && !/\d+\s*k\b|\d{1,3},\d{3}\s*₮|\d{4,}\s*₮/i.test(reply)) return null;
   if (reply.trim().split(/\s+/).length > 5) return null;
   const fallback = matchFallbackPrice(reply);
   if (!fallback) return ASK_WHICH_PRODUCT;
@@ -832,7 +833,7 @@ export function shapeCustomerReply(input: {
   }
   next = dedupeOrderAsks(next, softAsk, directAsk, explicit);
   if (!sawPrice && /₮/.test(next)) {
-    return { reply: cleanReplyPunctuation(stripOrderPitch(next).replaceAll(softAsk, "").replaceAll(directAsk, "").replaceAll(siteLine, "").trim()), handoff: input.handoff };
+    return { reply: cleanReplyPunctuation(stripOrderPitch(removeOrderAsk(removeOrderAsk(next, softAsk, directAsk), directAsk, softAsk)).replaceAll(siteLine, "").trim()), handoff: input.handoff };
   }
   if (!sawPrice) {
     const mentionsOrder = hasOrderAsk(next, softAsk, directAsk);
@@ -876,13 +877,26 @@ function dedupeOrderAsks(reply: string, softAsk: string, directAsk: string, expl
       .replaceAll(softAsk, directAsk)
       .replaceAll(SOFT_ORDER_CTA, DIRECT_ADDRESS_ASK);
   }
-  if (next.includes(directAsk) || next.includes(DIRECT_ADDRESS_ASK)) {
-    next = next.replaceAll(softAsk, "").replaceAll(SOFT_ORDER_CTA, "");
+  if (hasStandaloneAsk(next, directAsk, softAsk) || hasStandaloneAsk(next, DIRECT_ADDRESS_ASK, SOFT_ORDER_CTA)) {
+    next = removeOrderAsk(next, softAsk, directAsk).replaceAll(SOFT_ORDER_CTA, "");
   }
   for (const ask of [softAsk, directAsk, SOFT_ORDER_CTA, DIRECT_ADDRESS_ASK]) {
     while (next.includes(`${ask} ${ask}`)) next = next.replace(`${ask} ${ask}`, ask);
   }
   return next.replace(/\s{2,}/g, " ").trim();
+}
+
+function hasStandaloneAsk(reply: string, ask: string, container: string) {
+  if (!reply.includes(ask)) return false;
+  if (container.includes(ask)) return reply.replaceAll(container, "").includes(ask);
+  return true;
+}
+
+function removeOrderAsk(reply: string, ask: string, container: string) {
+  if (container.includes(ask) && reply.includes(container)) {
+    return reply.replaceAll(container, "\u0000").replaceAll(ask, "").replaceAll("\u0000", container);
+  }
+  return reply.replaceAll(ask, "");
 }
 
 function cleanReplyPunctuation(reply: string) {

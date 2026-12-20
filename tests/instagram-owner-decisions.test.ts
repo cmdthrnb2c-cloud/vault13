@@ -7,7 +7,10 @@ import {
   detectCustomerLanguage,
   preservedFacts,
   replyLanguageForChat,
+  replyNeedsTranslation,
+  translateReplyDeterministically,
 } from "@/lib/instagram/reply-language";
+import { convertLatinMongolianReply } from "@/lib/instagram/latin";
 import {
   confirmedWatchBlurb,
   directWatchIntro,
@@ -1009,5 +1012,105 @@ describe("owner decisions for the Instagram reply bot", () => {
     });
     expect(colorAsk.reply).toContain("Ямар өнгөөр авах вэ?");
     expect(colorAsk.reply).not.toContain("Ямар өнгөөр авах вэ?.");
+  });
+
+  it("keeps the switched-language order sentence after the price was shown", async () => {
+    const cases = [
+      {
+        first: "가격이 얼마인가요?",
+        second: "재고 있나요?",
+        reply: "Omega Seamaster Diver 300M 재고가 있습니다.",
+        ask: "주문하시려면 배송 주소와 전화번호를 남겨 주세요.",
+        site: "여기에서 주문할 수도 있습니다:",
+      },
+      {
+        first: "多少钱？",
+        second: "有货吗？",
+        reply: "Omega Seamaster Diver 300M 有货。",
+        ask: "如果要订购，请留下送货地址和电话号码。",
+        site: "也可以在这里订购：",
+      },
+      {
+        first: "いくらですか？",
+        second: "在庫はありますか？",
+        reply: "Omega Seamaster Diver 300M は在庫があります。",
+        ask: "注文する場合は、配送先住所と電話番号を残してください。",
+        site: "こちらからも注文できます:",
+      },
+    ] as const;
+    for (const item of cases) {
+      const turn = await runAiSellerTurn({
+        text: item.second,
+        turns: [
+          { role: "customer", text: item.first },
+          { role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." },
+        ],
+        catalog: [omega],
+        complete: async () => JSON.stringify({ reply: item.reply, handoff: null }),
+      });
+      expect(turn.reply).toContain(item.ask);
+      expect(turn.reply).toContain(item.site);
+      expect(turn.reply).toContain("https://vault13-six.vercel.app/watches");
+    }
+  });
+
+  it("keeps brand names in Latin and translates English warranty replies", async () => {
+    expect(convertLatinMongolianReply("Seiko 5 Sports belen baina")).toBe("Seiko 5 Sports бэлэн байна");
+    expect(convertLatinMongolianReply("Julius belen baina")).toBe("Julius бэлэн байна");
+    expect(convertLatinMongolianReply("Hot dotor hurgelt unegui.")).toBe("Хот дотор хүргэлт үнэгүй.");
+
+    const seikoReply = await runAiSellerTurn({
+      text: "Seiko бэлэн үү",
+      catalog: [seiko],
+      turns: [{ role: "bot", text: "Сайн байна уу." }],
+      complete: async () => JSON.stringify({ reply: "Seiko 5 Sports belen baina", handoff: null }),
+    });
+    expect(seikoReply.reply).toContain("Seiko 5 Sports");
+    expect(seikoReply.reply).toMatch(/бэлэн байна/);
+    expect(seikoReply.reply).not.toMatch(/Сэйко|Спорц/);
+
+    expect(replyNeedsTranslation("Omega Seamaster Diver 300M has a 1 year warranty.", "mn")).toBe(true);
+    const warranty = await runAiSellerTurn({
+      text: "баталгаа хэд вэ",
+      catalog: [omega],
+      turns: [{ role: "bot", text: "Сайн байна уу." }],
+      complete: async (request) => {
+        const payload = JSON.parse(request.user) as { translate?: boolean };
+        if (payload.translate) return null;
+        return JSON.stringify({
+          reply: "Omega Seamaster Diver 300M has a 1 year warranty.",
+          handoff: null,
+        });
+      },
+    });
+    expect(warranty.reply).toContain("Omega Seamaster Diver 300M");
+    expect(warranty.reply).toMatch(/1 жилийн баталгаатай/);
+    expect(warranty.reply).not.toMatch(/has a 1 year warranty/);
+  });
+
+  it("keeps payment methods, sold-out colors, and foreign delivery fallbacks exact", async () => {
+    const cashOnly = translateReplyDeterministically("Payment is made on delivery in cash.", "mn");
+    expect(cashOnly).toMatch(/бэлнээр/);
+    expect(cashOnly).not.toMatch(/карт/);
+
+    const cardOnly = translateReplyDeterministically("We accept card payment only.", "mn");
+    expect(cardOnly).toMatch(/карт/);
+    expect(cardOnly).not.toMatch(/бэлнээр|бэлэн/);
+
+    const soldOut = translateReplyDeterministically(
+      "Omega Seamaster Diver 300M comes in black and blue, blue is sold out.",
+      "mn",
+      [omega.name],
+    );
+    expect(soldOut).toContain("Omega Seamaster Diver 300M");
+    expect(soldOut).toMatch(/хар/);
+    expect(soldOut).toMatch(/цэнхэр/);
+    expect(soldOut).toMatch(/дууссан|sold out/);
+    expect(soldOut).not.toMatch(/Omega Seamaster Diver 300M бэлэн биш/);
+
+    const delivery = "Delivery in the city is free. For the countryside, the customer pays the cargo fee.";
+    expect(translateReplyDeterministically(delivery, "ko")).toMatch(/화물|배송/);
+    expect(translateReplyDeterministically(delivery, "zh")).toMatch(/运费|配送/);
+    expect(translateReplyDeterministically(delivery, "ja")).toMatch(/送料|配送/);
   });
 });

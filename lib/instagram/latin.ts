@@ -248,11 +248,8 @@ export function convertLatinMongolianReply(reply: string) {
       const mapped = WORD_MAP[key];
       return /^[A-Z]/.test(word) ? mapped.charAt(0).toUpperCase() + mapped.slice(1) : mapped;
     }
-    if (PRESERVE.has(key)) return word;
-    if (/^[A-Za-z]+$/.test(word)) {
-      const mapped = transliterate(key);
-      return /^[A-Z]/.test(word) ? mapped.charAt(0).toUpperCase() + mapped.slice(1) : mapped;
-    }
+    if (PRESERVE.has(key) || /^[A-Z]/.test(word)) return word;
+    if (/^[a-z]+$/.test(key)) return transliterate(key);
     return word;
   });
 }
