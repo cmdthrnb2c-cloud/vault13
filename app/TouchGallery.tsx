@@ -449,10 +449,10 @@ export function Gallery({
     return (
       <>
         {images.length > 1 && (
-          <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center rounded-full bg-black/55 text-xs text-white">
+          <div className="absolute bottom-1.5 left-1/2 flex h-6 -translate-x-1/2 items-center rounded-full bg-black/50 text-[10px] leading-none whitespace-nowrap text-white tabular-nums">
             <button
               disabled={!index}
-              className="p-3 disabled:opacity-30"
+              className="relative grid size-6 place-items-center after:absolute after:bottom-[-6px] after:h-11 after:w-11 disabled:opacity-30"
               aria-label="Өмнөх зураг"
               onClick={() => {
                 reset();
@@ -466,7 +466,7 @@ export function Gallery({
             </span>
             <button
               disabled={index === images.length - 1}
-              className="p-3 disabled:opacity-30"
+              className="relative grid size-6 place-items-center after:absolute after:bottom-[-6px] after:h-11 after:w-11 disabled:opacity-30"
               aria-label="Дараах зураг"
               onClick={() => {
                 reset();
