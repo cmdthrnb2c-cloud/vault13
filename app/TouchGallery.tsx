@@ -14,7 +14,7 @@ const begin = (touch: React.Touch, time: number) => ({
   ...point(touch),
   time,
 });
-const closeMs = 390;
+const exitMs = 135;
 function gestureAxis(dx: number, dy: number) {
   if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return null;
   return Math.abs(dx) * 1.15 >= Math.abs(dy) ? "x" : "y";
@@ -47,7 +47,10 @@ export function usePullDismiss(close: () => void) {
     ) {
       const timing =
         duration && !reduced.matches
-          ? duration + "ms cubic-bezier(.32,.08,.24,1)"
+          ? duration +
+            (closing
+              ? "ms cubic-bezier(.35,.16,.72,.9)"
+              : "ms cubic-bezier(.32,.08,.24,1)")
           : "0ms";
       panel!.style.transition = ["transform", "opacity", "border-radius"]
         .map((k) => k + " " + timing)
@@ -105,6 +108,13 @@ export function usePullDismiss(close: () => void) {
       }
       if (e.cancelable) e.preventDefault();
       const distance = Math.max(0, dy);
+      if (
+        distance * 0.69 >=
+        (window.visualViewport?.height ?? window.innerHeight) * 0.25
+      ) {
+        dismiss(distance * 0.69);
+        return;
+      }
       const progress = Math.min(1, distance / (panel!.clientHeight * 0.55));
       paint(
         distance * 0.69,
@@ -114,6 +124,38 @@ export function usePullDismiss(close: () => void) {
         0.9 - progress * 0.78,
         0,
       );
+    }
+    function dismiss(distance: number) {
+      closing = true;
+      start = null;
+      pulling = false;
+      const height = window.visualViewport?.height ?? window.innerHeight;
+      const threshold = height * 0.25;
+      const remaining = Math.max(0, threshold - distance);
+      const approachMs = reduced.matches
+        ? 0
+        : Math.round((225 * remaining) / threshold);
+      const flyOut = () => {
+        paint(
+          Math.max(distance + height * 0.22, height * 0.65),
+          0.14,
+          0,
+          56,
+          0,
+          exitMs,
+        );
+        timer = window.setTimeout(
+          () => {
+            closing = false;
+            finish.current();
+            if (photo) paint(0, 1, 1, 0, 0.9, 0);
+          },
+          reduced.matches ? 0 : exitMs + 10,
+        );
+      };
+      if (approachMs < 16) return flyOut();
+      paint(threshold, 0.55, 0.88, 40, 0.24, approachMs);
+      timer = window.setTimeout(flyOut, approachMs);
     }
     function up(e: globalThis.TouchEvent) {
       if (!start || e.touches.length || !pulling) {
@@ -129,25 +171,7 @@ export function usePullDismiss(close: () => void) {
         cancel();
         return;
       }
-      closing = true;
-      start = null;
-      pulling = false;
-      paint(
-        Math.max(dy * 0.72, panel!.clientHeight * 0.37),
-        0.22,
-        0,
-        56,
-        0,
-        closeMs,
-      );
-      timer = window.setTimeout(
-        () => {
-          closing = false;
-          finish.current();
-          if (photo) paint(0, 1, 1, 0, 0.9, 0);
-        },
-        reduced.matches ? 0 : closeMs + 10,
-      );
+      dismiss(dy * 0.69);
     }
     panel.addEventListener("touchstart", down, { passive: true });
     panel.addEventListener("touchmove", move, { passive: false });
@@ -389,7 +413,7 @@ export function Gallery({
     if (
       images[next] &&
       Math.abs(dx) >
-        Math.min(e.currentTarget.clientWidth * 0.26, dt * 0.32 + 38)
+        Math.min(e.currentTarget.clientWidth * 0.14, 15 + dt * 0.15)
     )
       choose(images[next]);
   }
@@ -416,7 +440,7 @@ export function Gallery({
             transform: `translate3d(calc(${-100 * index}% + ${slide}px),0,0)`,
             transition: dragging
               ? "none"
-              : "transform 420ms cubic-bezier(.28,.1,.25,1)",
+              : "transform 385ms cubic-bezier(.28,.1,.25,1)",
           }}
         >
           {images.map((url, i) => (
