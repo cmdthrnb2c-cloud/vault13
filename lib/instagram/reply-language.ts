@@ -31,7 +31,10 @@ export function detectCustomerLanguage(text: string): CustomerLanguage {
   const raw = text.trim();
   if (!raw) return "mn";
   if (/[ӨөҮү]/.test(raw) || /[А-Яа-яЁё]/.test(raw)) {
-    if (/[ЫыЭэЪъ]/.test(raw) && !/[ӨөҮү]/.test(raw)) return "ru";
+    if (/[ӨөҮү]/.test(raw)) return "mn";
+    if (/(хэд|байна|вэ|юу|байна уу|захиал|хүргэлт|өнгө|үнэ)/i.test(raw)) return "mn";
+    if (/[ЫыЪъ]/.test(raw)) return "ru";
+    if (/(что|это|как|сколько|есть|пожалуйста|здравствуйте|можно|хочу|цена|доставк|спасибо|почему|где)/i.test(raw)) return "ru";
     return "mn";
   }
   if (/[\uac00-\ud7af]/.test(raw)) return "ko";
@@ -146,10 +149,27 @@ export function orderThanksFor(language: CustomerLanguage) {
 }
 
 export function replyLooksLike(language: CustomerLanguage, reply: string) {
-  if (language === "mn") return /[А-Яа-яЁёӨөҮү]/.test(reply);
-  if (language === "en") return /[A-Za-z]/.test(reply) && !/[А-Яа-яЁёӨөҮү]/.test(reply);
-  return detectCustomerLanguage(reply) === language || !/[А-Яа-яЁёӨөҮү]/.test(reply);
+  if (language === "mn") {
+    return /[А-Яа-яЁёӨөҮү]/.test(reply) || isLatinMongolian(reply);
+  }
+  if (language === "en") return /[A-Za-z]/.test(reply) && !/[А-Яа-яЁёӨөҮү\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]/.test(reply);
+  if (language === "ru") return detectCustomerLanguage(reply) === "ru";
+  if (language === "ko") return /[\uac00-\ud7af]/.test(reply);
+  if (language === "ja") return /[\u3040-\u30ff]/.test(reply);
+  if (language === "zh") return /[\u4e00-\u9fff]/.test(reply) && !/[\u3040-\u30ff]/.test(reply);
+  return detectCustomerLanguage(reply) === language;
 }
+
+function isLatinMongolian(reply: string) {
+  if (/[А-Яа-яЁёӨөҮү]/.test(reply)) return false;
+  const words = tokens(reply);
+  const markers = words.filter((word) => MONGOLIAN_LATIN_MARKERS.has(word) || LATIN_MN_WORDS.has(word)).length;
+  return markers > 0 && markers >= words.filter((word) => ENGLISH_MARKERS.has(word)).length;
+}
+
+const LATIN_MN_WORDS = new Set([
+  "gan", "sapfir", "shiltei", "shil", "avtomat", "kvarts", "belen", "hurgelt", "une", "hed",
+]);
 
 export function stripRepeatGreeting(reply: string) {
   return reply
@@ -171,92 +191,143 @@ export function ensureOpeningGreeting(reply: string, language: CustomerLanguage,
   return `${greeting} ${withoutRepeat}`.replace(/\s{2,}/g, " ").trim();
 }
 
-type ReplyFacts = {
-  products: string[];
-  prices: string[];
-  inStock: boolean;
-  outOfStock: boolean;
-  delivery: boolean;
+const PHRASES: Record<string, Partial<Record<CustomerLanguage, string>>> = {
+  "payment is made on delivery, cash or card.": {
+    mn: "Төлбөрийг хүргэлт дээр бэлнээр эсвэл картаар төлнө.",
+    ru: "Оплата при доставке, наличными или картой.",
+    ko: "결제는 배송 시 현금 또는 카드로 합니다.",
+    zh: "货到付款，可现金或刷卡。",
+    ja: "支払いは配達時に現金またはカードです。",
+    en: "Payment is made on delivery, cash or card.",
+  },
+  "city delivery is free, countryside delivery is paid by the customer.": {
+    mn: "Хот дотор хүргэлт үнэгүй, орон нутгийн хүргэлтийг харилцагч төлнө.",
+    ru: "Доставка по городу бесплатная, доставку в сельскую местность оплачивает покупатель.",
+    ko: "시내 배송은 무료이고, 지방 배송비는 고객이 부담합니다.",
+    zh: "市内配送免费，外地运费由顾客支付。",
+    ja: "市内配送は無料で、地方配送はお客様負担です。",
+    en: "City delivery is free, countryside delivery is paid by the customer.",
+  },
 };
 
-function extractReplyFacts(reply: string, catalogNames: string[] = []): ReplyFacts {
-  const products = catalogNames.filter((name) => reply.toLowerCase().includes(name.toLowerCase()));
-  if (products.length === 0) {
-    const named = reply.match(/\b([A-Z][A-Za-z0-9]+(?:[\s-][A-Z0-9][A-Za-z0-9-]*){0,7})\b/);
-    if (named?.[1] && !/^(Yes|No|Hello|Hi|The|City|Please)$/i.test(named[1])) products.push(named[1]);
-  }
-  const prices = [...reply.matchAll(/\d{1,3}(?:[,\s]\d{3})*\s*₮/g)].map((match) => match[0].replace(/\s+/g, ""));
-  return {
-    products,
-    prices,
-    inStock: /(бэлэн|in stock|available|в наличии|재고|有货|在庫)/i.test(reply),
-    outOfStock: /(дууссан|out of stock|sold out|нет в наличии)/i.test(reply),
-    delivery: /(хүргэлт|delivery|shipping|доставк)/i.test(reply),
-  };
+const WORD_MAP_TO: Record<CustomerLanguage, Record<string, string>> = {
+  mn: {
+    yes: "тийм", comes: "байдаг", in: "", black: "хар", blue: "цэнхэр", green: "ногоон",
+    and: "болон", payment: "төлбөр", delivery: "хүргэлт", cash: "бэлэн", card: "карт",
+    free: "үнэгүй", countryside: "орон нутаг", customer: "харилцагч", paid: "төлнө",
+    stock: "бэлэн", available: "бэлэн",
+  },
+  en: {},
+  ru: {
+    yes: "да", comes: "бывает", black: "чёрный", blue: "синий", green: "зелёный",
+    and: "и", stock: "в наличии", available: "в наличии",
+  },
+  ko: {
+    yes: "네", comes: "있습니다", black: "검정", blue: "파랑", green: "초록",
+    and: "그리고", stock: "재고", available: "재고 있음", in: "", for: "",
+  },
+  zh: {
+    yes: "是的", black: "黑色", blue: "蓝色", green: "绿色", and: "和",
+    stock: "有货", available: "有货",
+  },
+  ja: {
+    yes: "はい", black: "黒", blue: "青", green: "緑", and: "と",
+    stock: "在庫", available: "在庫あり",
+  },
+  other: {},
+};
+
+function latinMongolianToCyrillic(reply: string) {
+  return reply.replace(/\b[A-Za-z]+\b/g, (word) => {
+    const mapped = normalizeCustomerText(word);
+    if (!mapped || mapped === word.toLowerCase()) return word;
+    if (/^[A-Z]/.test(word) && !LATIN_MN_WORDS.has(word.toLowerCase()) && !MONGOLIAN_LATIN_MARKERS.has(word.toLowerCase())) {
+      return word;
+    }
+    return mapped;
+  });
 }
 
-function composeLocalizedReply(language: CustomerLanguage, facts: ReplyFacts) {
-  const product = facts.products[0] ?? "";
-  const price = facts.prices[0] ?? "";
-  const head = [product, price].filter(Boolean).join(" ");
-  if (language === "mn") {
-    if (facts.delivery && !head) return "Хот дотор хүргэлт үнэгүй, захиалсан өдөртөө очно.";
-    if (facts.outOfStock) return `${head ? `${head}. ` : ""}Одоогоор дууссан.`.trim();
-    if (facts.inStock) return `${head ? `${head}, ` : ""}бэлэн байна.`.trim();
-    if (head) return `${head}.`;
-    return "Хариултыг монголоор хэлье.";
+function translateReply(reply: string, language: CustomerLanguage, catalogNames: string[]) {
+  const exact = PHRASES[reply.trim().toLowerCase()]?.[language];
+  if (exact) return exact;
+
+  const product = catalogNames.find((name) => reply.toLowerCase().includes(name.toLowerCase()))
+    ?? reply.match(/\b([A-Z][A-Za-z0-9]+(?:\s+[A-Z0-9][A-Za-z0-9-]*){0,6})\b/)?.[1]
+    ?? "";
+  const price = reply.match(/\d{1,3}(?:[,\s]\d{3})*\s*₮/)?.[0]?.replace(/\s+/g, "") ?? "";
+  const colors = ["black", "blue", "green", "white", "gold", "grey", "gray"]
+    .filter((color) => new RegExp(`\\b${color}\\b`, "i").test(reply));
+  if (colors.length > 0 && product) {
+    const colorText = {
+      mn: colors.map((color) => ({ black: "хар", blue: "цэнхэр", green: "ногоон", white: "цагаан", gold: "алт", grey: "саарал", gray: "саарал" }[color])).join(", "),
+      en: colors.join(", "),
+      ru: colors.map((color) => ({ black: "чёрный", blue: "синий", green: "зелёный", white: "белый", gold: "золотой", grey: "серый", gray: "серый" }[color])).join(", "),
+      ko: colors.map((color) => ({ black: "검정", blue: "파랑", green: "초록", white: "흰색", gold: "금색", grey: "회색", gray: "회색" }[color])).join(", "),
+      zh: colors.map((color) => ({ black: "黑色", blue: "蓝色", green: "绿色", white: "白色", gold: "金色", grey: "灰色", gray: "灰色" }[color])).join("、"),
+      ja: colors.map((color) => ({ black: "黒", blue: "青", green: "緑", white: "白", gold: "金", grey: "グレー", gray: "グレー" }[color])).join("、"),
+      other: colors.join(", "),
+    }[language];
+    if (language === "mn") return `${product} ${colorText} өнгөтэй.`;
+    if (language === "ko") return `${product} 색상은 ${colorText}입니다.`;
+    if (language === "ru") return `${product} бывает цветов: ${colorText}.`;
+    if (language === "zh") return `${product} 有${colorText}。`;
+    if (language === "ja") return `${product} は${colorText}があります。`;
+    return `${product} comes in ${colorText}.`;
   }
-  if (language === "ru") {
-    if (facts.delivery && !head) return "Доставка по городу бесплатная, в день заказа.";
-    if (facts.outOfStock) return `${head ? `${head}. ` : ""}Сейчас нет в наличии.`.trim();
-    if (facts.inStock) return `${head ? `${head}, ` : ""}есть в наличии.`.trim();
-    if (head) return `${head}.`;
-    return "Отвечу на русском.";
+  if (product && price && /(in stock|available|бэлэн)/i.test(reply)) {
+    if (language === "ko") return `${product} 재고가 있으며 가격은 ${price}입니다.`;
+    if (language === "ru") return `${product} есть в наличии, цена ${price}.`;
+    if (language === "zh") return `${product} 有货，价格 ${price}。`;
+    if (language === "ja") return `${product} は在庫があり、価格は ${price} です。`;
+    if (language === "mn") return `${product} бэлэн, үнэ ${price}.`;
+    if (language === "en") return `${product} is in stock for ${price}.`;
   }
-  if (language === "ko") {
-    if (facts.delivery && !head) return "시내 배송은 무료이며 주문 당일 도착합니다.";
-    if (facts.outOfStock) return `${head ? `${head}. ` : ""}현재 품절입니다.`.trim();
-    if (facts.inStock) return `${head ? `${head}, ` : ""}재고가 있습니다.`.trim();
-    if (head) return `${head}.`;
-    return "한국어로 답변드리겠습니다.";
+
+  const protectedBits: string[] = [];
+  let masked = reply;
+  const protect = (value: string) => {
+    const token = `__P${protectedBits.length}__`;
+    protectedBits.push(value);
+    masked = masked.split(value).join(token);
+  };
+  for (const name of [...catalogNames].sort((a, b) => b.length - a.length)) {
+    if (masked.toLowerCase().includes(name.toLowerCase())) {
+      const match = masked.match(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
+      if (match) protect(match[0]);
+    }
   }
-  if (language === "zh") {
-    if (facts.delivery && !head) return "市内免费配送，订购当天送达。";
-    if (facts.outOfStock) return `${head ? `${head}. ` : ""}目前缺货。`.trim();
-    if (facts.inStock) return `${head ? `${head}, ` : ""}有货。`.trim();
-    if (head) return `${head}.`;
-    return "我会用中文回复。";
+  for (const price of masked.match(/\d{1,3}(?:[,\s]\d{3})*\s*₮/g) ?? []) protect(price);
+
+  const dict = WORD_MAP_TO[language] ?? {};
+  let translated = masked.replace(/\b[A-Za-z']+\b/g, (word) => {
+    const mapped = dict[word.toLowerCase()];
+    return mapped === undefined ? word : mapped;
+  });
+  translated = translated.replace(/\s{2,}/g, " ").replace(/\s+([,.])/g, "$1").trim();
+  protectedBits.forEach((value, index) => {
+    translated = translated.replace(`__P${index}__`, value);
+  });
+
+  if (language === "ko" && /in stock|available/i.test(reply) && !/재고/.test(translated)) {
+    translated = `${translated.replace(/[.]$/, "")}. 재고가 있습니다.`;
   }
-  if (language === "ja") {
-    if (facts.delivery && !head) return "市内配送は無料で、注文当日に届きます。";
-    if (facts.outOfStock) return `${head ? `${head}. ` : ""}現在在庫切れです。`.trim();
-    if (facts.inStock) return `${head ? `${head}, ` : ""}在庫があります。`.trim();
-    if (head) return `${head}.`;
-    return "日本語でお答えします。";
+  if (language === "mn" && /comes in/i.test(reply) && !/өнгө|хар|цэнхэр|ногоон/.test(translated)) {
+    return reply;
   }
-  if (facts.delivery && !head) return "City delivery is free and arrives the same day.";
-  if (facts.outOfStock) return `${head ? `${head}. ` : ""}It is currently out of stock.`.trim();
-  if (facts.inStock) return `${head ? `${head}, ` : ""}it is in stock.`.trim();
-  if (head) return `${head}.`;
-  return "I will answer in English.";
+  if (!replyLooksLike(language, translated) && language !== "mn") {
+    return translated;
+  }
+  return translated || reply;
 }
 
 export function rewriteReplyForLanguage(reply: string, language: CustomerLanguage, catalogNames: string[] = []) {
-  if (language === "mn" && /[А-Яа-яЁёӨөҮү]/.test(reply)) return reply;
-  if (language !== "mn" && replyLooksLike(language, reply) && !/[А-Яа-яЁёӨөҮү]/.test(reply)) return reply;
-  const facts = extractReplyFacts(reply, catalogNames);
-  const composed = composeLocalizedReply(language, facts);
-  for (const price of facts.prices) {
-    if (!composed.includes(price) && !composed.includes(price.replace("₮", " ₮"))) {
-      return `${composed.replace(/[.]$/, "")} ${price}.`;
-    }
+  if (replyLooksLike(language, reply)) {
+    if (language === "mn" && isLatinMongolian(reply)) return latinMongolianToCyrillic(reply);
+    return reply;
   }
-  for (const product of facts.products) {
-    if (!composed.toLowerCase().includes(product.toLowerCase())) {
-      return `${product}. ${composed}`;
-    }
-  }
-  return composed;
+  if (language === "mn" && isLatinMongolian(reply)) return latinMongolianToCyrillic(reply);
+  return translateReply(reply, language, catalogNames);
 }
 
 export function rewriteReplyInMongolian(reply: string, catalogNames: string[] = []) {

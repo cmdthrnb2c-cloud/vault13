@@ -59,7 +59,8 @@ export function asksAuthenticity(text: string) {
 export function asksComplaint(text: string) {
   const spoken = normalizeCustomerText(text);
   const blob = `${spoken}\n${text.toLowerCase()}`;
-  return /(гомдол|эвдэр|хагар|ажиллахгүй|буруу ирсэн|буруу бараа|damaged|complaint|not working|broken)/.test(blob);
+  return /(гомдол|эвдэр|хагар|ажиллахгүй|буруу ирсэн|буруу бараа|damaged|complaint|not working|broken|고장|불량| сломан|не работает|坏了|故障|壊れ)/.test(blob)
+    || /(고장났|고장 났)/.test(text);
 }
 
 export function isPhotoPurchase(text: string) {
@@ -92,7 +93,7 @@ export function asksExchange(text: string) {
   const blob = `${spoken}\n${text.toLowerCase()}`;
   if (/(өнгө|оосорыг|оосороо|оосор|strap|color).{0,16}(соль|солих|солиул|change)/.test(blob)) return false;
   if (/(соль|солих|солиул|change).{0,16}(өнгө|оосор|strap|color)/.test(blob)) return false;
-  return /(солилцоо|солилт|бараагаа соли|бараа соли|exchange|солиулж өг)/.test(blob)
+  return /(солилцоо|солилт|бараагаа соли|бараа соли|exchange|солиулж өг|солиулмаар|солимоор|авсан цагаа соли)/.test(blob)
     || (/(сольж болох|солих уу|солью)/.test(blob) && !/(өнгө|оосор|strap|color)/.test(blob));
 }
 

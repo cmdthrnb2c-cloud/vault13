@@ -197,13 +197,18 @@ export function hasConfirmedWatchMaterial(name: string) {
 
 function stripMaterialClaims(reply: string) {
   return reply
-    .replace(/,?\s*904L(?:\s*(?:ган|steel|stainless))?/gi, "")
-    .replace(/,?\s*(?:сафир|sapphire)(?:\s*(?:шил|glass|crystal))?/gi, "")
+    .replace(/\s*,?\s*904L(?:\s*(?:ган|steel|stainless))?/gi, "")
+    .replace(/\s*,?\s*(?:сафир|sapphire)\s*(?:шилтэй|шил|glass|crystal)?/gi, "")
     .replace(/\s{2,}/g, " ")
     .replace(/\s+,/g, ",")
+    .replace(/,\s*,/g, ",")
     .replace(/—\s*,/g, "—")
     .replace(/,\s*\./g, ".")
-    .trim();
+    .replace(/\s+\./g, ".")
+    .replace(/^[,.\s]+|[,.\s]+$/g, "")
+    .replace(/([A-Za-z0-9])тэй\b/g, "$1")
+    .trim()
+    .replace(/([^.!?])$/, "$1.");
 }
 
 function namedCatalogProducts(text: string, catalog: BotProduct[]) {
@@ -217,19 +222,29 @@ function identifiedMaterialProduct(reply: string, input: {
   photoNote?: string | null;
   context?: ConversationContext;
 }) {
+  const textHits = namedCatalogProducts(input.text, input.catalog);
+  const replyHits = namedCatalogProducts(reply, input.catalog);
+  const namedInText = namedWatchLabels(`${input.text}\n${reply}`);
+  if (textHits.length === 1) return textHits[0].name;
+  if (replyHits.length === 1 && textHits.length === 0) return replyHits[0].name;
+  if (namedInText.length === 1) return namedInText[0];
+  if (textHits.length > 1 || namedInText.length > 1) return namedInText[0] ?? textHits[0]?.name ?? null;
   const current = input.context?.currentProductId
     ? input.catalog.find((product) => product.id === input.context?.currentProductId)?.name ?? null
     : null;
   if (current) return current;
   const photo = photoIsIdentified(input.photoNote) ? watchNameFromPhotoNote(input.photoNote ?? null) : null;
   if (photo) return photo;
-  const textHits = namedCatalogProducts(input.text, input.catalog);
-  if (textHits.length === 1) return textHits[0].name;
-  const replyHits = namedCatalogProducts(reply, input.catalog);
-  if (replyHits.length === 1) return replyHits[0].name;
-  const hint = discussedWatchName(input);
-  if (hint && (textHits.length <= 1 && replyHits.length <= 1)) return hint;
   return null;
+}
+
+function namedWatchLabels(text: string) {
+  const found: string[] = [];
+  const catalogish = text.match(/\b(Seiko(?:\s+5(?:\s+Sports)?)?|Julius|Rolex(?:\s+[A-Za-z0-9-]+)*|Tissot(?:\s+PRX)?|Omega(?:\s+Seamaster(?:\s+Diver(?:\s+300M)?)?)?|Casio|TOMI|BOSS|Boss)\b/gi) ?? [];
+  for (const item of catalogish) {
+    if (!found.some((name) => name.toLowerCase() === item.toLowerCase())) found.push(item);
+  }
+  return found;
 }
 
 function stripUnconfirmedMaterial(reply: string, input: {
@@ -591,6 +606,7 @@ function groundedLatinReply(reply: string, catalog: BotProduct[], language: stri
   if (language !== "mn") return null;
   if (!customerWroteLatin(reply)) return null;
   if (detectCustomerLanguage(reply) === "en") return null;
+  if (/(904L|gan|sapfir|shiltei|avtomat|хар|цэнхэр|ногоон|black|blue|green)/i.test(reply)) return null;
   const fallback = matchFallbackPrice(reply);
   if (!fallback) return ASK_WHICH_PRODUCT;
   const hits = searchCatalog(catalog, { query: fallback.label });
