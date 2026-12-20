@@ -14,7 +14,6 @@ const begin = (touch: React.Touch, time: number) => ({
   ...point(touch),
   time,
 });
-const exitMs = 135;
 function gestureAxis(dx: number, dy: number) {
   if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return null;
   return Math.abs(dx) * 1.15 >= Math.abs(dy) ? "x" : "y";
@@ -44,14 +43,10 @@ export function usePullDismiss(close: () => void) {
       radius: number,
       dim: number,
       duration: number,
+      easing = "cubic-bezier(.32,.08,.24,1)",
     ) {
       const timing =
-        duration && !reduced.matches
-          ? duration +
-            (closing
-              ? "ms cubic-bezier(.35,.16,.72,.9)"
-              : "ms cubic-bezier(.32,.08,.24,1)")
-          : "0ms";
+        duration && !reduced.matches ? duration + "ms " + easing : "0ms";
       panel!.style.transition = ["transform", "opacity", "border-radius"]
         .map((k) => k + " " + timing)
         .join(",");
@@ -108,13 +103,6 @@ export function usePullDismiss(close: () => void) {
       }
       if (e.cancelable) e.preventDefault();
       const distance = Math.max(0, dy);
-      if (
-        distance * 0.69 >=
-        (window.visualViewport?.height ?? window.innerHeight) * 0.25
-      ) {
-        dismiss(distance * 0.69);
-        return;
-      }
       const progress = Math.min(1, distance / (panel!.clientHeight * 0.55));
       paint(
         distance * 0.69,
@@ -124,38 +112,39 @@ export function usePullDismiss(close: () => void) {
         0.9 - progress * 0.78,
         0,
       );
+      if (
+        distance * 0.69 >=
+        (window.visualViewport?.height ?? window.innerHeight) * 0.25
+      ) {
+        dismiss(
+          distance * 0.69,
+          distance / Math.max(1, e.timeStamp - start.time),
+        );
+      }
     }
-    function dismiss(distance: number) {
+    function dismiss(distance: number, speed: number) {
       closing = true;
       start = null;
       pulling = false;
       const height = window.visualViewport?.height ?? window.innerHeight;
-      const threshold = height * 0.25;
-      const remaining = Math.max(0, threshold - distance);
-      const approachMs = reduced.matches
-        ? 0
-        : Math.round((225 * remaining) / threshold);
-      const flyOut = () => {
-        paint(
-          Math.max(distance + height * 0.22, height * 0.65),
-          0.14,
-          0,
-          56,
-          0,
-          exitMs,
-        );
-        timer = window.setTimeout(
-          () => {
-            closing = false;
-            finish.current();
-            if (photo) paint(0, 1, 1, 0, 0.9, 0);
-          },
-          reduced.matches ? 0 : exitMs + 10,
-        );
-      };
-      if (approachMs < 16) return flyOut();
-      paint(threshold, 0.55, 0.88, 40, 0.24, approachMs);
-      timer = window.setTimeout(flyOut, approachMs);
+      const remaining = Math.max(0, 1 - distance / (height * 0.25));
+      const duration = reduced.matches ? 0 : Math.round(155 + 115 * remaining);
+      const end = Math.max(height * 0.65, distance + height * 0.22);
+      // One continuous curve. Match the drag velocity at release and accelerate to the exit.
+      const slope = Math.min(
+        1,
+        Math.max(0.35, (speed * 0.69 * duration) / (end - distance)),
+      );
+      const easing = `cubic-bezier(.333,${slope / 3},.667,${(1 + slope) / 3})`;
+      paint(end, 0.14, 0, 56, 0, duration, easing);
+      timer = window.setTimeout(
+        () => {
+          closing = false;
+          finish.current();
+          if (photo) paint(0, 1, 1, 0, 0.9, 0);
+        },
+        duration ? duration + 16 : 0,
+      );
     }
     function up(e: globalThis.TouchEvent) {
       if (!start || e.touches.length || !pulling) {
@@ -171,7 +160,7 @@ export function usePullDismiss(close: () => void) {
         cancel();
         return;
       }
-      dismiss(dy * 0.69);
+      dismiss(dy * 0.69, speed);
     }
     panel.addEventListener("touchstart", down, { passive: true });
     panel.addEventListener("touchmove", move, { passive: false });
