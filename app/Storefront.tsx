@@ -1,6 +1,7 @@
 "use client";
 
-import { Gallery, Heart, matches, Sale, SearchBar, useCatalog } from "./ShopTools";
+import { Gallery, useProductDismiss } from "./TouchGallery";
+import { Heart, matches, Sale, SearchBar, useCatalog } from "./ShopTools";
 import { categories, sizeCategory } from "@/lib/product-categories";
 import { useState, useEffect, useRef } from "react";
 import { getBrowserSupabase } from "@/lib/supabase-browser";
@@ -386,6 +387,7 @@ const [qpayCheckoutToken, setQpayCheckoutToken] = useState("");
 const [isCreatingQpayInvoice, setIsCreatingQpayInvoice] = useState(false);
 const qpayInvoiceRequestInFlight = useRef(false);
 const catalog = useCatalog();
+const dismissProduct = useProductDismiss(()=>setSelectedProduct(null));
 const storeProducts = products.filter(p=>isWatchProduct(p)===(store==="watches"));
 const visibleProducts = products
   .filter((product) => {
@@ -798,6 +800,7 @@ onClick={(e) => {
       onClick={() => setSelectedProduct(null)}
     >
       <div
+        {...dismissProduct}
         role="dialog"
         aria-modal="true"
         aria-label={`Барааны мэдээлэл — ${selectedProduct.name}`}
@@ -818,7 +821,7 @@ onClick={(e) => {
         </div>
 
         {/* Only this region scrolls; the page behind the modal is locked */}
-        <div key={selectedProduct.id ?? selectedProduct.name} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div data-product-scroll key={selectedProduct.id ?? selectedProduct.name} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <div className="grid grid-cols-1 md:grid-cols-[1.05fr_0.95fr]">
             <div className="min-w-0 bg-[#101010] md:sticky md:top-0 md:self-start">
               <Gallery name={selectedProduct.name} active={photos.includes(activeProductImage) ? activeProductImage : photos[0]} choose={setActiveProductImage} images={photos}/>
