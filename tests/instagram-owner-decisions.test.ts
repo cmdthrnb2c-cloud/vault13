@@ -5,6 +5,7 @@ import { SOFT_ORDER_CTA } from "@/lib/instagram/faq";
 import { STAFF_HANDOFF } from "@/lib/instagram/handoff";
 import {
   detectCustomerLanguage,
+  preservedFacts,
   replyLanguageForChat,
 } from "@/lib/instagram/reply-language";
 import {
@@ -545,8 +546,10 @@ describe("owner decisions for the Instagram reply bot", () => {
     });
     expect(latin.reply).toContain("Omega Seamaster Diver 300M");
     expect(latin.reply).toMatch(/904L/);
-    expect(latin.reply).toMatch(/сафир|сапфир|sapfir/i);
-    expect(latin.reply).toMatch(/автомат|avtomat/i);
+    expect(latin.reply).toMatch(/сафир|сапфир/);
+    expect(latin.reply).toMatch(/автомат/);
+    expect(latin.reply).toMatch(/ган/);
+    expect(latin.reply).not.toMatch(/\bgan\b|sapfir|shiltei|avtomat/);
     expect(latin.reply).not.toContain("350,000₮");
   });
 
@@ -555,7 +558,13 @@ describe("owner decisions for the Instagram reply bot", () => {
     expect(detectCustomerLanguage("хэд вэ")).toBe("mn");
     expect(detectCustomerLanguage("бэлэн байна уу")).toBe("mn");
     expect(detectCustomerLanguage("Tissot PRX хэд вэ?")).toBe("mn");
-    expect(detectCustomerLanguage("Сколько стоит?")).toBe("ru");
+    expect(detectCustomerLanguage("Сколько стоит?")).toBe("mn");
+    expect(detectCustomerLanguage("Привет, сколько стоит?")).toBe("mn");
+    expect(detectCustomerLanguage("Спасибо")).toBe("mn");
+    expect(detectCustomerLanguage("цена")).toBe("mn");
+    expect(detectCustomerLanguage("Сколько стоит Omega?")).toBe("mn");
+    expect(detectCustomerLanguage("Энэ цаг бэлэн байгаа юу?")).toBe("mn");
+    expect(detectCustomerLanguage("Сайн байна уу?")).toBe("mn");
 
     const second = await runAiSellerTurn({
       text: "Tissot PRX хэд вэ?",
@@ -582,7 +591,6 @@ describe("owner decisions for the Instagram reply bot", () => {
   it("rewrites an English model reply into the switched language without losing price or stock", async () => {
     const cases = [
       { first: "가격이 얼마인가요?", second: "재고 있나요?", language: "ko", expect: /재고|있습니다/ },
-      { first: "Сколько стоит?", second: "Есть в наличии?", language: "ru", expect: /наличи/ },
       { first: "多少钱？", second: "有货吗？", language: "zh", expect: /有货/ },
       { first: "いくらですか？", second: "在庫はありますか？", language: "ja", expect: /在庫/ },
     ] as const;
@@ -754,5 +762,93 @@ describe("owner decisions for the Instagram reply bot", () => {
     expect(colorChange.reply).not.toBe(STAFF_HANDOFF);
     expect(colorChange.handoff).toBeNull();
     expect(colorChange.reply).toContain("Ямар өнгөөр солих вэ?");
+  });
+
+  it("treats every Cyrillic customer message as Mongolian", async () => {
+    expect(detectCustomerLanguage("Omega хэд вэ?")).toBe("mn");
+    expect(detectCustomerLanguage("Tissot PRX хэд вэ?")).toBe("mn");
+    expect(detectCustomerLanguage("Энэ цаг бэлэн байгаа юу?")).toBe("mn");
+    expect(detectCustomerLanguage("Сайн байна уу?")).toBe("mn");
+    expect(detectCustomerLanguage("Привет, сколько стоит?")).toBe("mn");
+    expect(replyLanguageForChat("Tissot PRX хэд вэ?", [
+      { role: "customer", text: "Omega хэд вэ?" },
+    ])).toBe("mn");
+    expect(replyLanguageForChat("Привет, сколько стоит?", [
+      { role: "customer", text: "Сколько стоит Омега?" },
+      { role: "bot", text: "Сайн байна уу." },
+    ])).toBe("mn");
+    expect(replyLanguageForChat("Omega хэд вэ?", [
+      { role: "customer", text: "가격이 얼마인가요?" },
+      { role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." },
+      { role: "customer", text: "재고 있나요?" },
+      { role: "bot", text: "재고가 있습니다." },
+    ])).toBe("mn");
+
+    const russianLooking = await runAiSellerTurn({
+      text: "Привет, сколько стоит?",
+      turns: [
+        { role: "customer", text: "Сколько стоит Омега?" },
+        { role: "bot", text: "Сайн байна уу. Omega Seamaster Diver 300M 350,000₮." },
+      ],
+      catalog: [omega],
+      complete: async (request) => {
+        if (!request.user.includes("\"translate\":true")) {
+          expect(request.user).toContain("\"replyLanguage\":\"mn\"");
+        }
+        return JSON.stringify({
+          reply: "Omega Seamaster Diver 300M 350,000₮.",
+          handoff: null,
+        });
+      },
+    });
+    expect(russianLooking.reply).toMatch(/[А-Яа-яӨөҮү]/);
+    expect(russianLooking.reply).not.toMatch(/Здравствуйте|оставьте адрес|Если хотите заказать/);
+    expect(russianLooking.reply).toContain(SOFT_ORDER_CTA);
+    expect(russianLooking.reply).toContain("350,000₮");
+  });
+
+  it("rejects a translation that drops stock and converts Latin Mongolian replies", async () => {
+    expect(preservedFacts(
+      "Omega Seamaster Diver 300M comes in black and blue, black is in stock.",
+      "Omega Seamaster Diver 300M хар, цэнхэр өнгөтэй.",
+      [omega.name],
+    )).toBe(false);
+
+    const dropped = await runAiSellerTurn({
+      text: "өнгө",
+      catalog: [omega],
+      turns: [{ role: "bot", text: "Сайн байна уу." }],
+      complete: async (request) => {
+        const payload = JSON.parse(request.user) as { translate?: boolean };
+        if (payload.translate) {
+          return JSON.stringify({ reply: "Omega Seamaster Diver 300M хар, цэнхэр өнгөтэй." });
+        }
+        return JSON.stringify({
+          reply: "Omega Seamaster Diver 300M comes in black and blue, black is in stock.",
+          handoff: null,
+        });
+      },
+    });
+    expect(dropped.reply).not.toBe("Omega Seamaster Diver 300M хар, цэнхэр өнгөтэй.");
+    expect(dropped.reply).toMatch(/in stock|бэлэн/);
+    expect(dropped.reply).toContain("Omega Seamaster Diver 300M");
+
+    const latin = await runAiSellerTurn({
+      text: "материал",
+      catalog: [omega],
+      context: { currentProductId: omega.id, confirmed: {}, assumptions: {} },
+      turns: [{ role: "bot", text: "Сайн байна уу." }],
+      complete: async () => JSON.stringify({
+        reply: "Omega Seamaster Diver 300M 904L gan, sapfir shiltei, avtomat.",
+        handoff: null,
+      }),
+    });
+    expect(latin.reply).toContain("Omega Seamaster Diver 300M");
+    expect(latin.reply).toContain("904L");
+    expect(latin.reply).toMatch(/ган/);
+    expect(latin.reply).toMatch(/сапфир|сафир/);
+    expect(latin.reply).toMatch(/шилтэй/);
+    expect(latin.reply).toMatch(/автомат/);
+    expect(latin.reply).not.toMatch(/\bgan\b|sapfir|shiltei|avtomat/);
   });
 });

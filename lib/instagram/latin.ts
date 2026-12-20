@@ -2,6 +2,12 @@ import { FALLBACK_PRICES, KEEP_LATIN_WORDS, PREORDER_WATCHES, STORE_FACTS } from
 
 // Whole-word exceptions. A character map turns "bgaa" into "бгаа" and "huntei" into "хунтэй".
 const WORD_MAP: Record<string, string> = {
+  gan: "ган",
+  sapfir: "сапфир",
+  shiltei: "шилтэй",
+  shil: "шил",
+  avtomat: "автомат",
+  kvarts: "кварц",
   belen: "бэлэн",
   beleng: "бэлэн",
   ymr: "ямар",
@@ -215,6 +221,16 @@ function mapToken(token: string) {
 
 export function knownLatinMongolian(token: string) {
   return WORD_MAP[token.toLowerCase()] ?? null;
+}
+
+export function convertLatinMongolianReply(reply: string) {
+  return reply.replace(/\b[A-Za-z]+\b/g, (word) => {
+    const key = word.toLowerCase();
+    if (WORD_MAP[key]) return WORD_MAP[key];
+    if (PRESERVE.has(key) || /^[A-Z]/.test(word)) return word;
+    if (/^[a-z]+$/.test(key)) return transliterate(key);
+    return word;
+  });
 }
 
 export function customerWroteLatin(value: string) {

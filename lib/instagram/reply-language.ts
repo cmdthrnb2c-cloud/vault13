@@ -1,4 +1,4 @@
-import { customerWroteLatin, knownLatinMongolian, normalizeCustomerText } from "@/lib/instagram/latin";
+import { convertLatinMongolianReply, customerWroteLatin, normalizeCustomerText } from "@/lib/instagram/latin";
 import type { ConversationTurn } from "@/lib/instagram/types";
 
 export type CustomerLanguage = "mn" | "en" | "ru" | "ko" | "zh" | "ja" | "other";
@@ -30,13 +30,7 @@ function tokens(text: string) {
 export function detectCustomerLanguage(text: string): CustomerLanguage {
   const raw = text.trim();
   if (!raw) return "mn";
-  if (/[ӨөҮү]/.test(raw) || /[А-Яа-яЁё]/.test(raw)) {
-    if (/[ӨөҮү]/.test(raw)) return "mn";
-    if (/(хэд|байна|вэ|юу|байна уу|захиал|хүргэлт|өнгө|үнэ)/i.test(raw)) return "mn";
-    if (/[ЫыЪъ]/.test(raw)) return "ru";
-    if (/(что|это|как|сколько|есть|пожалуйста|здравствуйте|можно|хочу|цена|доставк|спасибо|почему|где)/i.test(raw)) return "ru";
-    return "mn";
-  }
+  if (/[А-Яа-яЁёӨөҮү]/.test(raw)) return "mn";
   if (/[\uac00-\ud7af]/.test(raw)) return "ko";
   if (/[\u3040-\u30ff]/.test(raw)) return "ja";
   if (/[\u4e00-\u9fff]/.test(raw)) return "zh";
@@ -155,7 +149,7 @@ export function replyLooksLike(language: CustomerLanguage, reply: string) {
     return !/\b(the|is|are|and|for|with|you|can|delivery|payment|stock|free|card|cash)\b/i.test(reply);
   }
   if (language === "en") return /[A-Za-z]/.test(reply) && !/[А-Яа-яЁёӨөҮү\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]/.test(reply);
-  if (language === "ru") return detectCustomerLanguage(reply) === "ru";
+  if (language === "ru") return /[А-Яа-яЁё]/.test(reply);
   if (language === "ko") return /[\uac00-\ud7af]/.test(reply);
   if (language === "ja") return /[\u3040-\u30ff]/.test(reply);
   if (language === "zh") return /[\u4e00-\u9fff]/.test(reply) && !/[\u3040-\u30ff]/.test(reply);
@@ -194,21 +188,44 @@ export function ensureOpeningGreeting(reply: string, language: CustomerLanguage,
 }
 
 export function latinMongolianToCyrillic(reply: string) {
-  return reply.replace(/\b[A-Za-z]+\b/g, (word) => knownLatinMongolian(word) ?? word);
+  return convertLatinMongolianReply(reply);
 }
 
 export function replyNeedsTranslation(reply: string, language: CustomerLanguage) {
   return !replyLooksLike(language, reply);
 }
 
+const FACT_GROUPS: { source: RegExp; kept: RegExp }[] = [
+  { source: /\bblack\b|хар/i, kept: /\bblack\b|хар|검정|чёрн|黑色|黒/i },
+  { source: /\bblue\b|цэнхэр/i, kept: /\bblue\b|цэнхэр|파랑|син|蓝色|青/i },
+  { source: /\bgreen\b|ногоон/i, kept: /\bgreen\b|ногоон|초록|зелён|绿色|緑/i },
+  { source: /\bwhite\b|цагаан/i, kept: /\bwhite\b|цагаан|흰|бел|白色|白/i },
+  { source: /\b(?:in stock|available)\b|бэлэн(?:\s+байна)?/i, kept: /\b(?:in stock|available)\b|бэлэн|재고|наличи|有货|在庫/i },
+  { source: /\bdelivery\b|хүргэлт/i, kept: /\bdelivery\b|хүргэлт|배송|достав|配送/i },
+  { source: /\bfree\b|үнэгүй/i, kept: /\bfree\b|үнэгүй|무료|бесплат|免费|無料/i },
+  { source: /\bcountryside\b|орон нутаг/i, kept: /\bcountryside\b|орон нут|지방|сельск|外地|地方/i },
+  { source: /\bcargo\b|ачаа/i, kept: /\bcargo\b|ачаа|운임|груз|运费|運賃/i },
+  { source: /\bcash\b|бэлнээр|бэлэн мөнгө/i, kept: /\bcash\b|бэлнээр|бэлэн мөнгө|현금|наличн|现金|現金/i },
+  { source: /\bcard\b|карт/i, kept: /\bcard\b|карт|카드|刷卡|カード/i },
+  { source: /904L/i, kept: /904L/i },
+  { source: /\bsapphire\b|сафир|сапфир|sapfir/i, kept: /\bsapphire\b|сафир|сапфир|사파이어|サファイア|蓝宝石/i },
+  { source: /\bautomatic\b|автомат|avtomat/i, kept: /\bautomatic\b|автомат|오토매틱|自动|自動/i },
+  { source: /\bquartz\b|кварц|kvarts/i, kept: /\bquartz\b|кварц|쿼츠|石英/i },
+  { source: /\bwarranty\b|баталгаа/i, kept: /\bwarranty\b|баталгаа|보증|гарант|保修|保証/i },
+];
+
 export function preservedFacts(original: string, translated: string, catalogNames: string[] = []) {
   const prices = original.match(/\d{1,3}(?:[,\s]\d{3})*\s*₮/g) ?? [];
   if (prices.some((price) => !translated.includes(price.replace(/\s+/g, "")) && !translated.includes(price))) return false;
+  if (prices.length === 0 && /\d{1,3}(?:[,\s]\d{3})*\s*₮/.test(translated)) return false;
   const numbers = original.match(/\d+/g) ?? [];
   if (numbers.some((number) => !translated.includes(number))) return false;
-  return catalogNames
+  if (!catalogNames
     .filter((name) => original.toLowerCase().includes(name.toLowerCase()))
-    .every((name) => translated.toLowerCase().includes(name.toLowerCase()));
+    .every((name) => translated.toLowerCase().includes(name.toLowerCase()))) {
+    return false;
+  }
+  return FACT_GROUPS.every((group) => !group.source.test(original) || group.kept.test(translated));
 }
 
 export function rewriteReplyForLanguage(reply: string, language: CustomerLanguage) {
