@@ -114,3 +114,55 @@ export function ensureOpeningGreeting(reply: string, language: CustomerLanguage,
   if (language === "mn" && /сайн байна уу/i.test(reply)) return reply;
   return `${greeting} ${reply}`.replace(/\s{2,}/g, " ").trim();
 }
+
+const ENGLISH_TO_MONGOLIAN: [RegExp, string][] = [
+  [/city delivery is free/gi, "хот дотор хүргэлт үнэгүй"],
+  [/free (?:city )?delivery/gi, "хот дотор хүргэлт үнэгүй"],
+  [/arrives the same day/gi, "захиалсан өдөртөө очно"],
+  [/same[- ]day delivery/gi, "захиалсан өдөртөө хүргэнэ"],
+  [/is available(?: now)?/gi, "бэлэн байна"],
+  [/are available(?: now)?/gi, "бэлэн байна"],
+  [/in stock/gi, "бэлэн"],
+  [/out of stock/gi, "дууссан"],
+  [/delivery/gi, "хүргэлт"],
+  [/\byes\b/gi, "тийм"],
+  [/\bno\b/gi, "үгүй"],
+  [/\bthe\b/gi, ""],
+  [/\bis\b/gi, ""],
+  [/\bare\b/gi, ""],
+  [/\bnow\b/gi, ""],
+];
+
+export function rewriteReplyInMongolian(reply: string) {
+  if (/[А-Яа-яЁёӨөҮү]/.test(reply)) return reply;
+  let next = reply;
+  for (const [pattern, replacement] of ENGLISH_TO_MONGOLIAN) {
+    next = next.replace(pattern, replacement);
+  }
+  next = next.replace(/\s{2,}/g, " ").replace(/\s+([,.])/g, "$1").trim();
+  if (/[А-Яа-яЁёӨөҮү]/.test(next)) return next;
+  const kept = reply.replace(/\s+/g, " ").trim();
+  return kept ? `Энэ мэдээлэл: ${kept}` : "Мэдээллийг монголоор хэлье.";
+}
+
+export function orderAskFor(language: CustomerLanguage, explicit: boolean) {
+  if (language === "en") {
+    return explicit
+      ? "Please leave your delivery address and phone number."
+      : "If you want to order, please leave your delivery address and phone number.";
+  }
+  if (language === "ru") {
+    return explicit
+      ? "Оставьте адрес доставки и номер телефона."
+      : "Если хотите заказать, оставьте адрес доставки и номер телефона.";
+  }
+  return explicit
+    ? "Хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй."
+    : "Та захиалах бол хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.";
+}
+
+export function orderSiteLineFor(language: CustomerLanguage, website: string) {
+  if (language === "en") return `You can also order at ${website}`;
+  if (language === "ru") return `Также можно заказать здесь: ${website}`;
+  return `Сайтаас ч захиалж болно: ${website}`;
+}

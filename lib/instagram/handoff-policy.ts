@@ -65,20 +65,28 @@ export function asksComplaint(text: string) {
 export function asksPhotoOrVideo(text: string) {
   const spoken = normalizeCustomerText(text);
   const blob = `${spoken}\n${text.toLowerCase()}`;
-  return /(зураг|зургаа|бичлэг|видео|photo|photos|picture|pictures|video|videos)/.test(blob)
-    && /(явуул|илгээ|үзүүл|авъя|send|show|more|нэмэлт|бодит)/.test(blob);
+  if (/(энэ|ene)\s+(зураг|зургаа|photo|picture).{0,12}(авъя|авья|авмаар|захиал)/.test(blob)) return false;
+  return /(зураг|зургаа|бичлэг|видео).{0,24}(явуул|илгээ|үзүүл|явуулаач)/.test(blob)
+    || /(явуул|илгээ|үзүүл).{0,24}(зураг|бичлэг|видео)/.test(blob)
+    || /(send|show).{0,24}(photo|photos|picture|pictures|video|videos)/.test(blob)
+    || /(photo|photos|picture|pictures|video|videos).{0,24}(send|show|please)/.test(blob)
+    || /(нэмэлт|бодит)\s+(зураг|бичлэг|видео)/.test(blob)
+    || /more (?:photos|pictures|videos)/.test(blob);
 }
 
 export function asksReturn(text: string) {
   const spoken = normalizeCustomerText(text);
   const blob = `${spoken}\n${text.toLowerCase()}`;
-  return /(буцаалт|буцааж|буцаах|буцаана|return)/.test(blob);
+  return /(буцаалт|буцаах уу|буцааж болох|буцааж өг|буцаамаар|бараагаа буцаа|return (?:this|it|the)|want to return|can i return|\breturn\b)/.test(blob);
 }
 
 export function asksExchange(text: string) {
   const spoken = normalizeCustomerText(text);
   const blob = `${spoken}\n${text.toLowerCase()}`;
-  return /(солилцоо|солилт|сольж бол|солих|солиул|exchange)/.test(blob);
+  if (/(өнгө|оосорыг|оосороо|оосор|strap|color).{0,16}(соль|солих|солиул|change)/.test(blob)) return false;
+  if (/(соль|солих|солиул|change).{0,16}(өнгө|оосор|strap|color)/.test(blob)) return false;
+  return /(солилцоо|солилт|бараагаа соли|бараа соли|exchange|солиулж өг)/.test(blob)
+    || (/(сольж болох|солих уу|солью)/.test(blob) && !/(өнгө|оосор|strap|color)/.test(blob));
 }
 
 export function asksRefund(text: string) {

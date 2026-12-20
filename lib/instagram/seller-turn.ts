@@ -29,9 +29,13 @@ import {
 import {
   askWhichProductFor,
   chatAlreadyGreeted,
+  detectCustomerLanguage,
   ensureOpeningGreeting,
+  orderAskFor,
+  orderSiteLineFor,
   replyLanguageForChat,
   replyLooksLike,
+  rewriteReplyInMongolian,
 } from "@/lib/instagram/reply-language";
 import { customerWroteLatin, normalizeCustomerText } from "@/lib/instagram/latin";
 import { formatMnt } from "@/lib/instagram/money";
@@ -188,8 +192,7 @@ export function hasConfirmedWatchMaterial(name: string) {
   return /rolex|ролекс|tissot|тиссот|\bprx\b|прх|omega|омега|seamaster|симастер|casio|касио|\btomi\b|томи|\bboss\b|босс/i.test(name);
 }
 
-function stripUnconfirmedMaterial(reply: string, name: string | null) {
-  if (!name || hasConfirmedWatchMaterial(name)) return reply;
+function stripMaterialClaims(reply: string) {
   return reply
     .replace(/,?\s*904L(?:\s*(?:ган|steel|stainless))?/gi, "")
     .replace(/,?\s*(?:сафир|sapphire)(?:\s*(?:шил|glass|crystal))?/gi, "")
@@ -198,6 +201,33 @@ function stripUnconfirmedMaterial(reply: string, name: string | null) {
     .replace(/—\s*,/g, "—")
     .replace(/,\s*\./g, ".")
     .trim();
+}
+
+function namedCatalogProducts(text: string, catalog: BotProduct[]) {
+  const blob = normalizeText(text);
+  return catalog.filter((product) => blob.includes(normalizeText(product.name)));
+}
+
+function stripUnconfirmedMaterial(reply: string, input: {
+  text: string;
+  catalog: BotProduct[];
+  photoNote?: string | null;
+  context?: ConversationContext;
+}) {
+  if (!/904L|сафир|sapphire/i.test(reply)) return reply;
+  const named = [
+    ...namedCatalogProducts(input.text, input.catalog),
+    ...namedCatalogProducts(reply, input.catalog),
+  ];
+  const hint = discussedWatchName(input);
+  if (hint) named.push({ name: hint } as BotProduct);
+  const confirmed = named.some((product) => hasConfirmedWatchMaterial(product.name))
+    || hasConfirmedWatchMaterial(input.text)
+    || hasConfirmedWatchMaterial(reply)
+    || hasConfirmedWatchMaterial(hint ?? "");
+  const unconfirmed = named.some((product) => product.name && !hasConfirmedWatchMaterial(product.name));
+  if (confirmed && !unconfirmed) return reply;
+  return stripMaterialClaims(reply);
 }
 
 function stripNameAndPaymentAsks(reply: string) {
@@ -214,7 +244,12 @@ function discussedWatchName(input: {
   photoNote?: string | null;
   context?: ConversationContext;
 }) {
+  const catalogHit = searchCatalog(input.catalog, { query: input.text });
+  const catalogName = catalogHit.length === 1
+    ? input.catalog.find((product) => product.id === catalogHit[0].id)?.name ?? null
+    : null;
   return productHint(input)
+    ?? catalogName
     ?? matchFallbackPrice(input.text)?.label
     ?? null;
 }
@@ -519,7 +554,9 @@ function forcedStaffTurn(input: {
   if (asksPhotoOrVideo(input.text) || asksReturn(input.text) || asksExchange(input.text) || asksRefund(input.text) || asksPaymentDiscrepancy(input.text)) {
     return staff(summary);
   }
-  if (asksUnknownPurchase(input.text, input.catalog)) return staff(summary, "unknown_product");
+  if (asksUnknownPurchase(input.text, input.catalog) && !photoIsIdentified(input.photoNote)) {
+    return staff(summary, "unknown_product");
+  }
   return null;
 }
 
@@ -539,6 +576,7 @@ function shouldAskWhichProduct(input: {
 function groundedLatinReply(reply: string, catalog: BotProduct[], language: string) {
   if (language !== "mn") return null;
   if (!customerWroteLatin(reply)) return null;
+  if (detectCustomerLanguage(reply) === "en") return null;
   const fallback = matchFallbackPrice(reply);
   if (!fallback) return ASK_WHICH_PRODUCT;
   const hits = searchCatalog(catalog, { query: fallback.label });
@@ -586,19 +624,11 @@ function finishSellerReply(input: {
 }): SellerResult {
   const language = replyLanguageForChat(input.text, input.turns);
   let reply = stripNameAndPaymentAsks(input.reply);
-  reply = stripUnconfirmedMaterial(reply, discussedWatchName(input));
-  if (
-    language === "mn"
-    && !replyLooksLike("mn", reply)
-    && reply !== STAFF_LINE
-    && !/₮/.test(reply)
-    && !matchFallbackPrice(reply)
-  ) {
-    reply = askWhichProductFor("mn", !chatAlreadyGreeted(input.turns));
+  reply = stripUnconfirmedMaterial(reply, input);
+  if (language === "mn" && !replyLooksLike("mn", reply) && reply !== STAFF_LINE) {
+    reply = rewriteReplyInMongolian(reply);
   }
-  if (!chatAlreadyGreeted(input.turns) && (isUnclearCustomerMessage(input.text) || isGenericAdPrompt(input.text) || /^(hello|hi|hey|сайн)/i.test(input.text.trim()))) {
-    reply = ensureOpeningGreeting(reply, language, input.turns);
-  } else if (chatAlreadyGreeted(input.turns)) {
+  if (reply !== STAFF_LINE) {
     reply = ensureOpeningGreeting(reply, language, input.turns);
   }
   const shaped = shapeCustomerReply({
@@ -607,6 +637,7 @@ function finishSellerReply(input: {
     turns: input.turns,
     order: input.order,
     handoff: input.handoff,
+    language,
   });
   return {
     reply: shaped.reply,
@@ -655,11 +686,26 @@ export function shapeCustomerReply(input: {
   turns: ConversationTurn[];
   order: SellerOrder | null;
   handoff: Handoff | null;
+  language?: string;
 }) {
-  const reply = formatBareTugrik(input.reply);
+  const language = input.language ?? "mn";
+  const softAsk = language === "mn" ? SOFT_ORDER_CTA : orderAskFor(language as "en", false);
+  const directAsk = language === "mn" ? DIRECT_ADDRESS_ASK : orderAskFor(language as "en", true);
+  const siteLine = language === "mn" ? ORDER_SITE_LINE : orderSiteLineFor(language as "en", ORDER_WEBSITE);
+  let reply = formatBareTugrik(input.reply);
+  if (language !== "mn") {
+    reply = reply
+      .replaceAll(SOFT_ORDER_CTA, softAsk)
+      .replaceAll(DIRECT_ADDRESS_ASK, directAsk)
+      .replaceAll(ORDER_SITE_LINE, siteLine);
+  }
   if (reply.trim() === STAFF_LINE) return { reply, handoff: input.handoff };
   if (input.order?.phone && input.order.address) {
-    const stripped = stripOrderAsks(reply);
+    const stripped = stripOrderAsks(reply)
+      .replaceAll(softAsk, "")
+      .replaceAll(directAsk, "")
+      .replaceAll(siteLine, "")
+      .trim();
     return {
       reply: stripped || "Баярлалаа, захиалгыг тань бүртгэлээ.",
       handoff: input.handoff,
@@ -670,27 +716,30 @@ export function shapeCustomerReply(input: {
   const explicit = customerExplicitlyOrdering(input.text, input.turns);
   const sawPrice = customerAlreadySawPrice(input.turns);
   let next = explicit
-    ? reply.replaceAll(SOFT_ORDER_CTA, DIRECT_ADDRESS_ASK)
+    ? reply.replaceAll(softAsk, directAsk).replaceAll(SOFT_ORDER_CTA, DIRECT_ADDRESS_ASK)
     : replaceBluntAsk(reply);
+  if (language !== "mn") {
+    next = next.replaceAll(SOFT_ORDER_CTA, softAsk).replaceAll(DIRECT_ADDRESS_ASK, directAsk);
+  }
   if (!sawPrice && /₮/.test(next)) {
-    return { reply: stripOrderPitch(next), handoff: input.handoff };
+    return { reply: stripOrderPitch(next).replaceAll(softAsk, "").replaceAll(directAsk, "").replaceAll(siteLine, "").trim(), handoff: input.handoff };
   }
   if (!sawPrice) {
-    const mentionsOrder = next.includes(SOFT_ORDER_CTA) || next.includes(DIRECT_ADDRESS_ASK);
+    const mentionsOrder = next.includes(softAsk) || next.includes(directAsk) || next.includes(SOFT_ORDER_CTA) || next.includes(DIRECT_ADDRESS_ASK);
     if (mentionsOrder && !next.includes(ORDER_WEBSITE)) {
-      next = `${next.replace(/\s+$/, "")} ${ORDER_SITE_LINE}`;
+      next = `${next.replace(/\s+$/, "")} ${siteLine}`;
     }
     return { reply: next.replace(/\s{2,}/g, " ").trim(), handoff: input.handoff };
   }
-  if (explicit && !next.includes(DIRECT_ADDRESS_ASK)) {
-    next = `${next.replace(/[.\s]+$/, "")}. ${DIRECT_ADDRESS_ASK}`;
+  if (explicit && !next.includes(directAsk) && !next.includes(DIRECT_ADDRESS_ASK)) {
+    next = `${next.replace(/[.\s]+$/, "")}. ${directAsk}`;
   }
-  if (!explicit && !next.includes(SOFT_ORDER_CTA)) {
-    next = `${next.replace(/[.\s]+$/, "")}. ${SOFT_ORDER_CTA}`;
+  if (!explicit && !next.includes(softAsk) && !next.includes(SOFT_ORDER_CTA)) {
+    next = `${next.replace(/[.\s]+$/, "")}. ${softAsk}`;
   }
-  const mentionsOrder = next.includes(SOFT_ORDER_CTA) || next.includes(DIRECT_ADDRESS_ASK);
+  const mentionsOrder = next.includes(softAsk) || next.includes(directAsk) || next.includes(SOFT_ORDER_CTA) || next.includes(DIRECT_ADDRESS_ASK);
   if (mentionsOrder && !next.includes(ORDER_WEBSITE)) {
-    next = `${next.replace(/\s+$/, "")} ${ORDER_SITE_LINE}`;
+    next = `${next.replace(/\s+$/, "")} ${siteLine}`;
   }
   return { reply: next.replace(/\s{2,}/g, " ").trim(), handoff: input.handoff };
 }

@@ -284,8 +284,9 @@ describe("recognized watch photos", () => {
         order: null,
       }),
     });
-    expect(turn.reply).toBe(directWatchIntro(pepsi.name, pepsi.price));
-    expect(turn.reply.startsWith("Rolex GMT-Master II Pepsi")).toBe(true);
+    expect(turn.reply).toContain("Сайн байна уу");
+    expect(turn.reply).toContain(directWatchIntro(pepsi.name, pepsi.price));
+    expect(turn.reply).toContain("Rolex GMT-Master II Pepsi");
     expect(turn.reply).toContain("904L ган");
     expect(turn.reply).toContain("сафир шил");
     expect(turn.reply).toContain("хот дотор үнэгүй хүргэлт");
