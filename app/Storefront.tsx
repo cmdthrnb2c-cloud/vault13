@@ -1,5 +1,6 @@
 "use client";
 
+import { colorOnly, defaultColor, oneSize } from "@/lib/product-options";
 import { Gallery, usePullDismiss } from "./TouchGallery";
 import { Heart, matches, Sale, SearchBar, useCatalog } from "./ShopTools";
 import { categories, sizeCategory } from "@/lib/product-categories";
@@ -248,7 +249,7 @@ useEffect(() => {
 }, [products, store]);
 const [activeProductImage, setActiveProductImage] = useState("");
 const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
-const [selectedSize, setSelectedSize] = useState("");
+const [chosenSize, setSelectedSize] = useState("");
 const [selectedQuantity, setSelectedQuantity] = useState(1);
 const [popularIds, setPopularIds] = useState<number[]>([]);
 
@@ -258,6 +259,7 @@ const isVariantProduct = Boolean(
   sizeCategory(selectedProduct.category) &&
   selectedProduct.variants?.length
 );
+const selectedSize = colorOnly(selectedVariant) ? oneSize : chosenSize;
 const selectedVariantPreorder = selectedVariant?.availability === "PREORDER";
 const selectedSizeStock =
   selectedVariant?.sizes.find((item) => item.size === selectedSize)?.stock ?? 0;
@@ -703,7 +705,7 @@ return (
 <div className="mt-3">
   {isPreorderProduct(product) ? (
     <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-[#f26a35]/15 bg-[#3a1e12] px-3 py-1.5 text-[9px] font-semibold tracking-[0.08em] text-[#ff713d]"><span aria-hidden="true">◷</span><span className="truncate">УРЬДЧИЛСАН ЗАХИАЛГА</span></span>
-  ) : product.stock > 0 ? (
+  ) : (needsSize ? product.variants?.some(v=>v.availability==="IN_STOCK" && v.sizes.some(row=>row.stock>0)) : product.stock > 0) ? (
     <span className="inline-flex items-center gap-2 rounded-full border border-[#18b957]/15 bg-[#092b1b] px-3 py-1.5 text-[9px] font-semibold tracking-[0.08em] text-[#20c866]"><span className="h-2 w-2 rounded-full bg-[#18c65b]" />БЭЛЭН</span>
   ) : (
     <span className="inline-flex rounded-full border border-red-400/25 bg-red-400/10 px-3 py-1.5 text-[9px] font-semibold tracking-[0.12em] text-red-300">ДУУССАН</span>
@@ -734,7 +736,7 @@ onClick={(e) => {
 
     className="vault-card-action mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-[#8e2a38] bg-[#6e2430] px-3 py-2 text-[10px] font-semibold tracking-[0.1em] text-white transition hover:bg-[#8e2a38]"
   >
-    <span aria-hidden="true" className="text-lg leading-none">+</span> {needsSize ? "РАЗМЕР СОНГОХ" : "САГСАНД НЭМЭХ"}
+    <span aria-hidden="true" className="text-lg leading-none">+</span> {needsSize ? product.variants?.every(colorOnly) ? "ӨНГӨ СОНГОХ" : "РАЗМЕР СОНГОХ" : "САГСАНД НЭМЭХ"}
   </button>
 ) : (
   <button
@@ -875,7 +877,7 @@ onClick={(e) => {
               </details>}
               {isVariantProduct && selectedProduct.variants && (
                 <div className="mt-6 space-y-5 border-b border-[#b99a63]/20 pb-6">
-                  <div>
+                  {selectedVariant?.color!==defaultColor && <div>
                     <p className="mb-3 text-xs font-semibold tracking-wider text-[#d7bd8d]">
                       ӨНГӨ СОНГОХ
                     </p>
@@ -900,9 +902,9 @@ onClick={(e) => {
                         </button>
                       ))}
                     </div>
-                  </div>
+                  </div>}
 
-                  {selectedVariant && (
+                  {selectedVariant && !colorOnly(selectedVariant) && (
                     <>
                       <div>
                         <p className="mb-3 text-xs font-semibold tracking-wider text-[#d7bd8d]">
@@ -1118,12 +1120,12 @@ onClick={(e) => {
 
             <div>
               <p className="font-semibold">{item.name}</p>
-              {item.variantColor && (
+              {item.variantColor && item.variantColor!==defaultColor && (
                 <p className="text-sm text-gray-400 mt-1">
                   Өнгө: {item.variantColor}
                 </p>
               )}
-              {item.variantSize && (
+              {item.variantSize && item.variantSize!==oneSize && (
                 <p className="text-sm text-gray-400">
                   Размер: {item.variantSize}
                 </p>
@@ -1213,7 +1215,7 @@ onClick={(e) => {
       className="w-full bg-transparent border border-white/20 p-4"
     />
     <input
-      type="tel"
+      type="tel" inputMode="numeric"
       placeholder="Утасны дугаар"
       value={customerPhone}
       onChange={(e) => setCustomerPhone(e.target.value)}
