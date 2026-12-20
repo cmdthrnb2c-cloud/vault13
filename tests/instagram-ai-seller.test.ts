@@ -51,9 +51,10 @@ describe("AI seller replies", () => {
     expect(knowledge).not.toContain("vault13-production.up.railway.app");
     expect(knowledge).toContain("Customer-service guidelines (owner, 2026-12-20)");
     expect(knowledge).toContain("Trust > Short-term Sales");
-    expect(knowledge).toContain("ALL watch lines (Rolex models, Tissot PRX, Omega, Casio, TOMI, BOSS): 904L steel + sapphire glass.");
+    expect(knowledge).toContain("Confirmed watch models (Rolex models, Tissot PRX, Omega, Casio, TOMI, BOSS): 904L steel + sapphire glass.");
+    expect(knowledge).toContain("Do not automatically apply 904L or sapphire to a new or unconfirmed product.");
     expect(system).toContain("Customer-service guidelines (owner, 2026-12-20)");
-    expect(system).toContain("Reply in warm Mongolian Cyrillic");
+    expect(system).toContain("Default language is Mongolian Cyrillic");
     const user = sellerUserPayload({
       text: "Ямар механизмтай вэ?",
       turns: [

@@ -62,6 +62,37 @@ export function asksComplaint(text: string) {
   return /(гомдол|эвдэр|хагар|ажиллахгүй|буруу ирсэн|буруу бараа|damaged|complaint|not working|broken)/.test(blob);
 }
 
+export function asksPhotoOrVideo(text: string) {
+  const spoken = normalizeCustomerText(text);
+  const blob = `${spoken}\n${text.toLowerCase()}`;
+  return /(зураг|зургаа|бичлэг|видео|photo|photos|picture|pictures|video|videos)/.test(blob)
+    && /(явуул|илгээ|үзүүл|авъя|send|show|more|нэмэлт|бодит)/.test(blob);
+}
+
+export function asksReturn(text: string) {
+  const spoken = normalizeCustomerText(text);
+  const blob = `${spoken}\n${text.toLowerCase()}`;
+  return /(буцаалт|буцааж|буцаах|буцаана|return)/.test(blob);
+}
+
+export function asksExchange(text: string) {
+  const spoken = normalizeCustomerText(text);
+  const blob = `${spoken}\n${text.toLowerCase()}`;
+  return /(солилцоо|солилт|сольж бол|солих|солиул|exchange)/.test(blob);
+}
+
+export function asksRefund(text: string) {
+  const spoken = normalizeCustomerText(text);
+  const blob = `${spoken}\n${text.toLowerCase()}`;
+  return /(нөхөн\s*төлбөр|мөнгөө буцаа|refund)/.test(blob);
+}
+
+export function asksPaymentDiscrepancy(text: string) {
+  const spoken = normalizeCustomerText(text);
+  const blob = `${spoken}\n${text.toLowerCase()}`;
+  return /(төлбөр.*(зөр|буруу|ороогүй|дутуу)|payment.*(discrepan|mismatch|wrong|missing)|мөнгө.*(ороогүй|дутуу)|төлсөн.*(гэсэн|боловч)|paid but)/.test(blob);
+}
+
 const PURCHASE_STOP = new Set([
   "авъя", "авья", "авмаар", "захиалъя", "захиална", "захиалая", "buy", "want", "watch", "watches",
   "the", "this", "that", "one", "please", "цаг", "цагууд", "энэ", "нэг", "ширхэг", "бэлэн",
@@ -101,7 +132,16 @@ export function isUnclearCustomerMessage(text: string) {
   if (customerExplicitlyWantsStaff(text)) return false;
   if (isDanglingWatchReference(text)) return false;
   if (namesKnownWatch(text)) return false;
-  if (asksMovement(text) || asksAuthenticity(text) || asksComplaint(text)) return false;
+  if (
+    asksMovement(text)
+    || asksAuthenticity(text)
+    || asksComplaint(text)
+    || asksPhotoOrVideo(text)
+    || asksReturn(text)
+    || asksExchange(text)
+    || asksRefund(text)
+    || asksPaymentDiscrepancy(text)
+  ) return false;
   const topic = matchTopic(spoken);
   if (topic && topic !== "authenticity" && topic !== "movement") return false;
   if (/^(hi|hello|hey|yo|сайн|сайн уу|сайн байна уу|sain|sain uu|sain baina uu|мэнд|менд|ok|okay|юу|what|hi there|hello there)$/.test(spoken)) {
@@ -122,5 +162,10 @@ export function isAgreedStaffCase(text: string, catalog: BotProduct[] = [], hint
     || asksComplaint(text)
     || asksUnconfirmedMovement(text, hint)
     || asksUnknownPurchase(text, catalog)
-    || namedOutOfStock(text, catalog);
+    || namedOutOfStock(text, catalog)
+    || asksPhotoOrVideo(text)
+    || asksReturn(text)
+    || asksExchange(text)
+    || asksRefund(text)
+    || asksPaymentDiscrepancy(text);
 }
