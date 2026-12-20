@@ -213,6 +213,10 @@ function mapToken(token: string) {
   return token;
 }
 
+export function knownLatinMongolian(token: string) {
+  return WORD_MAP[token.toLowerCase()] ?? null;
+}
+
 export function customerWroteLatin(value: string) {
   if (/[А-Яа-яЁёӨөҮү]/.test(value)) return false;
   return /[А-Яа-яЁёӨөҮү]/.test(normalizeCustomerText(value));

@@ -37,7 +37,9 @@ import {
   orderAskFor,
   orderSiteLineFor,
   orderThanksFor,
+  preservedFacts,
   replyLanguageForChat,
+  replyNeedsTranslation,
   rewriteReplyForLanguage,
 } from "@/lib/instagram/reply-language";
 import { customerWroteLatin, normalizeCustomerText } from "@/lib/instagram/latin";
@@ -606,7 +608,10 @@ function groundedLatinReply(reply: string, catalog: BotProduct[], language: stri
   if (language !== "mn") return null;
   if (!customerWroteLatin(reply)) return null;
   if (detectCustomerLanguage(reply) === "en") return null;
-  if (/(904L|gan|sapfir|shiltei|avtomat|хар|цэнхэр|ногоон|black|blue|green)/i.test(reply)) return null;
+  if (/(904L|gan|sapfir|shiltei|avtomat|delivery|free|stock|available|hurgelt|өнгө|хар|цэнхэр|ногоон|black|blue|green)/i.test(reply)) {
+    return null;
+  }
+  if (reply.trim().split(/\s+/).length > 5) return null;
   const fallback = matchFallbackPrice(reply);
   if (!fallback) return ASK_WHICH_PRODUCT;
   const hits = searchCatalog(catalog, { query: fallback.label });
@@ -650,7 +655,52 @@ export function prematureClarification(input: {
   return null;
 }
 
-function finishSellerReply(input: {
+const TRANSLATE_SYSTEM = [
+  "Translate the shop reply into the target language.",
+  "Keep every product name, price, color, stock fact, delivery condition, payment condition, material, warranty, and number.",
+  "Do not add any fact that is not already in the reply.",
+  "Return JSON only: {\"reply\":\"...\"}.",
+].join(" ");
+
+async function translateReplyWithModel(
+  reply: string,
+  language: string,
+  catalogNames: string[],
+  complete: ((request: { system: string; user: string }) => Promise<string | null>) | null,
+) {
+  if (!complete || !replyNeedsTranslation(reply, language as "mn")) return rewriteReplyForLanguage(reply, language as "mn");
+  try {
+    const raw = await complete({
+      system: TRANSLATE_SYSTEM,
+      user: JSON.stringify({ translate: true, language, reply }),
+    });
+    const parsed = parseSellerJson(raw) ?? (() => {
+      const text = (raw ?? "").trim();
+      const start = text.indexOf("{");
+      const end = text.lastIndexOf("}");
+      if (start < 0 || end <= start) return null;
+      try {
+        const value = JSON.parse(text.slice(start, end + 1)) as { reply?: unknown };
+        return typeof value.reply === "string" ? { reply: value.reply, handoff: null, order: null } : null;
+      } catch {
+        return null;
+      }
+    })();
+    const translated = parsed?.reply?.trim() ?? "";
+    if (
+      translated
+      && preservedFacts(reply, translated, catalogNames)
+      && !replyNeedsTranslation(translated, language as "mn")
+    ) {
+      return translated;
+    }
+  } catch (error) {
+    console.warn("[instagram] reply translation failed", error instanceof Error ? error.message : "error");
+  }
+  return rewriteReplyForLanguage(reply, language as "mn");
+}
+
+async function finishSellerReply(input: {
   reply: string;
   text: string;
   turns: ConversationTurn[];
@@ -659,12 +709,18 @@ function finishSellerReply(input: {
   context?: ConversationContext;
   order: SellerOrder | null;
   handoff: Handoff | null;
-}): SellerResult {
+  complete?: ((request: { system: string; user: string }) => Promise<string | null>) | null;
+}): Promise<SellerResult> {
   const language = replyLanguageForChat(input.text, input.turns);
   let reply = stripNameAndPaymentAsks(input.reply);
   reply = stripUnconfirmedMaterial(reply, input);
   if (reply !== STAFF_LINE && !input.handoff) {
-    reply = rewriteReplyForLanguage(reply, language, input.catalog.map((product) => product.name));
+    reply = await translateReplyWithModel(
+      reply,
+      language,
+      input.catalog.map((product) => product.name),
+      input.complete ?? null,
+    );
   }
   if (reply !== STAFF_LINE) {
     reply = ensureOpeningGreeting(reply, language, input.turns);
@@ -782,16 +838,18 @@ export function shapeCustomerReply(input: {
   return { reply: next.replace(/\s{2,}/g, " ").trim(), handoff: input.handoff };
 }
 
-function unclearWithoutModel(input: {
+async function unclearWithoutModel(input: {
   text: string;
   catalog: BotProduct[];
   turns?: ConversationTurn[];
   photoNote?: string | null;
   context?: ConversationContext;
+  complete?: ((request: { system: string; user: string }) => Promise<string | null>) | null;
 }) {
   if (photoWasUnidentified(input.photoNote ?? null) && !input.text.trim()) {
-    return finishSellerReply({
+    return await finishSellerReply({
       reply: askPhotoModelFor(replyLanguageForChat(input.text, input.turns ?? [])),
+      complete: input.complete ?? null,
       text: input.text,
       turns: input.turns ?? [],
       catalog: input.catalog,
@@ -828,7 +886,7 @@ export async function runAiSellerTurn(input: {
   const identifiedNow = directIntroFromPhoto(input.photoNote, input.catalog);
   if (!input.complete) {
     if (identifiedNow) {
-      return finishSellerReply({
+      return await finishSellerReply({
         reply: identifiedNow,
         text: input.text,
         turns,
@@ -837,9 +895,10 @@ export async function runAiSellerTurn(input: {
         context: input.context,
         order: null,
         handoff: null,
+        complete: input.complete,
       });
     }
-    return unclearWithoutModel({ ...input, turns }) ?? staff(summary);
+    return await unclearWithoutModel({ ...input, turns, complete: input.complete }) ?? staff(summary);
   }
   const knowledge = loadVaultKnowledge();
   const ownerExamples = input.ownerExamples ?? [];
@@ -859,14 +918,14 @@ export async function runAiSellerTurn(input: {
     raw = await input.complete(request);
   } catch (error) {
     console.warn("[instagram] seller reply failed", error instanceof Error ? error.message : "error");
-    return unclearWithoutModel({ ...input, turns }) ?? staff(summary);
+    return await unclearWithoutModel({ ...input, turns, complete: input.complete }) ?? staff(summary);
   }
   const parsed = parseSellerJson(raw);
   const identifiedReply = directIntroFromPhoto(input.photoNote, input.catalog);
   const identifiedName = watchNameFromPhotoNote(input.photoNote ?? null);
   if (!parsed) {
     if (identifiedReply) {
-      return finishSellerReply({
+      return await finishSellerReply({
         reply: identifiedReply,
         text: input.text,
         turns,
@@ -875,9 +934,10 @@ export async function runAiSellerTurn(input: {
         context: input.context,
         order: null,
         handoff: null,
+        complete: input.complete,
       });
     }
-    return unclearWithoutModel({ ...input, turns }) ?? staff(summary);
+    return await unclearWithoutModel({ ...input, turns, complete: input.complete }) ?? staff(summary);
   }
   const allowed = allowedPrices(knowledge, input.catalog);
   const modelReply = expandAllowedThousands(parsed.reply, allowed);
@@ -890,7 +950,7 @@ export async function runAiSellerTurn(input: {
     && replyStatesIdentifiedWatch(formatted, identifiedName),
   );
   if (identifiedReply && !modelCoversWatch) {
-    return finishSellerReply({
+    return await finishSellerReply({
       reply: identifiedReply,
       text: input.text,
       turns,
@@ -899,6 +959,7 @@ export async function runAiSellerTurn(input: {
       context: input.context,
       order: null,
       handoff: null,
+      complete: input.complete,
     });
   }
   if (blocked) return blocked;
@@ -907,7 +968,7 @@ export async function runAiSellerTurn(input: {
   const latin = groundedLatinReply(modelReply, input.catalog, language);
   if (latin) {
     if (latin === ASK_WHICH_PRODUCT) return askWhichProduct(turns, input.text);
-    return finishSellerReply({
+    return await finishSellerReply({
       reply: latin,
       text: input.text,
       turns,
@@ -916,6 +977,7 @@ export async function runAiSellerTurn(input: {
       context: input.context,
       order: null,
       handoff: null,
+      complete: input.complete,
     });
   }
   const hint = productHint(input);
@@ -928,7 +990,7 @@ export async function runAiSellerTurn(input: {
     turns,
   });
   if (clarification) {
-    return finishSellerReply({
+    return await finishSellerReply({
       reply: clarification,
       text: input.text,
       turns,
@@ -937,6 +999,7 @@ export async function runAiSellerTurn(input: {
       context: input.context,
       order: null,
       handoff: null,
+      complete: input.complete,
     });
   }
   let handoff = parsed.handoff;
@@ -955,7 +1018,7 @@ export async function runAiSellerTurn(input: {
     handoff = { reason: "manual_order", summary: note.slice(0, 300) };
   }
   if (modelReply === STAFF_LINE && !handoff) handoff = { reason: "unanswered", summary };
-  return finishSellerReply({
+  return await finishSellerReply({
     reply: modelReply,
     text: input.text,
     turns,
@@ -964,6 +1027,7 @@ export async function runAiSellerTurn(input: {
     context: input.context,
     order,
     handoff,
+    complete: input.complete,
   });
 }
 

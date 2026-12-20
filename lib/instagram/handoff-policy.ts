@@ -91,10 +91,11 @@ export function asksReturn(text: string) {
 export function asksExchange(text: string) {
   const spoken = normalizeCustomerText(text);
   const blob = `${spoken}\n${text.toLowerCase()}`;
-  if (/(өнгө|оосорыг|оосороо|оосор|strap|color).{0,16}(соль|солих|солиул|change)/.test(blob)) return false;
-  if (/(соль|солих|солиул|change).{0,16}(өнгө|оосор|strap|color)/.test(blob)) return false;
+  if (/(өнгө|өнгөө|өнгөөр|оосор|strap|color)/.test(blob) && /(соль|солих|солиул|солимоор|солиулмаар|change)/.test(blob)) {
+    return false;
+  }
   return /(солилцоо|солилт|бараагаа соли|бараа соли|exchange|солиулж өг|солиулмаар|солимоор|авсан цагаа соли)/.test(blob)
-    || (/(сольж болох|солих уу|солью)/.test(blob) && !/(өнгө|оосор|strap|color)/.test(blob));
+    || (/(сольж болох|солих уу|солью)/.test(blob) && !/(өнгө|өнгөө|оосор|strap|color)/.test(blob));
 }
 
 export function asksRefund(text: string) {
