@@ -1,5 +1,7 @@
 "use client";
 
+import "./dashboard.css";
+
 import { categories, categoryOptions, sizeCategory, toggleCategory } from "@/lib/product-categories";
 import { SalesPanel, compressPhoto } from "./merchandising";
 import { useRef, useState, useEffect } from "react";
@@ -107,7 +109,19 @@ const formatInsightValue = (value?: string, fractionDigits = 0) => {
 
 
 
+const tabs = {products:"Бараа",orders:"Захиалга",media:"Зураг",reports:"Тайлан",meta:"Meta"} as const;
+type Tab = keyof typeof tabs;
+const scrollTop = () => window.scrollTo({top:0,behavior:"instant"});
+
 export default function AdminPage() {
+  const [tab, setTab] = useState<Tab>("products");
+  const [editor, setEditor] = useState(false);
+  const [query,setQuery] = useState("");
+  const [storeFilter,setStoreFilter] = useState("");
+  const [orderFilter,setOrderFilter] = useState("");
+  const [mediaKey,setMediaKey] = useState("culture_hero");
+  const [dirty,setDirty] = useState(false);
+  const [editorKey,setEditorKey] = useState(0);
   const [loggedIn, setLoggedIn] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
   const [password, setPassword] = useState("");
@@ -283,6 +297,8 @@ useEffect(() => {
 }, [loggedIn]);
 
 const resetProductForm = () => {
+ setDirty(false);
+ setEditorKey(key=>key+1);
  setEditingProductId(null);
  clearImages();
  setProductVideoFiles([]);
@@ -304,6 +320,8 @@ const resetProductForm = () => {
 };
 
 const editProduct = (product: AdminProduct) => {
+ setDirty(false);
+ setEditorKey(key=>key+1);
  setEditingProductId(Number(product.id));
  clearImages();
  setProductVideoFiles([]);
@@ -358,6 +376,9 @@ const saveProduct = async () => {
 
  setIsSavingProduct(true);
  try {
+   if (sizeCategory(productForm.category) && productForm.variants.some(v=>!v.color.trim() || !v.sizes.length || v.sizes.some(row=>!row.size.trim()))) {
+     throw new Error("Өнгө бүрд дор хаяж нэг размер сонгоно уу.");
+   }
    if (productForm.original_price && Number(productForm.original_price) <= Number(productForm.price.replace(/[^0-9]/g, ""))) {
      throw new Error("Хуучин үнэ одоогийн үнээс өндөр байх ёстой.");
    }
@@ -425,6 +446,7 @@ const saveProduct = async () => {
      ? [...current, result.product]
      : current.map((item) => item.id === result.product.id ? result.product : item));
    resetProductForm();
+   setEditor(false); setQuery("");setStoreFilter("");scrollTop();
    setAdminMessage("Барааны мэдээлэл амжилттай хадгалагдлаа.");
  } catch (error) {
    setAdminMessage(error instanceof Error ? error.message : "Бараа хадгалж чадсангүй.");
@@ -453,10 +475,11 @@ const deleteProduct = async () => {
  }
  setProducts((current) => current.filter((item) => Number(item.id) !== editingProductId));
  resetProductForm();
+ setEditor(false);scrollTop();
  setAdminMessage("Бараа амжилттай устгагдлаа.");
 };
 useEffect(() => {
-  if (!loggedIn) return;
+  if (!loggedIn || tab !== "meta") return;
 
   let cancelled = false;
 
@@ -499,7 +522,7 @@ useEffect(() => {
   return () => {
     cancelled = true;
   };
-}, [loggedIn, metaInsightsRefreshCount]);
+}, [loggedIn, metaInsightsRefreshCount, tab]);
 
 const latestMetaInsight = metaInsights[0];
 const metaInsightsDateRange = latestMetaInsight?.date_start && latestMetaInsight.date_stop
@@ -560,62 +583,79 @@ if (!loggedIn) {
   );
 }
 
+  const catalog = products.filter(product=>
+    (!storeFilter || (storeFilter==="hidden" ? product.hidden : product.store===storeFilter)) &&
+    [product.name,product.category.replaceAll("_"," "),String(product.id)].some(value=>value.toLowerCase().includes(query.trim().toLowerCase()))
+  ).sort((a,b)=>Number(b.id)-Number(a.id));
+  const shownOrders = filteredOrders.filter(o=>!orderFilter || o.order_status===orderFilter ||
+    (orderFilter==="paid" && o.payment_status==="PAID") ||
+    (orderFilter==="review" && (o.is_overdue || o.inventory_issue)));
+  const openEditor=(item?:AdminProduct)=>{
+    if(item) editProduct(item);
+    else {
+      resetProductForm();
+      if(storeFilter==="culture") setProductForm(current=>({...current,store:"culture",category:"MUSIC_MERCH"}));
+    }
+    setEditor(true);setAdminMessage("");scrollTop();
+  };
+  const leaveEditor=()=>{
+    if(dirty && !window.confirm("Хадгалаагүй өөрчлөлтөө орхиод жагсаалт руу буцах уу?"))return;
+    resetProductForm();setAdminMessage("");setEditor(false);scrollTop();
+  };
   return (
-    <main className="min-h-screen bg-black text-white px-6 py-10">
-      <div className="max-w-6xl mx-auto">
-        <h1 className="text-3xl font-bold tracking-[0.2em]">
-          VAULT 13 ADMIN
-        </h1>
+    <main className="v13-admin">
+      <div className="max-w-5xl mx-auto">
+       <header className="flex items-center justify-between pt-4 pb-2">
+        <h1 className="text-sm font-semibold tracking-[0.18em]">VAULT 13 <span className="ml-2 text-[10px] text-[#d7bd8d]">ADMIN</span></h1>
         <button
           type="button"
           onClick={async () => {
             await fetch("/api/admin/auth", { method: "DELETE" });
+            resetProductForm();setEditor(false);setTab("products");setCosts([]);setAdminMessage("");
             setLoggedIn(false);
             setProducts([]);
             setOrders([]);
           }}
-          className="mt-4 border border-white/30 px-4 py-2 text-sm"
+          className="px-2 py-2 text-xs text-white/60"
         >
           ГАРАХ
         </button>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-10">
-          <div className="border border-white/20 p-6">
-            <p className="text-gray-500">БҮТЭЭГДЭХҮҮН</p>
-            <p className="text-3xl font-bold mt-3">{products.length}</p>
-          </div>
-
-          <div className="border border-white/20 p-6">
-            <p className="text-gray-500">ЗАХИАЛГА</p>
-            <p className="text-3xl font-bold mt-3">{orders.length}</p>
-          </div>
-
-          <div className="border border-white/20 p-6">
-            <p className="text-gray-500">БОРЛУУЛАЛТ</p>
-            <p className="text-3xl font-bold mt-3">0₮</p>
-          </div>
-        </div>
-
-        
-<section className="mt-10 border border-white/20 p-6">
-  <p className="text-xs tracking-[0.2em] text-gray-500">WEBSITE SETTINGS</p>
-  <h2 className="mt-2 text-xl font-bold">STOREFRONT MEDIA</h2>
-  <p className="mt-2 text-sm text-gray-400">
-    Нүүр хуудасны 2 Hero болон Culture-ийн 6 ангиллын зургийг эндээс солино.
-  </p>
-
-  <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-    {storefrontImageItems.map((item) => (
-      <div key={item.key} className="min-w-0 border border-white/15 p-3">
+       </header>
+       <div className="bar">
+        <nav aria-label="Админы хэсгүүд" className="tabs">
+         {(Object.keys(tabs) as Tab[]).map(key=>
+          <button key={key} type="button" aria-pressed={tab===key} onClick={()=>{setTab(key);scrollTop()}}>
+            {tabs[key]}{key==="products" && dirty ? " •" : ""}
+          </button>)}
+        </nav>
+        {tab==="products" && editor && <div className="mt-3 flex items-center justify-between gap-2">
+          <button disabled={isSavingProduct} onClick={leaveEditor} className="py-2 pr-2 text-sm text-white/70">← Жагсаалт</button>
+          <button className="gold disabled:opacity-60" disabled={isSavingProduct} onClick={()=>void saveProduct()}>
+            {isSavingProduct?"Хадгалж байна…":editingProductId===null?"Бараа нэмэх":"Хадгалах"}
+          </button>
+        </div>}
+        {adminMessage && <p className="status" role="status">{adminMessage}</p>}
+       </div>
+       <section hidden={tab!=="media"} className="panel mt-4">
+        <h2 className="text-lg font-semibold">Нүүр ба ангиллын зураг</h2>
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <label className="space-y-2 text-sm text-white/70"><span>Солих зураг</span>
+            <select value={mediaKey} onChange={e=>{setMediaKey(e.target.value);setStorefrontMessage("")}}>
+              {storefrontImageItems.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}
+            </select>
+          </label>
+          {storefrontImageItems.map(item=>(
+          <div key={item.key} hidden={mediaKey!==item.key} className="min-w-0">
         <p className="mb-3 text-xs font-semibold tracking-wider">{item.label}</p>
         {storefrontMedia[item.key] ? (
           <img
             src={storefrontMedia[item.key]}
             alt={item.label}
-            className="mb-3 aspect-[4/3] w-full object-cover"
+            className="mb-3 h-44 w-full rounded-xl bg-black object-contain"
           />
         ) : (
-          <div className="mb-3 flex aspect-[4/3] items-center justify-center bg-white/5 text-xs text-gray-500">
+          <div className="mb-3 flex h-36 items-center justify-center bg-white/5 text-xs text-gray-500">
             Зураг тохируулаагүй
           </div>
         )}
@@ -636,7 +676,7 @@ if (!loggedIn) {
           disabled={!storefrontFiles[item.key] || storefrontSaving === item.key}
           className="mt-3 w-full border border-white/30 px-3 py-2 text-xs font-semibold disabled:opacity-40"
         >
-          {storefrontSaving === item.key ? "UPLOAD ХИЙЖ БАЙНА..." : "ЗУРАГ СОЛИХ / ХАДГАЛАХ"}
+          {storefrontSaving === item.key ? "Хадгалж байна…" : "Зураг хадгалах"}
         </button>
       </div>
     ))}
@@ -646,7 +686,7 @@ if (!loggedIn) {
   )}
 </section>
 
-<section aria-labelledby="meta-insights-title" className="mt-10 border border-white/20 p-6">
+<section hidden={tab!=="meta"} aria-labelledby="meta-insights-title" className="panel mt-4">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <p className="text-xs tracking-[0.2em] text-gray-500">META ADS</p>
@@ -753,46 +793,57 @@ if (!loggedIn) {
           )}
         </section>
 
-        <section className="mt-10 border border-white/20 p-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <h2 className="text-xl font-bold">БҮТЭЭГДЭХҮҮН УДИРДАХ</h2>
-            <button type="button" onClick={resetProductForm} className="border border-white/30 px-4 py-2">
-              ШИНЭ БАРАА
-            </button>
+        <section hidden={tab!=="products" || editor} className="mt-5">
+          <div className="flex items-center justify-between gap-2">
+           <h2 className="text-xl font-semibold">Бараа <span className="text-sm font-normal text-white/45">{catalog.length}</span></h2>
+           <button className="gold" onClick={()=>openEditor()}>＋ Шинэ бараа</button>
           </div>
-
-          <div className="mt-5 grid gap-3 md:grid-cols-[1fr_auto]">
-            <select
-              value={editingProductId ?? ""}
-              onChange={(event) => {
-                const selected = products.find((item) => String(item.id) === event.target.value);
-                if (selected) editProduct(selected);
-                else resetProductForm();
-              }}
-              className="w-full border border-white/20 bg-black p-3"
-            >
-              <option value="">Шинэ бараа үүсгэх / засах бараа сонгох</option>
-              {products.map((product) => (
-                <option key={product.id} value={product.id}>{product.hidden ? "◌ Нуусан · " : ""}{product.name}</option>
-              ))}
+          <div className="my-4 grid grid-cols-[minmax(0,1fr)_minmax(104px,28%)] gap-2">
+            <input type="search" aria-label="Бараа хайх" placeholder="Нэр, ангилал, ID" value={query} onChange={e=>setQuery(e.target.value)}/>
+            <select aria-label="Дэлгүүрээр шүүх" value={storeFilter} onChange={e=>setStoreFilter(e.target.value)}>
+              <option value="">Бүгд</option><option value="culture">Culture</option><option value="watches">Watches</option><option value="hidden">Нуусан</option>
             </select>
-            {editingProductId !== null && <button type="button" className="border border-[#d7bd8d] px-4 py-2 text-[#d7bd8d]" onClick={() => {
+          </div>
+          <div className="divide-y divide-white/10">
+            {catalog.map(item=><button className="row" key={item.id} onClick={()=>openEditor(item)}>
+              <img src={item.image} alt="" loading="lazy" className="size-14 shrink-0 rounded-lg bg-white object-contain"/>
+              <span className="min-w-0 flex-1">
+                <span className="line-clamp-2 text-sm font-medium">{item.name}</span>
+                <span className="mt-1 block truncate text-[11px] text-white/50">#{item.id} · {item.category.replaceAll("_"," ")}</span>
+              </span>
+              <span className="shrink-0 text-right text-xs text-[#dec59a]">{Number(String(item.price).replace(/[^0-9.]/g,"")).toLocaleString("en-US")}₮
+                <span className="mt-1 block text-[11px] text-white/60">{item.hidden?"Нуусан":item.availability==="PREORDER"?"Захиалгаар":"Засах ›"}</span>
+              </span>
+            </button>)}
+            {!catalog.length && <p className="py-10 text-center text-sm text-white/60">Бараа олдсонгүй</p>}
+          </div>
+        </section>
+        <section hidden={tab!=="products" || !editor} className="panel mt-4" key={editorKey}
+          onChangeCapture={()=>{setDirty(true);setAdminMessage("")}} onClickCapture={e=>{if((e.target as Element).closest("button"))setDirty(true)}}
+          onDropCapture={()=>setDirty(true)}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">{editingProductId===null?"Шинэ бараа":"Бараа засах · #"+editingProductId}</h2>
+            {editingProductId !== null && <button type="button" className="border border-[#d7bd8d]/40 px-3 py-2 text-sm text-[#d7bd8d]" onClick={() => {
               setEditingProductId(null);
               setProductForm(current => ({ ...current, name: current.name + " (хуулбар)", hidden: true, stock: "0",
                 variants: current.variants.map(v => ({...v, sizes:v.sizes.map(size => ({...size, stock:0}))})) }));
               setAdminMessage("Хуулбар бэлэн. Үлдэгдэл, харагдацаа шалгаад хадгална уу.");
             }}>Хуулбарлах</button>}
-            {editingProductId !== null && (
-              <button type="button" onClick={() => void deleteProduct()} className="border border-red-400 px-4 py-2 text-red-300">
-                БАРАА УСТГАХ
-              </button>
-            )}
           </div>
 
+          {editingProductId===null && !productForm.variants.length && <div className="mt-4 flex flex-wrap items-center gap-2">
+            <span className="sr-only">Түргэн сонголт</span>
+            {[["Цаг","WATCHES"],["Хувцас","CLOTHING"],["Гутал","FOOTWEAR"],["Мерч","MUSIC_MERCH"]].map(([label,category])=>
+              <button key={category} className="border border-white/15 px-3 py-2 text-xs aria-pressed:border-[#d7bd8d] aria-pressed:text-[#d7bd8d]" aria-pressed={productForm.category===category} onClick={()=>setProductForm(current=>({...current,store:category==="WATCHES"?"watches":"culture",category}))}>{label}</button>)}
+          </div>}
           <div className="mt-5 grid gap-4 md:grid-cols-2">
             <label className="space-y-2 text-sm text-gray-300">
               <span>Барааны нэр</span>
               <input value={productForm.name} onChange={(event) => setProductForm({ ...productForm, name: event.target.value })} className="w-full border border-white/20 bg-black p-3" />
+            </label>
+            <label className="space-y-2 text-sm text-gray-300">
+              <span>Үнэ (₮)</span>
+              <input type="number" min="1" value={productForm.price.replace(/[^\d]/g, "")} onChange={(event) => setProductForm({ ...productForm, price: event.target.value })} className="w-full border border-white/20 bg-black p-3" />
             </label>
             <label className="space-y-2 text-sm text-gray-300">
               <span>Дэлгүүр</span>
@@ -826,14 +877,10 @@ if (!loggedIn) {
               <p className="text-xs text-gray-400">1–3 ангилал сонгоно уу.</p>
             </fieldset>
             <label className="space-y-2 text-sm text-gray-300">
-              <span>Үнэ (₮)</span>
-              <input type="number" min="1" value={productForm.price.replace(/[^\d]/g, "")} onChange={(event) => setProductForm({ ...productForm, price: event.target.value })} className="w-full border border-white/20 bg-black p-3" />
-            </label>
-            <label className="space-y-2 text-sm text-gray-300">
-              <span>Барааны боломж</span>
+              <span>Нийлүүлэлт</span>
               <select value={productForm.availability} onChange={(event) => setProductForm({ ...productForm, availability: event.target.value })} className="w-full border border-white/20 bg-black p-3">
-                <option value="IN_STOCK">In stock (Бэлэн байгаа)</option>
-                <option value="PREORDER">Preorder (Урьдчилсан захиалга)</option>
+                <option value="IN_STOCK">Бэлэн байгаа</option>
+                <option value="PREORDER">Урьдчилсан захиалга</option>
               </select>
             </label>
             {productForm.availability === "IN_STOCK" ? (
@@ -846,27 +893,15 @@ if (!loggedIn) {
                 Урьдчилсан захиалга 6–9 хоногт ирнэ. Барааны биет үлдэгдлээс хасахгүй.
               </p>
             )}
-            <label className="space-y-2 text-sm">Хямдралын өмнөх үнэ (₮)
-              <input className="w-full border border-white/20 bg-black p-3" type="number" min="1" placeholder="Хямдралгүй бол хоосон үлдээнэ" value={productForm.original_price} onChange={e=>setProductForm({...productForm,original_price:e.target.value})}/>
-            </label>
-            <label className="flex items-center gap-3"><input type="checkbox" checked={productForm.hidden} onChange={e=>setProductForm({...productForm,hidden:e.target.checked})}/>Дэлгүүрээс түр нуух</label>
-            <label className="space-y-2 text-sm md:col-span-2">Размерын хүснэгт · багануудыг | тэмдгээр тусгаарлана
-              <textarea className="block w-full border border-white/20 bg-black p-3" maxLength={3000} rows={3} placeholder="Размер | Цээж (см) | Урт (см)" value={productForm.size_guide} onChange={e=>setProductForm({...productForm,size_guide:e.target.value})}/>
-            </label>
             <div className="space-y-3 text-sm text-gray-300 md:col-span-2">
               <label className="block space-y-2">
-                <span>Зургийн URL (эхний зураг)</span>
-                <input value={productForm.image.startsWith("blob:") ? "" : productForm.image} onChange={(event) => setProductForm({
-                  ...productForm,
-                  image: event.target.value,
-                  images: event.target.value.trim()
-                    ? [event.target.value.trim(), ...(productForm.images ?? []).filter((url) => url !== productForm.image && url !== event.target.value.trim())]
-                    : (productForm.images ?? []).filter((url) => url !== productForm.image),
-                })} placeholder="Зургийн URL оруулах (сонголтоор)" className="w-full border border-white/20 bg-black p-3" />
-              </label>
-              <label className="block space-y-2">
-                <span>Олон зураг upload хийх</span>
+                <span>Барааны зураг</span>
                 <input type="file" accept="image/*" multiple onChange={event => {
+                  if(productForm.images.length + (event.target.files?.length ?? 0) > 12){
+                    setAdminMessage("Нийт 12 хүртэл зураг сонгоно уу.");
+                    event.target.value="";
+                    return;
+                  }
                   const added = Array.from(event.target.files ?? []).map(file => {
                     const url = URL.createObjectURL(file);
                     pending.current.set(url, file);
@@ -878,7 +913,7 @@ if (!loggedIn) {
                 }} className="w-full border border-white/20 bg-black p-3" />
                 <span className="block text-xs text-gray-400">Зураг {productForm.images.length}/12 · Чирж эсвэл сумаар эрэмбэлнэ. Том JPEG, PNG зургийг автоматаар шахна.</span>
               </label>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="photos">
                 {productForm.images.map((url,index) => {
                   const move = (from:number,to:number) => {
                     const images = [...productForm.images];
@@ -906,29 +941,11 @@ if (!loggedIn) {
                   </div>;
                 })}
               </div>
-              <label className="block space-y-2">
-                <span>Видео upload хийх (сонголтоор)</span>
-                <input type="file" accept="video/*" multiple onChange={(event) => setProductVideoFiles(Array.from(event.target.files ?? []))} className="w-full border border-white/20 bg-black p-3" />
-                <span className="block text-xs text-gray-500">Нэг видео 50MB-аас бага байна. Одоо сонгосон: {productVideoFiles.length}</span>
-              </label>
-              {(productForm.videos ?? []).length > 0 && (
-                <div className="space-y-2">
-                  {(productForm.videos ?? []).map((url, index) => (
-                    <div key={`${url}-${index}`} className="flex flex-wrap items-center justify-between gap-2 border border-white/15 p-3">
-                      <a href={url} target="_blank" rel="noreferrer" className="break-all text-xs underline">Видео {index + 1} үзэх</a>
-                      <button type="button" onClick={() => setProductForm({
-                        ...productForm,
-                        videos: (productForm.videos ?? []).filter((_, videoIndex) => videoIndex !== index),
-                      })} className="text-xs text-red-300 underline">Устгах</button>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
             {sizeCategory(productForm.category) && (
-              <div className="space-y-4 border border-white/20 p-4 md:col-span-2">
+              <div className="min-w-0 space-y-3 border-t border-white/15 pt-4 md:col-span-2">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="font-bold">ӨНГӨ, РАЗМЕР, ҮЛДЭГДЭЛ</h3>
+                  <h3 className="text-sm font-semibold">Өнгө, размер, үлдэгдэл</h3>
                   <button
                     type="button"
                     onClick={() => {
@@ -956,7 +973,8 @@ if (!loggedIn) {
                 </div>
 
                 {(productForm.variants ?? []).map((variant, variantIndex) => (
-                  <div key={variantIndex} className="space-y-3 border border-white/15 p-4">
+                  <details key={variantIndex} open={editingProductId===null || variantIndex>=(products.find(p=>p.id===editingProductId)?.variants?.length ?? 0)} className="space-y-3 rounded-lg border border-white/15 p-3">
+                    <summary>{variantColors.find(c=>c.value===variant.color)?.label ?? variant.color} · {variant.sizes.filter(row=>row.size).map(row=>row.size).join(", ") || "Размер сонгох"}</summary>
                     <div className="flex items-center justify-between gap-3">
                       <strong>Өнгө {variantIndex + 1}</strong>
                       <button
@@ -967,8 +985,11 @@ if (!loggedIn) {
                             variants: productForm.variants.filter((_, i) => i !== variantIndex),
                           });
                           setVariantImageFiles((current) => {
-                            const next = { ...current };
-                            delete next[variantIndex];
+                            const next: Record<number, File[]> = {};
+                            for (const [key,files] of Object.entries(current)) {
+                              const index=Number(key);
+                              if(index!==variantIndex) next[index>variantIndex?index-1:index]=files;
+                            }
                             return next;
                           });
                         }}
@@ -1047,7 +1068,7 @@ if (!loggedIn) {
                     </label>
 
                     <label className="block space-y-1 text-sm">
-                      <span>Барааны боломж</span>
+                      <span>Нийлүүлэлт</span>
                       <select
                         value={variant.availability}
                         onChange={(event) => {
@@ -1065,8 +1086,8 @@ if (!loggedIn) {
                       </select>
                     </label>
 
-                    <div className="space-y-2">
-                      <span className="text-sm">Энэ өнгөний зураг</span>
+                    <details className="space-y-2">
+                      <summary>Өнгөний зураг · {variant.images.length+(variantImageFiles[variantIndex]?.length ?? 0)}</summary>
                       <input
                         type="file"
                         accept="image/*"
@@ -1103,11 +1124,22 @@ if (!loggedIn) {
                           ))}
                         </div>
                       )}
-                    </div>
+                    </details>
 
                     <div className="space-y-3">
                       <div className="space-y-2">
-                        <span className="text-sm font-semibold">Размер сонгоно уу</span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-semibold">Размер</span>
+                          <button type="button" className="border border-[#d7bd8d]/50 px-3 py-2 text-xs text-[#d7bd8d]"
+                            onClick={()=>{
+                              const preset=sizeCategory(productForm.category)==="FOOTWEAR"?footwearSizes.slice(2,8):clothingSizes.slice(1);
+                              const sizes=variant.sizes.filter(row=>row.size && row.size!==oneSize);
+                              for(const size of preset) if(!sizes.some(row=>row.size===size)) sizes.push({size,stock:0});
+                              setProductForm({...productForm,variants:productForm.variants.map((v,i)=>i===variantIndex?{...v,sizes}:v)});
+                            }}>
+                            {sizeCategory(productForm.category)==="FOOTWEAR"?"+ 38–43":"+ S–3XL"}
+                          </button>
+                        </div>
                         <div className="flex flex-wrap gap-2">
                           {[oneSize, ...(sizeCategory(productForm.category) === "FOOTWEAR" ? footwearSizes : clothingSizes)].map((size) => {
                             const selected = variant.sizes.some((item) => item.size === size);
@@ -1136,7 +1168,7 @@ if (!loggedIn) {
                         </div>
                       </div>
 
-                      {variant.sizes.filter((sizeItem) => sizeItem.size.trim()).map((sizeItem) => (
+                      {variant.availability!=="PREORDER" && variant.sizes.filter((sizeItem) => sizeItem.size.trim()).map((sizeItem) => (
                         <div key={sizeItem.size} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
                           <span className="text-sm font-medium">{sizeItem.size === oneSize ? "Нэг размер" : sizeItem.size}</span>
                           <input
@@ -1168,7 +1200,7 @@ if (!loggedIn) {
                         </p>
                       )}
                     </div>
-                  </div>
+                  </details>
                 ))}
               </div>
             )}
@@ -1177,20 +1209,67 @@ if (!loggedIn) {
               <span>Тайлбар</span>
               <textarea value={productForm.description} onChange={(event) => setProductForm({ ...productForm, description: event.target.value })} rows={3} className="w-full border border-white/20 bg-black p-3" />
             </label>
+            <details className="fold md:col-span-2">
+              <summary>Хямдрал, харагдац, размерын хүснэгт{productForm.hidden?" · Нуусан":""}{productForm.original_price?" · Хямдралтай":""}</summary>
+              <div className="mt-3 grid gap-4 md:grid-cols-2">
+            <label className="space-y-2 text-sm">Хямдралын өмнөх үнэ (₮)
+              <input className="w-full border border-white/20 bg-black p-3" type="number" min="1" placeholder="Хямдралгүй бол хоосон үлдээнэ" value={productForm.original_price} onChange={e=>setProductForm({...productForm,original_price:e.target.value})}/>
+            </label>
+            <label className="flex items-center gap-3"><input type="checkbox" checked={productForm.hidden} onChange={e=>setProductForm({...productForm,hidden:e.target.checked})}/>Дэлгүүрээс түр нуух</label>
+            <label className="space-y-2 text-sm md:col-span-2">Размерын хүснэгт · багануудыг | тэмдгээр тусгаарлана
+              <textarea className="block w-full border border-white/20 bg-black p-3" maxLength={3000} rows={3} placeholder="Размер | Цээж (см) | Урт (см)" value={productForm.size_guide} onChange={e=>setProductForm({...productForm,size_guide:e.target.value})}/>
+            </label>
+              </div>
+            </details>
+            <details className="fold md:col-span-2">
+              <summary>Видео, зургийн URL</summary>
+              <div className="mt-3 space-y-3 text-sm">
+              <label className="block space-y-2">
+                <span>Зургийн URL (эхний зураг)</span>
+                <input value={productForm.image.startsWith("blob:") ? "" : productForm.image} onChange={(event) => setProductForm({
+                  ...productForm,
+                  image: event.target.value,
+                  images: event.target.value.trim()
+                    ? [event.target.value.trim(), ...(productForm.images ?? []).filter((url) => url !== productForm.image && url !== event.target.value.trim())]
+                    : (productForm.images ?? []).filter((url) => url !== productForm.image),
+                })} placeholder="Зургийн URL оруулах (сонголтоор)" className="w-full border border-white/20 bg-black p-3" />
+              </label>
+              <label className="block space-y-2">
+                <span>Видео нэмэх</span>
+                <input type="file" accept="video/*" multiple onChange={(event) => setProductVideoFiles(Array.from(event.target.files ?? []))} className="w-full border border-white/20 bg-black p-3" />
+                <span className="block text-xs text-gray-500">Нэг видео 50MB-аас бага байна. Одоо сонгосон: {productVideoFiles.length}</span>
+              </label>
+              {(productForm.videos ?? []).length > 0 && (
+                <div className="space-y-2">
+                  {(productForm.videos ?? []).map((url, index) => (
+                    <div key={`${url}-${index}`} className="flex flex-wrap items-center justify-between gap-2 border border-white/15 p-3">
+                      <a href={url} target="_blank" rel="noreferrer" className="break-all text-xs underline">Видео {index + 1} үзэх</a>
+                      <button type="button" onClick={() => setProductForm({
+                        ...productForm,
+                        videos: (productForm.videos ?? []).filter((_, videoIndex) => videoIndex !== index),
+                      })} className="text-xs text-red-300 underline">Устгах</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              </div>
+            </details>
           </div>
-          <div className="mt-5 flex flex-wrap gap-3">
-            <button type="button" onClick={() => void saveProduct()} disabled={isSavingProduct} className="border border-white px-6 py-3 disabled:opacity-50">
-              {isSavingProduct ? "ХАДГАЛЖ БАЙНА..." : editingProductId === null ? "БАРАА НЭМЭХ" : "ӨӨРЧЛӨЛТ ХАДГАЛАХ"}
-            </button>
-            {adminMessage && <p className="self-center text-sm text-amber-200" role="status">{adminMessage}</p>}
+          <div className="mt-4 flex justify-end">
+            {editingProductId !== null && (
+              <button type="button" onClick={() => void deleteProduct()} className="p-2 text-xs text-red-300">
+                Бараа устгах
+              </button>
+            )}
           </div>
         </section>
 
-   <SalesPanel orders={filteredOrders} products={products} initial={costs}/>
-   <div className="mt-6 border border-white/20 p-6">
-  <h2 className="text-xl font-bold">ЗАХИАЛГУУД</h2>
-
-<div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+   <div hidden={tab!=="orders" && tab!=="reports"} className="mt-5">
+   <div className="flex items-center justify-between">
+      <h2 className="text-xl font-semibold">{tab==="orders"?"Захиалга · "+shownOrders.length:"Борлуулалтын тайлан"}</h2>
+      <button className="text-xs text-[#d7bd8d]" onClick={()=>{setOrderDateFilter("");setOrderSearch("");setOrderFilter("")}}>Шүүлт цэвэрлэх</button>
+   </div>
+<div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
   <input
     type="text"
     value={orderSearch}
@@ -1207,17 +1286,27 @@ if (!loggedIn) {
 </div>
 
 
-{filteredOrders.length === 0 ? (
-  <p className="text-gray-500 mt-4">
-    Одоогоор захиалга байхгүй.
-  </p>
-) : (
-  <div className="mt-6 space-y-4">
-    {filteredOrders.map((order) => (
-      <div
-        key={order.id}
-        className="border border-white/20 p-5"
-      >
+<div hidden={tab!=="reports"}><SalesPanel orders={filteredOrders} products={products} initial={costs}/></div>
+<div hidden={tab!=="orders"}>
+<select aria-label="Захиалга шүүх" className="mt-2" value={orderFilter} onChange={e=>setOrderFilter(e.target.value)}>
+  <option value="">Бүх төлөв</option>
+  <option value="paid">Төлбөр төлсөн</option>
+  <option value="review">Шалгах шаардлагатай</option>
+  {PREORDER_ORDER_STATUSES.map(status=><option key={status}>{status}</option>)}
+</select>
+{!shownOrders.length && <p className="mt-6 text-sm text-white/50">Захиалга олдсонгүй</p>}
+  <div className="mt-4 space-y-2">
+    {shownOrders.map((order) => (
+      <details key={order.id} className="rounded-xl border border-white/10 bg-white/[.03] p-3">
+        <summary className="list-none">
+          <span className="flex items-center justify-between gap-2">
+            <span className="truncate text-white">#{order.id} · {order.customer_name}</span>
+            <span className="shrink-0">{Number(order.total).toLocaleString("en-US")}₮ ⌄</span>
+          </span>
+          <span className="mt-1 block text-xs text-white/60">{new Date(order.created_at).toLocaleDateString("mn-MN")} · {order.order_status || "Төлбөр хүлээгдэж байна"}{order.payment_status==="PAID"?" · Төлсөн":""}</span>
+          {(order.inventory_issue || order.is_overdue) && <span className="text-xs text-red-300">Шалгах шаардлагатай</span>}
+        </summary>
+        <div className="mt-3 space-y-2 border-t border-white/10 pt-3 text-sm break-words">
         <p>
           <strong>Нэр:</strong> {order.customer_name}
         </p>
@@ -1309,10 +1398,11 @@ if (!loggedIn) {
         <p className="text-gray-500 text-sm mt-2">
           {new Date(order.created_at).toLocaleString("mn-MN")}
         </p>
-      </div>
+        </div>
+      </details>
     ))}
   </div>
-)}
+</div>
   </div>
 </div>
     </main>
