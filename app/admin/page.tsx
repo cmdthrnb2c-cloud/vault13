@@ -1,6 +1,7 @@
 "use client";
 
 import "./dashboard.css";
+import { usePullDismiss } from "../TouchGallery";
 import { colorOnly, defaultColor, oneSize, updateSizes } from "@/lib/product-options";
 
 import { categories, categoryOptions, sizeCategory, toggleCategory } from "@/lib/product-categories";
@@ -112,9 +113,13 @@ const formatInsightValue = (value?: string, fractionDigits = 0) => {
 
 const tabs = {products:"Бараа",orders:"Захиалга",media:"Зураг",reports:"Тайлан",meta:"Meta"} as const;
 type Tab = keyof typeof tabs;
-const scrollTop = () => window.scrollTo({top:0,behavior:"instant"});
+function scrollTop(position=0) {
+  requestAnimationFrame(()=>document.querySelector("[data-admin-scroll]")?.scrollTo({top:position,behavior:"instant"}));
+}
 
 export default function AdminPage() {
+  const previousTabs = useRef<Tab[]>([]);
+  const positions = useRef<Record<string,number>>({});
   const [tab, setTab] = useState<Tab>("products");
   const [editor, setEditor] = useState(false);
   const [query,setQuery] = useState("");
@@ -478,7 +483,9 @@ const saveProduct = async () => {
      ? [...current, result.product]
      : current.map((item) => item.id === result.product.id ? result.product : item));
    resetProductForm();
-   setEditor(false); setQuery("");setStoreFilter("");scrollTop();
+   setEditor(false);
+   if(editingProductId===null){setQuery("");setStoreFilter("");scrollTop();}
+   else scrollTop(positions.current.products);
    setAdminMessage("Барааны мэдээлэл амжилттай хадгалагдлаа.");
  } catch (error) {
    setAdminMessage(error instanceof Error ? error.message : "Бараа хадгалж чадсангүй.");
@@ -564,6 +571,40 @@ const metaPerformanceSummary = latestMetaInsight
   ? `The account delivered ${formatInsightValue(latestMetaInsight.impressions)} impressions and ${formatInsightValue(latestMetaInsight.clicks)} clicks at ${formatInsightValue(latestMetaInsight.ctr, 2)}% CTR. Spend was ${formatInsightValue(latestMetaInsight.spend, 2)}, with ${formatInsightValue(latestMetaInsight.cpc, 2)} average CPC and ${formatInsightValue(latestMetaInsight.cpm, 2)} CPM.`
   : "No account insights are available for this reporting period.";
 
+  const currentView = tab==="products" && editor ? "editor" : tab;
+  const rememberPosition = () => {
+    positions.current[currentView]=document.querySelector("[data-admin-scroll]")?.scrollTop ?? 0;
+  };
+  const switchTab = (next:Tab,back=false) => {
+    if(next===tab){scrollTop();return;}
+    rememberPosition();
+    if(next==="products") previousTabs.current=[];
+    else if(!back) previousTabs.current=[...previousTabs.current.slice(-19),tab];
+    setTab(next);
+    scrollTop(positions.current[next==="products" && editor?"editor":next]);
+  };
+  const leaveEditor=()=>{
+    if(isSavingProduct)return;
+    rememberPosition();
+    if(!dirty) resetProductForm();
+    setAdminMessage("");setEditor(false);scrollTop(positions.current.products);
+  };
+  const goBack=()=>{
+    if(tab==="products")leaveEditor();
+    else switchTab(previousTabs.current.pop() ?? "products",true);
+  };
+  const attachBack=usePullDismiss(goBack);
+  const resumeDraft=()=>{
+    rememberPosition();
+    setEditor(true);setAdminMessage("");scrollTop(positions.current.editor);
+  };
+  useEffect(()=>{
+    if(!loggedIn || !dirty)return;
+    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
+    window.addEventListener("beforeunload",warn);
+    return ()=>window.removeEventListener("beforeunload",warn);
+  },[loggedIn,dirty]);
+
 if (!loggedIn) {
   return (
     <main className="min-h-screen bg-black text-white p-8">
@@ -623,6 +664,9 @@ if (!loggedIn) {
     (orderFilter==="paid" && o.payment_status==="PAID") ||
     (orderFilter==="review" && (o.is_overdue || o.inventory_issue)));
   const openEditor=(item?:AdminProduct)=>{
+    if(dirty && item && item.id===editingProductId){resumeDraft();return;}
+    if(dirty && !confirm("Одоогийн нооргийг орхиод өөр бараа нээх үү?")) return;
+    rememberPosition();
     if(item) editProduct(item);
     else {
       resetProductForm();
@@ -630,19 +674,18 @@ if (!loggedIn) {
     }
     setEditor(true);setAdminMessage("");scrollTop();
   };
-  const leaveEditor=()=>{
-    if(dirty && !window.confirm("Хадгалаагүй өөрчлөлтөө орхиод жагсаалт руу буцах уу?"))return;
-    resetProductForm();setAdminMessage("");setEditor(false);scrollTop();
-  };
   return (
-    <main className="v13-admin">
+    <div className="h-dvh overflow-hidden bg-black">
+    <main className="v13-admin" data-admin-scroll ref={currentView!=="products" && !isSavingProduct ? attachBack : null}>
       <div className="max-w-5xl mx-auto">
        <header className="flex items-center justify-between pt-4 pb-2">
         <h1 className="text-sm font-semibold tracking-[0.18em]">VAULT 13 <span className="ml-2 text-[10px] text-[#d7bd8d]">ADMIN</span></h1>
         <button
           type="button"
           onClick={async () => {
+            if(dirty && !confirm("Гарвал хадгалаагүй ноорог устна. Гарах уу?"))return;
             await fetch("/api/admin/auth", { method: "DELETE" });
+            previousTabs.current=[];positions.current={};
             resetProductForm();setEditor(false);setTab("products");setCosts([]);setAdminMessage("");
             setLoggedIn(false);
             setProducts([]);
@@ -657,10 +700,11 @@ if (!loggedIn) {
        <div className="bar">
         <nav aria-label="Админы хэсгүүд" className="tabs">
          {(Object.keys(tabs) as Tab[]).map(key=>
-          <button key={key} type="button" aria-pressed={tab===key} onClick={()=>{setTab(key);scrollTop()}}>
+          <button key={key} type="button" aria-pressed={tab===key} onClick={()=>switchTab(key)}>
             {tabs[key]}{key==="products" && dirty ? " •" : ""}
           </button>)}
         </nav>
+        {tab!=="products" && <button type="button" className="mt-2 py-1 pr-4 text-sm text-white/70" onClick={goBack}>← Буцах</button>}
         {tab==="products" && editor && <div className="mt-3 flex items-center justify-between gap-2">
           <button disabled={isSavingProduct} onClick={leaveEditor} className="py-2 pr-2 text-sm text-white/70">← Жагсаалт</button>
           <button className="gold disabled:opacity-60" disabled={isSavingProduct} onClick={()=>void saveProduct()}>
@@ -830,6 +874,13 @@ if (!loggedIn) {
            <h2 className="text-xl font-semibold">Бараа <span className="text-sm font-normal text-white/45">{catalog.length}</span></h2>
            <button className="gold" onClick={()=>openEditor()}>＋ Шинэ бараа</button>
           </div>
+          {dirty && <div className="mt-3 flex items-center gap-2 rounded-xl border border-[#d7bd8d]/25 bg-[#d7bd8d]/5 p-3">
+            <button className="min-w-0 flex-1 text-left text-sm text-[#d7bd8d]" onClick={resumeDraft}>
+              Ноорог үргэлжлүүлэх →
+              <span className="block truncate text-xs text-white/65">{productForm.name || "Шинэ бараа"}</span>
+            </button>
+            <button className="p-2 text-xs text-white/60" onClick={()=>{if(confirm("Хадгалаагүй нооргийг арилгах уу?"))resetProductForm()}}>Арилгах</button>
+          </div>}
           <div className="my-4 grid grid-cols-[minmax(0,1fr)_minmax(104px,28%)] gap-2">
             <input type="search" aria-label="Бараа хайх" placeholder="Нэр, ангилал, ID" value={query} onChange={e=>setQuery(e.target.value)}/>
             <select aria-label="Дэлгүүрээр шүүх" value={storeFilter} onChange={e=>setStoreFilter(e.target.value)}>
@@ -1378,5 +1429,6 @@ if (!loggedIn) {
   </div>
 </div>
     </main>
+    </div>
   );
 }
