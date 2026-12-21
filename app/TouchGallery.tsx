@@ -31,6 +31,7 @@ export function usePullDismiss(close: () => void) {
   return useCallback((panel: HTMLElement | null) => {
     if (!panel) return;
     const photo = panel instanceof HTMLDialogElement;
+    const admin = panel.hasAttribute("data-admin-scroll");
     const shade = photo ? panel : panel.parentElement!;
     let start: Start | null = null;
     let pulling = false;
@@ -61,7 +62,7 @@ export function usePullDismiss(close: () => void) {
         : "";
       panel!.style.opacity = String(opacity);
       panel!.style.borderRadius = radius ? radius + "px" : "";
-      if (!photo) {
+      if (!photo && !admin) {
         shade.style.transition = "background-color " + timing;
         shade.style.backgroundColor = "rgba(0,0,0," + dim + ")";
       }
@@ -79,15 +80,20 @@ export function usePullDismiss(close: () => void) {
         closing ||
         e.touches.length !== 1 ||
         target.closest("video") ||
+        (admin && target.closest("[draggable=true],.photos,[data-no-swipe]")) ||
         target.closest("dialog") !== (photo ? panel : null)
       )
         return;
-      const scroller = target.closest("[data-product-scroll]");
+      const scroller = admin ? panel : target.closest("[data-product-scroll]");
       direction = null;
       onPhoto = !!target.closest("[data-swipe-photo]");
       atTop = photo || !scroller || scroller.scrollTop <= 1;
       const t = e.touches[0];
       edge = t.clientX <= edgeWidth;
+      if (admin && target.closest("input,select,textarea")) {
+        if (t.clientX > 20) return;
+        atTop = false;
+      }
       if (!atTop && !onPhoto && !edge) return;
       start = { x: t.clientX, y: t.clientY, time: e.timeStamp };
     }
@@ -170,7 +176,7 @@ export function usePullDismiss(close: () => void) {
         () => {
           closing = false;
           finish.current();
-          if (photo) paint(0, 1, 1, 0, 0.9, 0);
+          if (photo || admin) paint(0, 1, 1, 0, 0.9, 0);
         },
         duration ? duration + 16 : 0,
       );
@@ -217,6 +223,7 @@ export function usePullDismiss(close: () => void) {
     panel.addEventListener("touchcancel", cancel);
     return () => {
       clearTimeout(timer);
+      if (admin) paint(0, 1, 1, 0, 0.9, 0);
       panel.removeEventListener("touchstart", down);
       panel.removeEventListener("touchmove", move);
       panel.removeEventListener("touchend", up);

@@ -3,7 +3,9 @@
   background: #0c0b0b;
   color: #f5f1e9;
   font-family: var(--font-geist-sans), system-ui, sans-serif;
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   padding: 0 clamp(12px, 4vw, 48px) 68px;
 }
 .v13-admin [hidden] {
