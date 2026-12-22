@@ -37,7 +37,7 @@ import {
   releaseClaim,
   saveBotTurn,
 } from "@/lib/instagram/store";
-import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, RECENT_IDENTICAL_REPLY_MS, isDanglingWatchReference, isProductMediaType, mergeBurstMessages, repeatsRecentBotReply, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
+import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, RECENT_IDENTICAL_REPLY_MS, isDanglingWatchReference, isDeliveryQuestion, isProductMediaType, mergeBurstMessages, repeatsRecentBotReply, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
 import { ASK_WHICH_PRODUCT, customerExplicitlyWantsStaff, isGenericAdPrompt, isUnclearCustomerMessage } from "@/lib/instagram/handoff-policy";
 import { loadOwnerReplyExamples } from "@/lib/instagram/owner-examples";
 import { ASK_PHOTO_MODEL, catalogPriceLine, customerExplicitlyOrdering, describeCustomerPhoto, directIntroFromPhoto, identifiedPhotoNote, photoIsIdentified, runAiSellerTurn, STAFF_LINE } from "@/lib/instagram/seller-turn";
@@ -337,7 +337,18 @@ async function processIncoming(
         note = [note, `Customer mentioned the shop in an Instagram story.${storyText ? ` Story text (unverified): ${JSON.stringify(storyText)}.` : ""} Ask what product they mean if unclear.`]
           .filter(Boolean).join(" ");
       }
-      if (sharedAttachments.length > 0) {
+      const caption = sharedAttachments.length === 1 ? sharedAttachments[0].caption
+        : !message.attachments.length && isDeliveryQuestion(text) ? claim.previousPostCaption : undefined;
+      const captionLine = caption ? catalogPriceLine(caption.slice(0, 500), catalog) : null;
+      if (captionLine && (!text || isDeliveryQuestion(text) || isDanglingWatchReference(text))) {
+        note = identifiedPhotoNote(captionLine.name);
+        const matches = searchCatalog(catalog, { query: captionLine.name });
+        if (matches.length === 1) identifiedProductId = matches[0].id;
+        // Allow a separate delivery question to take priority over a bare post.
+        if (!text && sharedAttachments[0]?.type === "ig_post") {
+          await new Promise(resolve => setTimeout(resolve, 5000));
+        }
+      } else if (sharedAttachments.length > 0) {
         try {
           const enrichedAttachments = await Promise.all(sharedAttachments.map((item) =>
             ["share", "ig_post", "ig_reel", "reel"].includes(item.type)
@@ -386,7 +397,7 @@ async function processIncoming(
         const line = catalogPriceLine(adTitle, catalog);
         if (line) note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
       }
-      if (!photoIsIdentified(note) && (!text || isDanglingWatchReference(text))) {
+      if (!sharedAttachments.length && !photoIsIdentified(note) && (!text || isDanglingWatchReference(text))) {
         const remembered = claim.recentTurns.map((turn) => turn.text).join("\n");
         const line = catalogPriceLine([remembered, adTitle].filter(Boolean).join("\n"), catalog);
         if (line) note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
@@ -403,6 +414,7 @@ async function processIncoming(
             text,
             catalog,
             turns: claim.recentTurns,
+            sharedPost: sharedAttachments.length > 0,
             photoNote: note,
             context: claim.context,
             ownerExamples,
@@ -418,7 +430,7 @@ async function processIncoming(
         needsFollowup,
         evidence,
         productId: identifiedProductId,
-        rememberProduct: photoProductId != null && identifiedProductId === photoProductId,
+        rememberProduct: identifiedProductId != null && (identifiedProductId === photoProductId || Boolean(captionLine)),
       });
       if (result.order) {
         draft = {
@@ -448,7 +460,7 @@ async function processIncoming(
       }
     }
 
-    if (!(await customerMayReceiveReply(supabase, claim.conversationId, reply))) return;
+    if (!(await customerMayReceiveReply(supabase, claim.conversationId, reply, undefined, !text ? message.mid : undefined))) return;
     if (!shouldSendBotReply(reply, claim.lastBotReply, null, claim.lastBotReplyAt)) return;
 
     const pendingMessageId = await recordPendingBotReply(supabase, {

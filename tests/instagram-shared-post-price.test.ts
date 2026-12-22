@@ -32,6 +32,7 @@ const state = vi.hoisted(() => ({
   mediaMids: new Set<string>(),
   earlierReply: null as string | null,
   sent: [] as string[],
+  previousPostCaption: "",
 }));
 
 vi.mock("next/server", () => ({
@@ -87,6 +88,7 @@ vi.mock("@/lib/instagram/store", () => ({
       lastCustomerMessageAt: new Date().toISOString(),
       lastBotReply: state.earlierReply,
       recentTurns: [],
+      previousPostCaption: state.previousPostCaption,
       context: { confirmed: {}, assumptions: {} },
     };
   }),
@@ -173,6 +175,7 @@ afterEach(() => {
   state.mediaMids.clear();
   state.earlierReply = null;
   state.sent = [];
+  state.previousPostCaption = "";
   vi.useRealTimers();
   vi.mocked(sendInstagramReply).mockClear();
 });
@@ -260,4 +263,35 @@ describe("shared Tissot post plus Une", () => {
       vi.useRealTimers();
     }
   });
+});
+
+const casioCaption = "CASIO ⏱️\n149,000₮ → 109,000₮ 🔥\nӨдөр тутмын найдвартай сонголт";
+
+it("answers a Casio post and delivery together without using old promotional pricing", async () => {
+  const now = Date.now();
+  const post = shareEvent("casio", now);
+  post.message.attachments[0].type = "ig_post";
+  post.message.attachments[0].payload.title = casioCaption;
+  await POST(signed([post, textEvent("delivery", "Хүргэлт байгаа юу ?", now + 4000)]));
+  await runDeferredWork();
+  expect(state.sent).toHaveLength(1);
+  expect(state.sent[0]).toMatch(/Casio.*үнэгүй хүргэнэ/);
+  expect(state.sent[0]).not.toMatch(/₮|ажилтан|аль загвар/);
+});
+
+it("uses the previous webhook's Casio caption for a delivery question", async () => {
+  state.previousPostCaption = casioCaption;
+  await POST(signed([textEvent("delivery2", "Хүргэлт байгаа юу ?", Date.now())]));
+  await runDeferredWork();
+  expect(state.sent).toHaveLength(1);
+  expect(state.sent[0]).toMatch(/Casio.*үнэгүй хүргэнэ/);
+});
+
+it("answers a standalone Casio caption with store pricing", async () => {
+  const post = shareEvent("casio-price", Date.now());
+  post.message.attachments[0].payload.title = casioCaption;
+  await POST(signed([post]));
+  await runDeferredWork();
+  expect(state.sent[0]).toMatch(/Casio.*149,000₮/);
+  expect(state.sent[0]).not.toMatch(/109,000|ажилтан/);
 });

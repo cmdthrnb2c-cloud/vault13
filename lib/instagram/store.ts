@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { linePrice, matchVariant, toBotCatalog } from "@/lib/instagram/catalog";
-import { isDeliveryQuestion, RECENT_IDENTICAL_REPLY_MS, isRealCustomerMessage } from "@/lib/instagram/burst";
+import { BURST_WINDOW_MS, isDeliveryQuestion, RECENT_IDENTICAL_REPLY_MS, isRealCustomerMessage } from "@/lib/instagram/burst";
 import type { InboundInstagramMessage } from "@/lib/instagram/payload";
 import type { IgOrderRequest } from "@/lib/instagram/plan";
 import type { ConversationMessage, PlaceResult } from "@/lib/instagram/turn";
@@ -236,19 +236,26 @@ export type ClaimedConversation = {
   lastCustomerMessageAt: string | null;
   lastBotReply: string | null;
   lastBotReplyAt: string | null;
+  previousPostCaption?: string;
   recentTurns: { role: "customer" | "bot" | "admin"; text: string }[];
   context: ConversationContext;
 };
 
-async function recentConversationTurns(supabase: Client, conversationId: number) {
+async function recentConversationTurns(supabase: Client, conversationId: number, currentId: number) {
   const { data, error } = await supabase
     .from("ig_messages")
-    .select("direction, sender, body, send_status")
+    .select("id, direction, sender, body, send_status, attachments, created_at")
     .eq("conversation_id", conversationId)
     .order("id", { ascending: false })
     .limit(10);
   if (error) throw error;
-  return (data ?? []).reverse().flatMap((row) => {
+  const current = data?.find(row => row.id === currentId);
+  const previous = data?.find(row => row.id < currentId && row.direction === "in");
+  const gap = Date.parse(current?.created_at) - Date.parse(previous?.created_at);
+  const previousPostCaption = gap >= 0 && gap <= BURST_WINDOW_MS && Array.isArray(previous?.attachments)
+    ? previous.attachments.find((item: { type?: string }) => ["ig_post", "share", "ig_reel", "reel"].includes(item?.type ?? ""))?.caption
+    : undefined;
+  const recentTurns = (data ?? []).reverse().flatMap((row) => {
     const text = typeof row.body === "string" ? row.body.trim() : "";
     if (!text || (row.direction === "out" && row.send_status === "stored")) return [];
     return [{
@@ -258,6 +265,7 @@ async function recentConversationTurns(supabase: Client, conversationId: number)
       text,
     }];
   });
+  return { recentTurns, previousPostCaption: typeof previousPostCaption === "string" ? previousPostCaption.slice(0, 500) : undefined };
 }
 
 async function latestBotReply(supabase: Client, conversationId: number) {
@@ -355,7 +363,7 @@ export async function claimCustomerMessage(
     lastCustomerMessageAt: lastAt,
     lastBotReply: latest?.body ?? null,
     lastBotReplyAt: latest?.createdAt ?? null,
-    recentTurns: await recentConversationTurns(supabase, conversation.id),
+    ...await recentConversationTurns(supabase, conversation.id, Number(messageInsert.data?.id)),
     context: conversation.context,
   };
 }

@@ -135,7 +135,7 @@ export function mergeBurstMessages<T>(items: BurstItem<T>[], windowMs = BURST_WI
   const absorbedBy = new Map<number, number>();
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
-    if (item.hasImage || !isDanglingWatchReference(item.text)) continue;
+    if (item.hasImage || (!isDanglingWatchReference(item.text) && !isDeliveryQuestion(item.text))) continue;
     const follow = items.findIndex((other, later) =>
       later > index
       && other.senderId === item.senderId
