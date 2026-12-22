@@ -6,6 +6,7 @@ import {
   customerImagePreceded,
   discardPendingBotReply,
   earlierBotReply,
+  hasCustomerMessageSinceLastBotReply,
   loadCatalog,
 } from "@/lib/instagram/store";
 
@@ -194,5 +195,22 @@ describe("photo burst lookups", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("reply races", () => {
+  const customer = { conversation_id: 7, id: 1, direction: "in", sender: "customer", body: "Une", meta_message_id: "a" };
+  it.each([["admin", "sent"], ["bot", "stored"], ["bot", "sent"]])("yields to %s (%s)", async (sender, status) => {
+    const outgoing = { conversation_id: 7, id: 2, direction: "out", sender, send_status: status, created_at: new Date().toISOString() };
+    const db = messageClient([customer, outgoing]);
+    expect(await hasCustomerMessageSinceLastBotReply(db, 7, 3)).toBe(false);
+    expect(await hasCustomerMessageSinceLastBotReply(messageClient([customer, outgoing, { ...customer, id: 4 }]), 7, 5)).toBe(true);
+  });
+
+  it("lets the delivery question answer instead of an older post", async () => {
+    const db = messageClient([{ ...customer, body: "", attachments: [{ type: "ig_post" }] },
+      { ...customer, id: 2, meta_message_id: "b", body: "Хүргэлт байгаа юу ?" }]);
+    expect(await hasCustomerMessageSinceLastBotReply(db, 7, 3, "a")).toBe(false);
+    expect(await hasCustomerMessageSinceLastBotReply(db, 7, 4)).toBe(true);
   });
 });

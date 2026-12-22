@@ -1401,3 +1401,15 @@ describe("owner decisions for the Instagram reply bot", () => {
     }
   });
 });
+
+it.each([
+  ["Хүргэлт байгаа юу ?", "үнэгүй хүргэнэ"],
+  ["hurgelt bga yu", "үнэгүй хүргэнэ"],
+  ["Өөр хэмжээтэй нь байдаг уу?", "диаметр"],
+  ["Цэвэр ган байна уу?", "904L"],
+  ["Баттай цэвэр ган байгаа ээ.", "904L"],
+])("answers %s without a guessed model", async (text, expected) => {
+  const result = await runAiSellerTurn({ text, catalog: [omega], complete: null });
+  expect(result.reply).toContain(expected);
+  expect(result.handoff).toBeNull();
+});

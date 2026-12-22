@@ -144,3 +144,7 @@ describe("split text and photo bursts", () => {
     expect(shouldSendBotReply(`Rolex GMT-Master II Pepsi бэлэн байна. ${SOFT_ORDER_CTA}`, PEPSI, PEPSI)).toBe(true);
   });
 });
+
+it("keeps a romanized follow-up with its watch photo", () => {
+  expect(isDanglingWatchReference("Ene ingj n baiga yu??")).toBe(true);
+});

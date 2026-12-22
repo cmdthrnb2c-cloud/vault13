@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { linePrice, normalizeText, searchCatalog, type BotProduct } from "@/lib/instagram/catalog";
-import { isDanglingWatchReference } from "@/lib/instagram/burst";
+import { isDeliveryQuestion, isDanglingWatchReference } from "@/lib/instagram/burst";
 import {
   DIRECT_ADDRESS_ASK,
   isOmegaWatch,
@@ -968,6 +968,19 @@ export async function runAiSellerTurn(input: {
   const turns = input.turns ?? [];
   const forced = forcedStaffTurn(input);
   if (forced) return forced;
+  const question = normalizeCustomerText(input.text);
+  let direct = "";
+  if (isDeliveryQuestion(input.text)) {
+    direct = "Тийм ээ, Улаанбаатар хот дотор захиалсан өдөрт нь үнэгүй хүргэнэ. Орон нутаг руу унаагаар явуулдаг, унааны зардлыг худалдан авагч төлнө.";
+  } else if (/^(?:өөр )?хэмжээтэй(?: нь)? (?:байдаг|байгаа|байна) (?:уу|юу)$/.test(question)) {
+    direct = "Та бугуйвчны уртыг асууж байна уу, эсвэл цагны их биеийн диаметрийг үү?";
+  } else if (/^(?:баттай )?цэвэр ган (?:байна уу|байгаа юу|байгаа ээ|мөн үү)$/.test(question)) {
+    const model = productHint(input);
+    if (model && hasConfirmedWatchMaterial(model)) {
+      direct = "Тийм ээ, энэ загварын их бие 904L зэвэрдэггүй гангаар хийгдсэн.";
+    } else if (!model) direct = "TOMI, Casio, Tissot PRX, Omega, Rolex, BOSS загваруудын их бие 904L зэвэрдэггүй гангаар хийгдсэн.";
+  }
+  if (direct) return finishSellerReply({ ...input, turns, reply: direct, handoff: null, order: null });
   if (shouldAskWhichProduct(input)) return askWhichProduct(turns, input.text);
   const identifiedNow = directIntroFromPhoto(input.photoNote, input.catalog);
   if (!input.complete) {

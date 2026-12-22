@@ -229,9 +229,11 @@ async function customerMayReceiveReply(
   supabase: ReturnType<typeof createSupabaseAdminClient>,
   conversationId: number,
   reply: string,
+  pendingId?: number,
+  mediaMid?: string,
 ) {
   try {
-    if (!(await hasCustomerMessageSinceLastBotReply(supabase, conversationId))) return false;
+    if (!(await hasCustomerMessageSinceLastBotReply(supabase, conversationId, pendingId, mediaMid))) return false;
   } catch (error) {
     console.warn("[instagram] customer reply check failed", error instanceof Error ? error.message : "error");
   }
@@ -467,7 +469,7 @@ async function processIncoming(
         console.warn("[instagram] duplicate reply lookup failed", error instanceof Error ? error.message : "error");
       }
     }
-    if (!(await customerMayReceiveReply(supabase, claim.conversationId, reply))) {
+    if (!(await customerMayReceiveReply(supabase, claim.conversationId, reply, pendingMessageId, !text ? message.mid : undefined))) {
       try {
         await discardPendingBotReply(supabase, pendingMessageId);
       } catch (error) {

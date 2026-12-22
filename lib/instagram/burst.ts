@@ -9,7 +9,7 @@ import { normalizeCustomerText } from "@/lib/instagram/latin";
 import type { InstagramAttachment } from "@/lib/instagram/types";
 
 export const BURST_HOLD_MS = 3000;
-export const BURST_WINDOW_MS = 8000;
+export const BURST_WINDOW_MS = 15000;
 export const DUPLICATE_REPLY_WINDOW_MS = 15000;
 
 const WATCH_WORD = /rolex|omega|tissot|casio|tomi|boss|prx|submariner|datejust|gmt|pepsi|seamaster|yacht|ролекс|омега|тиссот|касио|томи|прх|субмаринер|дейтжаст|дэйтжаст/;
@@ -25,7 +25,9 @@ export function isProductMediaType(type: string) {
 export function isDanglingWatchReference(text: string) {
   const normalized = normalizeCustomerText(text).replace(/\s+/g, " ").trim();
   if (!normalized || WATCH_WORD.test(normalized)) return false;
-  return DANGLING_REFERENCE.test(normalized);
+  return DANGLING_REFERENCE.test(normalized)
+    || /^ene\s+ing(?:e)?j\s+(?:n\s+)?(?:baigaa?|bga)\s+yu[?! .]*$/i.test(text.trim())
+    || /^энэ ингэж (?:нь |н )?байгаа юу$/.test(normalized);
 }
 
 export function shouldHoldForFollowingPhoto(text: string, attachments: Pick<InstagramAttachment, "type">[]) {
@@ -166,4 +168,8 @@ export function mergeBurstMessages<T>(items: BurstItem<T>[], windowMs = BURST_WI
     const text = [...lead, item.text.trim(), ...trail].filter(Boolean).join("\n");
     return [{ payload: item.payload, text }];
   });
+}
+
+export function isDeliveryQuestion(text: string) {
+  return /^(?:хүргэлт|хүргэлттэй)(?: байгаа| байна| хийдэг| бий| үнэгүй)? (?:уу|юу|юү|ууу)$/.test(normalizeCustomerText(text));
 }
