@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { linePrice, matchVariant, toBotCatalog } from "@/lib/instagram/catalog";
-import { RECENT_IDENTICAL_REPLY_MS, isRealCustomerMessage } from "@/lib/instagram/burst";
+import { BURST_WINDOW_MS, isDeliveryQuestion, RECENT_IDENTICAL_REPLY_MS, isRealCustomerMessage } from "@/lib/instagram/burst";
 import type { InboundInstagramMessage } from "@/lib/instagram/payload";
 import type { IgOrderRequest } from "@/lib/instagram/plan";
 import type { ConversationMessage, PlaceResult } from "@/lib/instagram/turn";
@@ -236,19 +236,26 @@ export type ClaimedConversation = {
   lastCustomerMessageAt: string | null;
   lastBotReply: string | null;
   lastBotReplyAt: string | null;
+  previousPostCaption?: string;
   recentTurns: { role: "customer" | "bot" | "admin"; text: string }[];
   context: ConversationContext;
 };
 
-async function recentConversationTurns(supabase: Client, conversationId: number) {
+async function recentConversationTurns(supabase: Client, conversationId: number, currentId: number) {
   const { data, error } = await supabase
     .from("ig_messages")
-    .select("direction, sender, body, send_status")
+    .select("id, direction, sender, body, send_status, attachments, created_at")
     .eq("conversation_id", conversationId)
     .order("id", { ascending: false })
     .limit(10);
   if (error) throw error;
-  return (data ?? []).reverse().flatMap((row) => {
+  const current = data?.find(row => row.id === currentId);
+  const previous = data?.find(row => row.id < currentId && row.direction === "in");
+  const gap = Date.parse(current?.created_at) - Date.parse(previous?.created_at);
+  const previousPostCaption = gap >= 0 && gap <= BURST_WINDOW_MS && Array.isArray(previous?.attachments)
+    ? previous.attachments.find((item: { type?: string }) => ["ig_post", "share", "ig_reel", "reel"].includes(item?.type ?? ""))?.caption
+    : undefined;
+  const recentTurns = (data ?? []).reverse().flatMap((row) => {
     const text = typeof row.body === "string" ? row.body.trim() : "";
     if (!text || (row.direction === "out" && row.send_status === "stored")) return [];
     return [{
@@ -258,6 +265,7 @@ async function recentConversationTurns(supabase: Client, conversationId: number)
       text,
     }];
   });
+  return { recentTurns, previousPostCaption: typeof previousPostCaption === "string" ? previousPostCaption.slice(0, 500) : undefined };
 }
 
 async function latestBotReply(supabase: Client, conversationId: number) {
@@ -355,7 +363,7 @@ export async function claimCustomerMessage(
     lastCustomerMessageAt: lastAt,
     lastBotReply: latest?.body ?? null,
     lastBotReplyAt: latest?.createdAt ?? null,
-    recentTurns: await recentConversationTurns(supabase, conversation.id),
+    ...await recentConversationTurns(supabase, conversation.id, Number(messageInsert.data?.id)),
     context: conversation.context,
   };
 }
@@ -456,28 +464,44 @@ export async function isRecordedOutgoingMessage(supabase: Client, metaMessageId:
   return Boolean(data);
 }
 
-export async function hasCustomerMessageSinceLastBotReply(supabase: Client, conversationId: number) {
-  const { data: lastBot, error: botError } = await supabase
+export async function hasCustomerMessageSinceLastBotReply(supabase: Client, conversationId: number, pendingId?: number, mediaMid?: string) {
+  const { data: lastSent, error: botError } = await supabase
     .from("ig_messages")
     .select("id")
     .eq("conversation_id", conversationId)
     .eq("direction", "out")
-    .eq("sender", "bot")
-    .neq("send_status", "stored")
+    .eq("send_status", "sent")
     .order("id", { ascending: false })
     .limit(1)
     .maybeSingle();
   if (botError) throw botError;
-  const lastBotId = Number(lastBot?.id);
+  const lastSentId = Number(lastSent?.id);
   let customers = supabase
     .from("ig_messages")
-    .select("body, attachments, meta_message_id")
+    .select("id, body, attachments, meta_message_id")
     .eq("conversation_id", conversationId)
     .eq("direction", "in")
     .eq("sender", "customer");
-  if (Number.isSafeInteger(lastBotId) && lastBotId > 0) customers = customers.gt("id", lastBotId);
+  if (Number.isSafeInteger(lastSentId) && lastSentId > 0) customers = customers.gt("id", lastSentId);
   const { data, error } = await customers;
   if (error) throw error;
+  // A standalone post must yield to a later delivery question in another webhook.
+  if (mediaMid) {
+    const media = data?.find(row => row.meta_message_id === mediaMid);
+    if (media && data?.some(row => row.id > media.id && isDeliveryQuestion(row.body ?? ""))) return false;
+  }
+  if (pendingId) {
+    // Two workers can reserve different answers before either finishes sending.
+    let pending = supabase.from("ig_messages").select("id, send_status")
+      .eq("conversation_id", conversationId).eq("direction", "out")
+      .lt("id", pendingId)
+      .gte("created_at", new Date(Date.now() - 30000).toISOString());
+    const latest = Math.max(...(data ?? []).map(row => Number(row.id)));
+    if (Number.isSafeInteger(latest)) pending = pending.gt("id", latest);
+    const earlier = await pending;
+    if (earlier.error) throw earlier.error;
+    if (earlier.data?.some(row => row.send_status === "stored" || row.send_status === "sent")) return false;
+  }
   const since = new Date(Date.now() - RECENT_IDENTICAL_REPLY_MS).toISOString();
   const { data: recent, error: recentError } = await supabase
     .from("ig_messages")

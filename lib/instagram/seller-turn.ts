@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { linePrice, normalizeText, searchCatalog, type BotProduct } from "@/lib/instagram/catalog";
-import { isDanglingWatchReference } from "@/lib/instagram/burst";
+import { isDeliveryQuestion, isDanglingWatchReference } from "@/lib/instagram/burst";
 import {
   DIRECT_ADDRESS_ASK,
   isOmegaWatch,
@@ -956,6 +956,7 @@ function refundOrReturnDecision(reply: string) {
 }
 
 export async function runAiSellerTurn(input: {
+  sharedPost?: boolean;
   text: string;
   catalog: BotProduct[];
   turns?: ConversationTurn[];
@@ -968,8 +969,25 @@ export async function runAiSellerTurn(input: {
   const turns = input.turns ?? [];
   const forced = forcedStaffTurn(input);
   if (forced) return forced;
+  const question = normalizeCustomerText(input.text);
+  let direct = "";
+  if (isDeliveryQuestion(input.text)) {
+    const name = photoIsIdentified(input.photoNote) ? watchNameFromPhotoNote(input.photoNote ?? null) : null;
+    direct = (name ? `Тийм ээ, пост дээрх ${name} цагийг хүргэж өгнө. ` : "Тийм ээ, хүргэлттэй. ") + "Улаанбаатар хот дотор захиалсан өдөрт нь үнэгүй хүргэнэ. Орон нутаг руу унаагаар явуулдаг, унааны зардлыг худалдан авагч төлнө.";
+  } else if (/^(?:өөр )?хэмжээтэй(?: нь)? (?:байдаг|байгаа|байна) (?:уу|юу)$/.test(question)) {
+    direct = "Та бугуйвчны уртыг асууж байна уу, эсвэл цагны их биеийн диаметрийг үү?";
+  } else if (/^(?:баттай )?цэвэр ган (?:байна уу|байгаа юу|байгаа ээ|мөн үү)$/.test(question)) {
+    const model = productHint(input);
+    if (model && hasConfirmedWatchMaterial(model)) {
+      direct = "Тийм ээ, энэ загварын их бие 904L зэвэрдэггүй гангаар хийгдсэн.";
+    } else if (!model) direct = "TOMI, Casio, Tissot PRX, Omega, Rolex, BOSS загваруудын их бие 904L зэвэрдэггүй гангаар хийгдсэн.";
+  }
+  if (direct) return finishSellerReply({ ...input, turns, reply: direct, handoff: null, order: null });
   if (shouldAskWhichProduct(input)) return askWhichProduct(turns, input.text);
   const identifiedNow = directIntroFromPhoto(input.photoNote, input.catalog);
+  if (input.sharedPost && (!input.text.trim() || isDanglingWatchReference(input.text))) {
+    return finishSellerReply({ ...input, turns, reply: identifiedNow ?? ASK_PHOTO_MODEL, handoff: null, order: null });
+  }
   if (!input.complete) {
     if (identifiedNow) {
       return await finishSellerReply({
@@ -1004,6 +1022,9 @@ export async function runAiSellerTurn(input: {
     raw = await input.complete(request);
   } catch (error) {
     console.warn("[instagram] seller reply failed", error instanceof Error ? error.message : "error");
+    if (identifiedNow && isDanglingWatchReference(input.text)) {
+      return finishSellerReply({ ...input, turns, reply: identifiedNow, handoff: null, order: null });
+    }
     return await unclearWithoutModel({ ...input, turns, complete: input.complete }) ?? staff(summary);
   }
   const parsed = parseSellerJson(raw);
