@@ -7,8 +7,14 @@ import type { ConversationMessage, PlaceResult } from "@/lib/instagram/turn";
 import {
   blankConversationContext,
   type ConversationContext,
+  type ConversationTurn,
   type Draft,
 } from "@/lib/instagram/types";
+import {
+  replyContainsWebsiteLink,
+  startOfUlaanbaatarDayIso,
+  websiteAlreadySentToday,
+} from "@/lib/instagram/order-site";
 
 type Client = SupabaseClient;
 
@@ -237,7 +243,8 @@ export type ClaimedConversation = {
   lastBotReply: string | null;
   lastBotReplyAt: string | null;
   previousPostCaption?: string;
-  recentTurns: { role: "customer" | "bot" | "admin"; text: string }[];
+  recentTurns: ConversationTurn[];
+  websiteLinkSentToday: boolean;
   context: ConversationContext;
 };
 
@@ -263,9 +270,44 @@ async function recentConversationTurns(supabase: Client, conversationId: number,
         ? row.sender === "admin" ? "admin" as const : "bot" as const
         : "customer" as const,
       text,
+      createdAt: typeof row.created_at === "string" ? row.created_at : null,
     }];
   });
   return { recentTurns, previousPostCaption: typeof previousPostCaption === "string" ? previousPostCaption.slice(0, 500) : undefined };
+}
+
+export async function conversationWebsiteLinkSentToday(
+  supabase: Client,
+  conversationId: number,
+  now = Date.now(),
+) {
+  const since = startOfUlaanbaatarDayIso(now);
+  const { data, error } = await supabase
+    .from("ig_messages")
+    .select("body, send_status")
+    .eq("conversation_id", conversationId)
+    .eq("direction", "out")
+    .eq("sender", "bot")
+    .gte("created_at", since);
+  if (error) throw error;
+  return (data ?? []).some((row) => {
+    const status = typeof row.send_status === "string" ? row.send_status : "";
+    if (status && status !== "sent" && status !== "stored") return false;
+    return typeof row.body === "string" && replyContainsWebsiteLink(row.body);
+  });
+}
+
+async function claimedWebsiteLinkSentToday(
+  supabase: Client,
+  conversationId: number,
+  recentTurns: ConversationTurn[],
+) {
+  try {
+    if (await conversationWebsiteLinkSentToday(supabase, conversationId)) return true;
+  } catch (error) {
+    console.warn("[instagram] website link history lookup failed", error instanceof Error ? error.message : "error");
+  }
+  return websiteAlreadySentToday(recentTurns);
 }
 
 async function latestBotReply(supabase: Client, conversationId: number) {
@@ -335,6 +377,7 @@ export async function claimCustomerMessage(
       lastBotReply: null,
       lastBotReplyAt: null,
       recentTurns: [],
+      websiteLinkSentToday: false,
       context: conversation.context,
     };
   }
@@ -352,6 +395,7 @@ export async function claimCustomerMessage(
   await updateConversationFields(supabase, { column: "id", value: conversation.id }, conversationUpdates);
 
   const latest = await latestBotReply(supabase, conversation.id);
+  const recent = await recentConversationTurns(supabase, conversation.id, Number(messageInsert.data?.id));
   return {
     duplicate: false,
     conversationId: conversation.id,
@@ -363,7 +407,8 @@ export async function claimCustomerMessage(
     lastCustomerMessageAt: lastAt,
     lastBotReply: latest?.body ?? null,
     lastBotReplyAt: latest?.createdAt ?? null,
-    ...await recentConversationTurns(supabase, conversation.id, Number(messageInsert.data?.id)),
+    ...recent,
+    websiteLinkSentToday: await claimedWebsiteLinkSentToday(supabase, conversation.id, recent.recentTurns),
     context: conversation.context,
   };
 }

@@ -18,6 +18,7 @@ export type WatchChoice = {
 export type ConversationTurn = {
   role: "customer" | "bot" | "admin";
   text: string;
+  createdAt?: string | number | null;
 };
 
 export type InstagramAttachment = {
