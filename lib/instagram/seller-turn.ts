@@ -50,6 +50,7 @@ import { formatMnt } from "@/lib/instagram/money";
 import { ownerExamplesPrompt, type OwnerReplyExample } from "@/lib/instagram/owner-examples";
 import { SELLER_TEMPERATURE } from "@/lib/instagram/ai";
 import { IN_STOCK_WATCHES, matchFallbackPrice } from "@/lib/instagram/store-facts";
+import { stripWebsiteLink, websiteAlreadySentToday } from "@/lib/instagram/order-site";
 import type { ConversationContext, ConversationTurn } from "@/lib/instagram/types";
 import {
   WATCH_VISION_CANDIDATE_MIN,
@@ -106,19 +107,19 @@ export function sellerSystemPrompt(knowledge: string, ownerExamples: OwnerReplyE
     "Never say эзэн. Never claim authenticity, оригинал, or жинхэнэ.",
     "Never mention prepayment. Never quote a delivery fee number.",
     "Payment is on delivery, cash or bank transfer. Give the bank account only when they ask how to transfer.",
-    `The website is ${SELLER_SITE}. When you mention ordering, tell them they can also order there.`,
+    `The website is ${SELLER_SITE}. When you mention ordering, tell them they can also order there, but only if this conversation has not already received the website today (Asia/Ulaanbaatar). If websiteAlreadySentToday is true, do not include the website or "Сайтаас ч захиалж болно".`,
     "Write every price with a thousands separator, such as 300,000₮. Never write 300000₮.",
     "«ene baigaa yu», «энэ байгаа юу», and a photo that was not identified are not reasons to hand off. If the photo names a catalog watch, talk about that watch. If the model is still unknown, ask which model in one short sentence.",
     "Mhn, тийм, за, and ok only acknowledge the watch. They have not decided to order.",
     "The first reply that introduces a watch's details and price contains only that name, the confirmed specs, and the price. Do not include an order request or the website in that first product-info reply.",
-    `On a later turn, after a previous reply already showed the price, if they have not explicitly said they want to order (авъя, захиалъя), include this exact sentence once: ${SOFT_ORDER_CTA} Also tell them they can order at the website.`,
+    `On a later turn, after a previous reply already showed the price, if they have not explicitly said they want to order (авъя, захиалъя), include this exact sentence once: ${SOFT_ORDER_CTA} Also tell them they can order at the website, unless the website was already sent in this conversation today.`,
     `Use "${DIRECT_ADDRESS_ASK}" without "Та захиалах бол" only after they explicitly want to order, and only once the price was already sent.`,
     "If they already left a phone number and an address, do not ask for them again.",
     "Keep asking for delivery address and phone with the existing order sentence and timing. Clarify product model, color, or quantity only when those are unclear. Do not require the customer's name or a payment choice.",
     "The bot never sends photos or videos. If the customer asks for photos or videos, hand off to staff.",
     "Complaints and damaged items hand off immediately. Do not decide a refund or return yourself.",
     "Hand off when they explicitly ask for a person or staff, or the question is an agreed staff case: unconfirmed movement (anything except Omega automatic, Casio quartz, and BOSS quartz), authenticity, a complaint or damaged item, a stock, price, or custom-order exception the catalog does not cover, a photo or video request, a return, an exchange, a refund, or a payment discrepancy.",
-    `For those cases set handoff and use this exact reply: ${STAFF_LINE}`,
+    `For those cases set handoff and use this exact reply: ${STAFF_LINE} Do not add the order ask or the website to a staff handoff reply.`,
     "Never hand off because a message is vague, in English, or a Meta ad button such as \"Can I learn more about your business?\" or \"Can you check the price of a product?\".",
     `When the product is not identified, ask which product in one warm Mongolian sentence: ${ASK_WHICH_PRODUCT}`,
     "Never send the staff sentence for an unidentified photo, a model confirmation, a short «do you have this» message, or a vague message.",
@@ -137,6 +138,7 @@ export function sellerUserPayload(input: {
   photoNote?: string | null;
   context?: ConversationContext;
   ownerExamples?: OwnerReplyExample[];
+  websiteAlreadySentToday?: boolean;
 }) {
   const catalog = input.catalog.slice(0, 40).map((product) => {
     const price = linePrice(product);
@@ -172,6 +174,7 @@ export function sellerUserPayload(input: {
     liveCatalog: catalog,
     replyLanguage: replyLanguageForChat(input.text, input.turns),
     greetOnce: !chatAlreadyGreeted(input.turns),
+    websiteAlreadySentToday: input.websiteAlreadySentToday === true,
     ...(input.ownerExamples && input.ownerExamples.length > 0
       ? { ownerExamples: input.ownerExamples.slice(0, 6) }
       : {}),
@@ -730,6 +733,7 @@ async function finishSellerReply(input: {
   order: SellerOrder | null;
   handoff: Handoff | null;
   complete?: ((request: { system: string; user: string }) => Promise<string | null>) | null;
+  websiteAlreadySentToday?: boolean;
 }): Promise<SellerResult> {
   const language = replyLanguageForChat(input.text, input.turns);
   let reply = stripNameAndPaymentAsks(input.reply);
@@ -760,6 +764,7 @@ async function finishSellerReply(input: {
     order: input.order,
     handoff: input.handoff,
     language,
+    websiteAlreadySentToday: input.websiteAlreadySentToday === true,
   });
   return {
     reply: shaped.reply,
@@ -802,6 +807,39 @@ export function customerAlreadySawPrice(turns: { role: string; text: string }[])
   return turns.some((turn) => turn.role === "bot" && /₮/.test(turn.text));
 }
 
+function stripHandoffSalesPitch(reply: string) {
+  return stripWebsiteLink(
+    reply
+      .replaceAll(SOFT_ORDER_CTA, "")
+      .replaceAll(DIRECT_ADDRESS_ASK, "")
+      .replace(/If you want to order, please leave your delivery address and phone number\.?/gi, "")
+      .replace(/Please leave your delivery address and phone number\.?/gi, "")
+      .replace(/Если хотите заказать, оставьте адрес доставки и номер телефона\.?/gi, "")
+      .replace(/Оставьте адрес доставки и номер телефона\.?/gi, "")
+      .replace(/주문하시려면 배송 주소와 전화번호를 남겨 주세요\.?/g, "")
+      .replace(/배송 주소와 전화번호를 남겨 주세요\.?/g, "")
+      .replace(/如果要订购，请留下送货地址和电话号码。?/g, "")
+      .replace(/请留下送货地址和电话号码。?/g, "")
+      .replace(/注文する場合は、配送先住所と電話番号を残してください。?/g, "")
+      .replace(/配送先住所と電話番号を残してください。?/g, "")
+      .replace(/\s{2,}/g, " ")
+      .trim(),
+  );
+}
+
+function finalizeShapedReply(
+  reply: string,
+  handoff: Handoff | null,
+  websiteAlreadySent: boolean,
+) {
+  let next = reply;
+  if (handoff || next.includes(STAFF_LINE)) next = stripHandoffSalesPitch(next);
+  if (websiteAlreadySent) next = stripWebsiteLink(next);
+  next = cleanReplyPunctuation(next.replace(/\s{2,}/g, " ").trim());
+  if (!next) next = stripWebsiteLink(reply).trim() || reply.trim();
+  return { reply: next, handoff };
+}
+
 export function shapeCustomerReply(input: {
   reply: string;
   text: string;
@@ -809,8 +847,10 @@ export function shapeCustomerReply(input: {
   order: SellerOrder | null;
   handoff: Handoff | null;
   language?: string;
+  websiteAlreadySentToday?: boolean;
 }) {
   const language = input.language ?? "mn";
+  const websiteAlreadySent = input.websiteAlreadySentToday === true;
   const softAsk = language === "mn" ? SOFT_ORDER_CTA : orderAskFor(language as "en", false);
   const directAsk = language === "mn" ? DIRECT_ADDRESS_ASK : orderAskFor(language as "en", true);
   const siteLine = language === "mn" ? ORDER_SITE_LINE : orderSiteLineFor(language as "en", ORDER_WEBSITE);
@@ -821,19 +861,22 @@ export function shapeCustomerReply(input: {
       .replaceAll(DIRECT_ADDRESS_ASK, directAsk)
       .replaceAll(ORDER_SITE_LINE, siteLine);
   }
-  if (reply.trim() === STAFF_LINE) return { reply, handoff: input.handoff };
+  if (reply.trim() === STAFF_LINE) {
+    return finalizeShapedReply(reply, input.handoff, websiteAlreadySent);
+  }
   if (input.order?.phone && input.order.address) {
     const stripped = stripOrderAsks(reply)
       .replaceAll(softAsk, "")
       .replaceAll(directAsk, "")
       .replaceAll(siteLine, "")
       .trim();
-    return {
-      reply: stripped || orderThanksFor(language as "mn"),
-      handoff: input.handoff,
-    };
+    return finalizeShapedReply(
+      stripped || orderThanksFor(language as "mn"),
+      input.handoff,
+      websiteAlreadySent,
+    );
   }
-  if (input.handoff) return { reply, handoff: input.handoff };
+  if (input.handoff) return finalizeShapedReply(reply, input.handoff, websiteAlreadySent);
 
   const explicit = customerExplicitlyOrdering(input.text, input.turns);
   const sawPrice = customerAlreadySawPrice(input.turns);
@@ -845,14 +888,18 @@ export function shapeCustomerReply(input: {
   }
   next = dedupeOrderAsks(next, softAsk, directAsk, explicit);
   if (!sawPrice && /₮/.test(next)) {
-    return { reply: cleanReplyPunctuation(stripOrderPitch(removeOrderAsk(removeOrderAsk(next, softAsk, directAsk), directAsk, softAsk)).replaceAll(siteLine, "").trim()), handoff: input.handoff };
+    return finalizeShapedReply(
+      stripOrderPitch(removeOrderAsk(removeOrderAsk(next, softAsk, directAsk), directAsk, softAsk)).replaceAll(siteLine, "").trim(),
+      input.handoff,
+      websiteAlreadySent,
+    );
   }
   if (!sawPrice) {
     const mentionsOrder = hasOrderAsk(next, softAsk, directAsk);
-    if (mentionsOrder && !next.includes(ORDER_WEBSITE)) {
+    if (!websiteAlreadySent && mentionsOrder && !next.includes(ORDER_WEBSITE)) {
       next = `${ensureSentenceEnd(next, language)} ${siteLine}`;
     }
-    return { reply: cleanReplyPunctuation(next.replace(/\s{2,}/g, " ").trim()), handoff: input.handoff };
+    return finalizeShapedReply(next, input.handoff, websiteAlreadySent);
   }
   if (explicit && !hasOrderAsk(next, directAsk, DIRECT_ADDRESS_ASK)) {
     next = appendOrderAsk(next, directAsk, language);
@@ -862,10 +909,10 @@ export function shapeCustomerReply(input: {
   }
   next = dedupeOrderAsks(next, softAsk, directAsk, explicit);
   const mentionsOrder = hasOrderAsk(next, softAsk, directAsk);
-  if (mentionsOrder && !next.includes(ORDER_WEBSITE)) {
+  if (!websiteAlreadySent && mentionsOrder && !next.includes(ORDER_WEBSITE)) {
     next = `${ensureSentenceEnd(next, language)} ${siteLine}`;
   }
-  return { reply: cleanReplyPunctuation(next.replace(/\s{2,}/g, " ").trim()), handoff: input.handoff };
+  return finalizeShapedReply(next, input.handoff, websiteAlreadySent);
 }
 
 function hasOrderAsk(reply: string, ...asks: string[]) {
@@ -933,6 +980,7 @@ async function unclearWithoutModel(input: {
   photoNote?: string | null;
   context?: ConversationContext;
   complete?: ((request: { system: string; user: string }) => Promise<string | null>) | null;
+  websiteAlreadySentToday?: boolean;
 }) {
   if (photoWasUnidentified(input.photoNote ?? null) && !input.text.trim()) {
     return await finishSellerReply({
@@ -945,6 +993,7 @@ async function unclearWithoutModel(input: {
       context: input.context,
       order: null,
       handoff: null,
+      websiteAlreadySentToday: input.websiteAlreadySentToday === true,
     });
   }
   if (shouldAskWhichProduct(input) || isUnclearCustomerMessage(input.text)) {
@@ -971,9 +1020,13 @@ export async function runAiSellerTurn(input: {
   context?: ConversationContext;
   ownerExamples?: OwnerReplyExample[];
   complete: ((request: { system: string; user: string }) => Promise<string | null>) | null;
+  websiteAlreadySentToday?: boolean;
+  now?: number;
 }): Promise<SellerResult> {
   const summary = [input.photoNote, input.text].filter(Boolean).join("\n").slice(0, 300) || "зураг";
   const turns = input.turns ?? [];
+  const websiteSentToday = input.websiteAlreadySentToday === true
+    || websiteAlreadySentToday(turns, input.now ?? Date.now());
   const forced = forcedStaffTurn(input);
   if (forced) return forced;
   const recommendation = budgetReply(input.text, input.catalog);
@@ -993,11 +1046,11 @@ export async function runAiSellerTurn(input: {
       direct = "Тийм ээ, энэ загварын их бие 904L зэвэрдэггүй гангаар хийгдсэн.";
     } else if (!model) direct = "TOMI, Casio, Tissot PRX, Omega, Rolex, BOSS загваруудын их бие 904L зэвэрдэггүй гангаар хийгдсэн.";
   }
-  if (direct) return finishSellerReply({ ...input, turns, reply: direct, handoff: null, order: null });
+  if (direct) return finishSellerReply({ ...input, turns, reply: direct, handoff: null, order: null, websiteAlreadySentToday: websiteSentToday });
   if (shouldAskWhichProduct(input)) return askWhichProduct(turns, input.text);
   const identifiedNow = wantsIntroduction(input.text) ? directIntroFromPhoto(input.photoNote, input.catalog) : null;
   if (input.sharedPost && (!input.text.trim() || isDanglingWatchReference(input.text))) {
-    return finishSellerReply({ ...input, turns, reply: identifiedNow ?? ASK_PHOTO_MODEL, handoff: null, order: null });
+    return finishSellerReply({ ...input, turns, reply: identifiedNow ?? ASK_PHOTO_MODEL, handoff: null, order: null, websiteAlreadySentToday: websiteSentToday });
   }
   if (!input.complete) {
     if (identifiedNow) {
@@ -1011,9 +1064,10 @@ export async function runAiSellerTurn(input: {
         order: null,
         handoff: null,
         complete: input.complete,
+        websiteAlreadySentToday: websiteSentToday,
       });
     }
-    return await unclearWithoutModel({ ...input, turns, complete: input.complete }) ?? staff(summary);
+    return await unclearWithoutModel({ ...input, turns, complete: input.complete, websiteAlreadySentToday: websiteSentToday }) ?? staff(summary);
   }
   const knowledge = loadVaultKnowledge();
   const ownerExamples = input.ownerExamples ?? [];
@@ -1026,6 +1080,7 @@ export async function runAiSellerTurn(input: {
       photoNote: input.photoNote,
       context: input.context,
       ownerExamples,
+      websiteAlreadySentToday: websiteSentToday,
     }),
   };
   let raw: string | null = null;
@@ -1034,9 +1089,9 @@ export async function runAiSellerTurn(input: {
   } catch (error) {
     console.warn("[instagram] seller reply failed", error instanceof Error ? error.message : "error");
     if (identifiedNow && isDanglingWatchReference(input.text)) {
-      return finishSellerReply({ ...input, turns, reply: identifiedNow, handoff: null, order: null });
+      return finishSellerReply({ ...input, turns, reply: identifiedNow, handoff: null, order: null, websiteAlreadySentToday: websiteSentToday });
     }
-    return await unclearWithoutModel({ ...input, turns, complete: input.complete }) ?? staff(summary);
+    return await unclearWithoutModel({ ...input, turns, complete: input.complete, websiteAlreadySentToday: websiteSentToday }) ?? staff(summary);
   }
   const parsed = parseSellerJson(raw);
   const identifiedReply = identifiedNow;
@@ -1053,9 +1108,10 @@ export async function runAiSellerTurn(input: {
         order: null,
         handoff: null,
         complete: input.complete,
+        websiteAlreadySentToday: websiteSentToday,
       });
     }
-    return await unclearWithoutModel({ ...input, turns, complete: input.complete }) ?? staff(summary);
+    return await unclearWithoutModel({ ...input, turns, complete: input.complete, websiteAlreadySentToday: websiteSentToday }) ?? staff(summary);
   }
   const allowed = allowedPrices(knowledge, input.catalog);
   const modelReply = expandAllowedThousands(parsed.reply, allowed);
@@ -1078,6 +1134,7 @@ export async function runAiSellerTurn(input: {
       order: null,
       handoff: null,
       complete: input.complete,
+      websiteAlreadySentToday: websiteSentToday,
     });
   }
   if (blocked) return blocked;
@@ -1096,6 +1153,7 @@ export async function runAiSellerTurn(input: {
       order: null,
       handoff: null,
       complete: input.complete,
+      websiteAlreadySentToday: websiteSentToday,
     });
   }
   const hint = productHint(input);
@@ -1118,6 +1176,7 @@ export async function runAiSellerTurn(input: {
       order: null,
       handoff: null,
       complete: input.complete,
+      websiteAlreadySentToday: websiteSentToday,
     });
   }
   let handoff = parsed.handoff;
@@ -1146,6 +1205,7 @@ export async function runAiSellerTurn(input: {
     order,
     handoff,
     complete: input.complete,
+    websiteAlreadySentToday: websiteSentToday,
   });
 }
 

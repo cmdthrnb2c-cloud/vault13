@@ -42,6 +42,7 @@ import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, RECENT_IDENT
 import { ASK_WHICH_PRODUCT, customerExplicitlyWantsStaff, isGenericAdPrompt, isUnclearCustomerMessage } from "@/lib/instagram/handoff-policy";
 import { loadOwnerReplyExamples } from "@/lib/instagram/owner-examples";
 import { ASK_PHOTO_MODEL, catalogPriceLine, customerExplicitlyOrdering, describeCustomerPhoto, directIntroFromPhoto, identifiedPhotoNote, photoIsIdentified, runAiSellerTurn, wantsIntroduction, STAFF_LINE } from "@/lib/instagram/seller-turn";
+import { stripWebsiteLink, websiteAlreadySentToday } from "@/lib/instagram/order-site";
 import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
 import { botMayReply } from "@/lib/instagram/window";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
@@ -404,6 +405,8 @@ async function processIncoming(
         if (line) note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
       }
       const ownerExamples = await loadOwnerReplyExamples(supabase);
+      const websiteSentToday = claim.websiteLinkSentToday === true
+        || websiteAlreadySentToday(claim.recentTurns);
       const result = !ai && imageUrl && wantsIntroduction(text)
         ? {
             reply: directIntroFromPhoto(note, catalog) ?? ASK_PHOTO_MODEL,
@@ -420,8 +423,14 @@ async function processIncoming(
             context: claim.context,
             ownerExamples,
             complete: ai ? (request) => ai.sellerReply(request) : null,
+            websiteAlreadySentToday: websiteSentToday,
           });
-      reply = result.reply;
+      if (websiteSentToday) {
+        const stripped = stripWebsiteLink(result.reply);
+        reply = stripped || result.reply.replace(/https?:\/\/(?:www\.)?vault13-six\.vercel\.app\S*/gi, "").replace(/\s{2,}/g, " ").trim();
+      } else {
+        reply = result.reply;
+      }
       intent = result.intent;
       needsFollowup = Boolean(result.handoff);
       resultHandoff = result.handoff;
