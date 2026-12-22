@@ -45,6 +45,7 @@ import {
   translateReplyDeterministically,
 } from "@/lib/instagram/reply-language";
 import { customerWroteLatin, normalizeCustomerText } from "@/lib/instagram/latin";
+import { budgetReply } from "./watch-budget";
 import { formatMnt } from "@/lib/instagram/money";
 import { ownerExamplesPrompt, type OwnerReplyExample } from "@/lib/instagram/owner-examples";
 import { SELLER_TEMPERATURE } from "@/lib/instagram/ai";
@@ -93,14 +94,14 @@ export function sellerSystemPrompt(knowledge: string, ownerExamples: OwnerReplyE
     "You write every customer reply yourself. Understand Mongolian Cyrillic, Mongolian Latin, English, and short names (Pepsi, Starbucks, PRX, Gold).",
     "Style: 1 or 2 short sentences, warm, natural. Default language is Mongolian Cyrillic. Greet once at the start of a chat.",
     "Any customer message written in Cyrillic is Mongolian. Do not treat Cyrillic as Russian or another language. Cyrillic messages do not count toward a foreign-language switch. If the customer writes in Cyrillic again, reply in Mongolian. Switch to a foreign language only when the customer has written 2 or more separate messages in that same foreign language. Mongolian written in Latin script, such as \"ene bnu\" or \"une\", is not a foreign language and stays Mongolian Cyrillic. A single foreign-language message does not switch the language.",
-    "When you talk about a watch, start with its full model name.",
+    "Answer the latest customer question first. An ad or photo is context only. Never replace a question about budget, size, delivery, warranty, color or another watch with an ad introduction. Respect both ends of a budget. Ask before exceeding it.",
     "You may ask one natural follow-up, such as Submariner Black or Green.",
     "Never invent a price, stock count, date, or spec.",
     "The section \"Latest owner-confirmed facts\" overrides any older line in this knowledge.",
     "Follow the \"Customer-service guidelines (owner, 2026-12-20)\" in the knowledge for tone, honesty, recommendations, complaints, and forbidden claims. Owner decisions on 2026-12-20 resolve the earlier conflicts: language switching after two foreign messages, 904L/sapphire only for confirmed watch models, photo requests hand off, order asks stay address and phone, complaints hand off immediately, and staff cases now also include returns, exchanges, refunds, and payment discrepancies.",
     "Live catalog rows in the user message win over the knowledge file for price and stock.",
     "Conversation context and recent turns resolve short follow-ups. conversationContext.currentProductId is the watch already identified in this chat; later messages are about that catalog row unless the customer names a different watch. Verify any product id against the live catalog and ask one clear question when the reference is uncertain.",
-    "When photoIdentified is true, or the photo note says the watch is identified, that photo matches one catalog watch. Reply at once with its full model name, short confirmed specs, and formatted price. Do not ask the customer to confirm, and do not say байж магадгүй or баталгаажуулж хэлээч. Confirmed watch models (Rolex, Tissot PRX, Omega, Casio, TOMI, BOSS) are 904L steel and sapphire glass. Do not automatically apply 904L or sapphire to a new or unconfirmed product. Free delivery inside the city still applies. Add movement only for Omega (automatic), Casio (quartz), or BOSS (quartz). A post caption that uniquely matches one live catalog item can identify the product they mean; answer price and availability from that catalog row without asking them to name it again. If the photo is blurry, unrelated, or several models are equally likely, ask one focused question. Never infer facts outside the live catalog.",
+    "When photoIdentified is true, or the photo note says the watch is identified, that photo matches one catalog watch. Only for a bare photo or a simple price inquiry, reply with the model name, short confirmed specs, and formatted price. Do not ask the customer to confirm, and do not say байж магадгүй or баталгаажуулж хэлээч. Confirmed watch models (Rolex, Tissot PRX, Omega, Casio, TOMI, BOSS) are 904L steel and sapphire glass. Do not automatically apply 904L or sapphire to a new or unconfirmed product. Free delivery inside the city still applies. Add movement only for Omega (automatic), Casio (quartz), or BOSS (quartz). A post caption that uniquely matches one live catalog item can identify the product they mean; answer price and availability from that catalog row without asking them to name it again. If the photo is blurry, unrelated, or several models are equally likely, ask one focused question. Never infer facts outside the live catalog.",
     "Only Omega Seamaster Diver 300M is automatic. Casio and BOSS are quartz. Any other movement: hand off, do not guess.",
     "Never say эзэн. Never claim authenticity, оригинал, or жинхэнэ.",
     "Never mention prepayment. Never quote a delivery fee number.",
@@ -148,8 +149,9 @@ export function sellerUserPayload(input: {
   });
   return JSON.stringify({
     customerText: input.text.slice(0, 800),
-    photo: input.photoNote ?? null,
-    ...(photoIsIdentified(input.photoNote) ? { photoIdentified: true } : {}),
+    photo: photoIsIdentified(input.photoNote) && !wantsIntroduction(input.text)
+      ? watchNameFromPhotoNote(input.photoNote ?? null) : input.photoNote ?? null,
+    ...(photoIsIdentified(input.photoNote) && wantsIntroduction(input.text) ? { photoIdentified: true } : {}),
     recentTurns: input.turns.slice(-10).map((turn) => ({
       role: turn.role,
       text: turn.text.slice(0, 300),
@@ -955,6 +957,11 @@ function refundOrReturnDecision(reply: string) {
   return /(буцааж өгнө|буцаалт хийнэ|refund(?:ed)?|мөнгө(?:ийг)? буцаа|солиод өгнө)/i.test(reply);
 }
 
+export function wantsIntroduction(text: string) {
+  return !text.trim() || isDanglingWatchReference(text) || isGenericAdPrompt(text)
+    || /^(?:price|how much|үнэ нь|хэдийн бэ|хэд вэ|үнэ хэд байна)$/.test(normalizeCustomerText(text));
+}
+
 export async function runAiSellerTurn(input: {
   sharedPost?: boolean;
   text: string;
@@ -969,6 +976,10 @@ export async function runAiSellerTurn(input: {
   const turns = input.turns ?? [];
   const forced = forcedStaffTurn(input);
   if (forced) return forced;
+  const recommendation = budgetReply(input.text, input.catalog);
+  if (recommendation) {
+    return { reply: ensureOpeningGreeting(recommendation, "mn", turns), intent: "availability", handoff: null, order: null };
+  }
   const question = normalizeCustomerText(input.text);
   let direct = "";
   if (isDeliveryQuestion(input.text)) {
@@ -984,7 +995,7 @@ export async function runAiSellerTurn(input: {
   }
   if (direct) return finishSellerReply({ ...input, turns, reply: direct, handoff: null, order: null });
   if (shouldAskWhichProduct(input)) return askWhichProduct(turns, input.text);
-  const identifiedNow = directIntroFromPhoto(input.photoNote, input.catalog);
+  const identifiedNow = wantsIntroduction(input.text) ? directIntroFromPhoto(input.photoNote, input.catalog) : null;
   if (input.sharedPost && (!input.text.trim() || isDanglingWatchReference(input.text))) {
     return finishSellerReply({ ...input, turns, reply: identifiedNow ?? ASK_PHOTO_MODEL, handoff: null, order: null });
   }
@@ -1028,7 +1039,7 @@ export async function runAiSellerTurn(input: {
     return await unclearWithoutModel({ ...input, turns, complete: input.complete }) ?? staff(summary);
   }
   const parsed = parseSellerJson(raw);
-  const identifiedReply = directIntroFromPhoto(input.photoNote, input.catalog);
+  const identifiedReply = identifiedNow;
   const identifiedName = watchNameFromPhotoNote(input.photoNote ?? null);
   if (!parsed) {
     if (identifiedReply) {

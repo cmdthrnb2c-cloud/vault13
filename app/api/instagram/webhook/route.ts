@@ -37,10 +37,11 @@ import {
   releaseClaim,
   saveBotTurn,
 } from "@/lib/instagram/store";
+import { watchBudget } from "@/lib/instagram/watch-budget";
 import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, RECENT_IDENTICAL_REPLY_MS, isDanglingWatchReference, isDeliveryQuestion, isProductMediaType, mergeBurstMessages, repeatsRecentBotReply, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
 import { ASK_WHICH_PRODUCT, customerExplicitlyWantsStaff, isGenericAdPrompt, isUnclearCustomerMessage } from "@/lib/instagram/handoff-policy";
 import { loadOwnerReplyExamples } from "@/lib/instagram/owner-examples";
-import { ASK_PHOTO_MODEL, catalogPriceLine, customerExplicitlyOrdering, describeCustomerPhoto, directIntroFromPhoto, identifiedPhotoNote, photoIsIdentified, runAiSellerTurn, STAFF_LINE } from "@/lib/instagram/seller-turn";
+import { ASK_PHOTO_MODEL, catalogPriceLine, customerExplicitlyOrdering, describeCustomerPhoto, directIntroFromPhoto, identifiedPhotoNote, photoIsIdentified, runAiSellerTurn, wantsIntroduction, STAFF_LINE } from "@/lib/instagram/seller-turn";
 import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
 import { botMayReply } from "@/lib/instagram/window";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
@@ -320,7 +321,7 @@ async function processIncoming(
           ...(photo.productId ? { candidateProductIds: [photo.productId] } : {}),
         });
       }
-      const adAttachment: InstagramAttachment[] = message.referral?.adImageUrl
+      const adAttachment: InstagramAttachment[] = message.referral?.adImageUrl && !watchBudget(text)
         ? [{
           type: "ig_ad",
           url: message.referral.adImageUrl,
@@ -403,7 +404,7 @@ async function processIncoming(
         if (line) note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
       }
       const ownerExamples = await loadOwnerReplyExamples(supabase);
-      const result = !ai && imageUrl
+      const result = !ai && imageUrl && wantsIntroduction(text)
         ? {
             reply: directIntroFromPhoto(note, catalog) ?? ASK_PHOTO_MODEL,
             handoff: null,
