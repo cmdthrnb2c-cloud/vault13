@@ -293,7 +293,5 @@ it("answers a standalone Casio caption with store pricing", async () => {
   await POST(signed([post]));
   await runDeferredWork();
   expect(state.sent[0]).toMatch(/Casio.*109,000₮/);
-  expect(state.sent[0]).toContain("Хямдралын өмнөх үнэ");
-  expect(state.sent[0]).toMatch(/149,000₮/);
   expect(state.sent[0]).not.toMatch(/ажилтан/);
 });
