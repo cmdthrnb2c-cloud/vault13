@@ -1,7 +1,7 @@
 # Latest owner-confirmed facts (2026-12-10) — these OVERRIDE anything older in catalog/faq below
 - Omega model name: "Omega Seamaster Diver 300M" (not "Seamaster 300", not Aqua Terra). Price 350,000₮. Specs: 904L steel, sapphire glass, automatic, 300m water resistance, 42mm.
 - Tissot PRX price: 300,000₮ (old 350,000₮ is outdated).
-- Casio price: 149,000₮.
+- Casio price: 109,000₮ (discounted from 149,000₮).
 - "ROLEX GOLD" = Rolex Datejust (Gold).
 - Confirmed watch models (Rolex models, Tissot PRX, Omega, Casio, TOMI, BOSS): 904L steel + sapphire glass. Do not automatically apply 904L or sapphire to a new or unconfirmed product. Julius not covered, stock unknown.
 - Movement: only confirmed where stated (Omega automatic; Casio quartz; BOSS quartz). Any other model's movement: hand off to staff, never guess.
@@ -133,7 +133,7 @@ Trust > Short-term Sales
 ## OMEGA (үнэ: 350,000₮)
 1. Omega Seamaster Diver 300M
 
-## CASIO (үнэ: 149,000₮)
+## CASIO (хямдарсан үнэ 109,000₮, анхны үнэ 149,000₮)
 1. Casio хар ногоон
 2. Casio саарал цагаан
 3. Casio номин ногоон
@@ -177,7 +177,7 @@ Trust > Short-term Sales
 | Tissot PRX Black and Blue | 300,000₮ |
 | TOMI Silver/White, Orange, Blue, Silver, Grey, Black Roman | 128,000₮ |
 | Boss Black gunmetal, Boss Black steel, Boss Blue steel | 499,000₮ |
-| Casio MTP-E735 Green, Silver, Teal, Black | 149,000₮ |
+| Casio MTP-E735 Green, Silver, Teal, Black | 109,000₮ (pre-discount 149,000₮) |
 | Tissot PRX Powermatic 80 Blue, Light Blue, Black | 300,000₮ |
 
 # faq.md
@@ -190,7 +190,7 @@ Latest owner-confirmed facts дээрх мөр энэ хэсгийн хуучи�
 - Omega Seamaster Diver 300M 350,000₮, бэлэн.
 - TOMI 128,000₮, бэлэн.
 - Tissot PRX Powermatic 80 300,000₮, бэлэн.
-- Casio 149,000₮, бэлэн.
+- Casio 149,000₮-өөс 109,000₮.
 - Boss 499,000₮.
 - Манайд байдаггүй цаг: захиалгаар авчирч өгөх боломжтой гээд ажилтанд шилжүүлнэ.
 

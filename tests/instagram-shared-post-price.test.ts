@@ -267,7 +267,7 @@ describe("shared Tissot post plus Une", () => {
 
 const casioCaption = "CASIO ⏱️\n149,000₮ → 109,000₮ 🔥\nӨдөр тутмын найдвартай сонголт";
 
-it("answers a Casio post and delivery together without using old promotional pricing", async () => {
+it("answers a Casio post and delivery together without quoting a price", async () => {
   const now = Date.now();
   const post = shareEvent("casio", now);
   post.message.attachments[0].type = "ig_post";
@@ -292,6 +292,8 @@ it("answers a standalone Casio caption with store pricing", async () => {
   post.message.attachments[0].payload.title = casioCaption;
   await POST(signed([post]));
   await runDeferredWork();
-  expect(state.sent[0]).toMatch(/Casio.*149,000₮/);
-  expect(state.sent[0]).not.toMatch(/109,000|ажилтан/);
+  expect(state.sent[0]).toMatch(/Casio.*109,000₮/);
+  expect(state.sent[0]).toContain("Хямдралын өмнөх үнэ");
+  expect(state.sent[0]).toMatch(/149,000₮/);
+  expect(state.sent[0]).not.toMatch(/ажилтан/);
 });

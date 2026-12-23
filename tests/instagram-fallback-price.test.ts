@@ -27,7 +27,7 @@ describe("owner-approved fallback prices", () => {
       ["omega", 350000, null],
       ["tissot", 300000, null],
       ["tomi", 128000, null],
-      ["casio", 149000, null],
+      ["casio", 109000, 149000],
       ["boss", 499000, null],
     ]);
     expect(matchFallbackPrice("atomic")).toBeNull();
@@ -48,7 +48,7 @@ describe("owner-approved fallback prices", () => {
     ["тиссот", "Tissot PRX Powermatic 80", 300000],
     ["босс хэд вэ?", "Boss", 499000],
     ["hugo boss", "Boss", 499000],
-    ["касио үнэ", "Casio", 149000],
+    ["касио үнэ", "Casio", 109000],
     ["томи", "TOMI", 128000],
   ] as const)("answers %s from the fallback list", (text, name, price) => {
     const turn = planTurn({ text, draft: {}, catalog: [] });
@@ -60,11 +60,10 @@ describe("owner-approved fallback prices", () => {
     expect(turn.reply).not.toContain("каталогоос олдсонгүй");
   });
 
-  it("quotes Casio at 149,000 without a discount and does not invent a stock count", () => {
+  it("mentions Casio's pre-discount price and does not invent a stock count", () => {
     const turn = planTurn({ text: "Casio хэд вэ?", draft: {}, catalog: [] });
-    expect(turn.reply).toContain(`Үнэ ${formatMnt(149000)}.`);
-    expect(turn.reply).not.toContain(formatMnt(109000));
-    expect(turn.reply).not.toContain("Хямдралын өмнөх үнэ");
+    expect(turn.reply).toContain(`Үнэ ${formatMnt(109000)}.`);
+    expect(turn.reply).toContain(`Хямдралын өмнөх үнэ ${formatMnt(149000)}.`);
     expect(turn.reply).not.toMatch(/\d+\s*ширхэг/);
   });
 
@@ -90,9 +89,8 @@ describe("owner-approved fallback prices", () => {
     const casio = watch({ id: 8, name: "Casio", price: 0, stock: 0 });
     const turn = planTurn({ text: "Casio байгаа юу?", draft: {}, catalog: [casio] });
     expect(turn.reply).toContain("одоогоор үлдэгдэлгүй");
+    expect(turn.reply).toContain(formatMnt(109000));
     expect(turn.reply).toContain(formatMnt(149000));
-    expect(turn.reply).not.toContain(formatMnt(109000));
-    expect(turn.reply).not.toContain("Хямдралын өмнөх үнэ");
     expect(turn.reply).not.toContain("бэлэн байна");
     expect(turn.handoff?.reason).toBe("out_of_stock");
   });
