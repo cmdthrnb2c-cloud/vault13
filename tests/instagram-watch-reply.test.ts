@@ -127,9 +127,9 @@ describe("watch questions stay on the asked watch", () => {
     expectFallbackWatch(cyrillic.reply, "Rolex", 250000);
 
     const casio = planTurn({ text: "Casio price", draft: {}, catalog: decoys });
-    expectFallbackWatch(casio.reply, "Casio", 149000);
-    expect(casio.reply).not.toContain(formatMnt(109000));
-    expect(casio.reply).not.toContain("Хямдралын өмнөх үнэ");
+    expectFallbackWatch(casio.reply, "Casio", 109000);
+    expect(casio.reply).toContain(formatMnt(149000));
+    expect(casio.reply).toContain("Хямдралын өмнөх үнэ");
   });
 
   it("uses the catalog row for that watch, including its description and photo", () => {

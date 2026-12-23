@@ -154,7 +154,8 @@ export const FALLBACK_PRICES: FallbackPrice[] = [
   {
     id: "casio",
     name: "Casio",
-    price: 149000,
+    price: 109000,
+    compareAtPrice: 149000,
     aliases: [
       { text: "casio", label: "Casio" },
       { text: "касио", label: "Casio" },
@@ -310,7 +311,8 @@ export const IN_STOCK_WATCHES: InStockWatch[] = [
   {
     id: "casio-mtp-e735-green",
     name: "Casio MTP-E735 Green",
-    price: 149000,
+    price: 109000,
+    compareAtPrice: 149000,
     visual: "Casio MTP-E735, including MTP-E735G. Octagonal case and a horizontally striped dial. This one has a green dial and a black case. Quartz, CASIO on the dial.",
     family: ["casio", "касио", "mtp"],
     specific: ["green", "ногоон"],
@@ -318,7 +320,8 @@ export const IN_STOCK_WATCHES: InStockWatch[] = [
   {
     id: "casio-mtp-e735-silver",
     name: "Casio MTP-E735 Silver",
-    price: 149000,
+    price: 109000,
+    compareAtPrice: 149000,
     visual: "Casio MTP-E735, including MTP-E735G. Octagonal case, horizontally striped silver or white dial, steel case.",
     family: ["casio", "касио", "mtp"],
     specific: ["silver", "white", "мөнгө", "цагаан"],
@@ -326,7 +329,8 @@ export const IN_STOCK_WATCHES: InStockWatch[] = [
   {
     id: "casio-mtp-e735-teal",
     name: "Casio MTP-E735 Teal",
-    price: 149000,
+    price: 109000,
+    compareAtPrice: 149000,
     visual: "Casio MTP-E735. Octagonal case, horizontally striped teal or mint dial, steel case.",
     family: ["casio", "касио", "mtp"],
     specific: ["teal", "mint", "мент"],
@@ -334,7 +338,8 @@ export const IN_STOCK_WATCHES: InStockWatch[] = [
   {
     id: "casio-mtp-e735-black",
     name: "Casio MTP-E735 Black",
-    price: 149000,
+    price: 109000,
+    compareAtPrice: 149000,
     visual: "Casio MTP-E735. Octagonal case, horizontally striped black dial, steel case.",
     family: ["casio", "касио", "mtp"],
     specific: ["black", "хар"],
