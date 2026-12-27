@@ -36,13 +36,13 @@ const omega: BotProduct = {
 
 const TRANSLATIONS: Record<string, string> = {
   "mn::Yes, city delivery is free and arrives the same day.":
-    "Тийм, хот дотор хүргэлт үнэгүй, захиалсан өдөртөө очно.",
+    "Тийм, хотын А бүсэд хүргэлт үнэгүй, захиалсан өдөртөө очно.",
   "mn::Yes, Omega Seamaster Diver 300M is in stock for 350,000₮.":
     "Тийм, Omega Seamaster Diver 300M бэлэн, үнэ 350,000₮.",
   "mn::You can pay on delivery by cash or card.":
     "Хүргэлт дээр бэлнээр эсвэл картаар төлж болно.",
   "mn::Delivery in the city is free. For the countryside, the customer pays the cargo fee.":
-    "Хот дотор хүргэлт үнэгүй. Орон нутагт ачааны хөлсийг харилцагч төлнө.",
+    "Хотын А бүсэд хүргэлт үнэгүй. Орон нутагт ачааны хөлсийг харилцагч төлнө.",
   "mn::Omega Seamaster Diver 300M comes in black and blue, black is in stock.":
     "Omega Seamaster Diver 300M хар, цэнхэр өнгөтэй, хар нь бэлэн.",
   "mn::Omega Seamaster Diver 300M belen baina, free delivery.":
@@ -52,7 +52,7 @@ const TRANSLATIONS: Record<string, string> = {
   "mn::Omega Seamaster Diver 300M comes in black, blue and green.":
     "Omega Seamaster Diver 300M хар, цэнхэр, ногоон өнгөтэй.",
   "mn::City delivery is free, countryside delivery is paid by the customer.":
-    "Хот дотор хүргэлт үнэгүй, орон нутгийн хүргэлтийг харилцагч төлнө.",
+    "Хотын А бүсэд хүргэлт үнэгүй, орон нутгийн хүргэлтийг харилцагч төлнө.",
   "en::Omega Seamaster Diver 300M is available.":
     "Omega Seamaster Diver 300M is available.",
   "ko::Yes, Omega Seamaster Diver 300M is in stock for 350,000₮.":
@@ -202,6 +202,8 @@ describe("owner decisions for the Instagram reply bot", () => {
     expect(hasConfirmedWatchMaterial("Omega Seamaster Diver 300M")).toBe(true);
     expect(hasConfirmedWatchMaterial("Seiko 5 Sports")).toBe(false);
     expect(confirmedWatchBlurb(omega.name)).toContain("904L ган");
+    expect(confirmedWatchBlurb(omega.name)).toContain("хотын А бүсэд үнэгүй хүргэлт");
+    expect(confirmedWatchBlurb(omega.name)).not.toContain("хот дотор үнэгүй хүргэлт");
     expect(confirmedWatchBlurb(seiko.name)).not.toMatch(/904L|сафир|sapphire/i);
     expect(directWatchIntro(seiko.name, seiko.price)).not.toMatch(/904L|сафир|sapphire/i);
 
@@ -533,7 +535,7 @@ describe("owner decisions for the Instagram reply bot", () => {
       turns: [{ role: "bot", text: "Сайн байна уу." }],
       complete: sellerComplete("City delivery is free, countryside delivery is paid by the customer."),
     });
-    expect(delivery.reply).toMatch(/хот дотор хүргэлт үнэгүй/i);
+    expect(delivery.reply).toMatch(/хотын А бүсэд хүргэлт үнэгүй/i);
     expect(delivery.reply).toMatch(/орон нутаг|харилцагч/);
     expect(delivery.reply).not.toMatch(/захиалсан өдөртөө/);
 
@@ -704,7 +706,7 @@ describe("owner decisions for the Instagram reply bot", () => {
       turns: [{ role: "bot", text: "Сайн байна уу." }],
       complete: sellerComplete("Delivery in the city is free. For the countryside, the customer pays the cargo fee."),
     });
-    expect(delivery.reply).toContain("Хот дотор хүргэлт үнэгүй");
+    expect(delivery.reply).toContain("Хотын А бүсэд хүргэлт үнэгүй");
     expect(delivery.reply).toContain("Орон нутагт ачааны хөлсийг харилцагч төлнө");
     expect(delivery.reply).not.toMatch(/Delivery in the city|For the|pays the cargo/);
 
@@ -883,7 +885,7 @@ describe("owner decisions for the Instagram reply bot", () => {
       turns: [{ role: "bot", text: "Сайн байна уу." }],
       complete: failingComplete("Delivery in the city is free. For the countryside, the customer pays the cargo fee."),
     });
-    expect(delivery.reply).toMatch(/хот дотор хүргэлт үнэгүй/i);
+    expect(delivery.reply).toMatch(/хотын А бүсэд хүргэлт үнэгүй/i);
     expect(delivery.reply).toMatch(/орон нут/i);
     expect(delivery.reply).toMatch(/харилцагч төлнө|ачаа/);
     expect(delivery.reply).not.toMatch(/Delivery in the city|pays the cargo/);
@@ -968,11 +970,11 @@ describe("owner decisions for the Instagram reply bot", () => {
       catalog: [omega],
       turns: [{ role: "bot", text: "Сайн байна уу." }],
       complete: async () => JSON.stringify({
-        reply: "Hot dotor hurgelt unegui.",
+        reply: "Хотын А бүсэд хүргэлт үнэгүй.",
         handoff: null,
       }),
     });
-    expect(city.reply).toMatch(/Хот дотор хүргэлт үнэгүй/);
+    expect(city.reply).toMatch(/Хотын А бүсэд хүргэлт үнэгүй/);
     expect(city.reply).not.toMatch(/Hot дотор|унэгуй|hurgelt|unegui/);
 
     expect(preservedFacts(
@@ -982,7 +984,7 @@ describe("owner decisions for the Instagram reply bot", () => {
     )).toBe(false);
     expect(preservedFacts(
       "City delivery is free, countryside delivery is paid by the customer.",
-      "Хот дотор хүргэлт үнэгүй, орон нутгийн хүргэлт үнэгүй.",
+      "Хотын А бүсэд хүргэлт үнэгүй, орон нутгийн хүргэлт үнэгүй.",
       [],
     )).toBe(false);
   });
@@ -1403,8 +1405,8 @@ describe("owner decisions for the Instagram reply bot", () => {
 });
 
 it.each([
-  ["Хүргэлт байгаа юу ?", "үнэгүй хүргэнэ"],
-  ["hurgelt bga yu", "үнэгүй хүргэнэ"],
+  ["Хүргэлт байгаа юу ?", "Хотын А бүсэд хүргэлт үнэгүй"],
+  ["hurgelt bga yu", "Хотын А бүсэд хүргэлт үнэгүй"],
   ["Өөр хэмжээтэй нь байдаг уу?", "диаметр"],
   ["Цэвэр ган байна уу?", "904L"],
   ["Баттай цэвэр ган байгаа ээ.", "904L"],

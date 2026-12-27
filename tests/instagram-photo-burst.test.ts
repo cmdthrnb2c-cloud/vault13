@@ -4,7 +4,7 @@ import type { BotProduct } from "@/lib/instagram/catalog";
 import { BURST_HOLD_MS } from "@/lib/instagram/burst";
 import { ORDER_WEBSITE, SOFT_ORDER_CTA } from "@/lib/instagram/faq";
 
-const PEPSI_INTRO = "Rolex GMT-Master II Pepsi — 904L ган, сафир шил, хот дотор үнэгүй хүргэлт. 250,000₮.";
+const PEPSI_INTRO = "Rolex GMT-Master II Pepsi — 904L ган, сафир шил, хотын А бүсэд үнэгүй хүргэлт. 250,000₮.";
 const PEPSI_WITH_CTA = `${PEPSI_INTRO} ${SOFT_ORDER_CTA} Сайтаас ч захиалж болно: ${ORDER_WEBSITE}`;
 const PEPSI_MATCH = {
   modelId: "rolex-gmt-pepsi",

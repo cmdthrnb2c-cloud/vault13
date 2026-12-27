@@ -389,8 +389,8 @@ function extractReplyFacts(reply: string, catalogNames: string[]): ReplyFacts {
     cash,
     card,
     payment: cash || card || /\b(?:pay|payment)\b|хүргэлт дээр/i.test(reply),
-    cityFree: (/\bcity\b|хот дотор/i.test(reply) && /\bfree\b|үнэгүй/i.test(reply))
-      || /delivery in the city is free|хот дотор хүргэлт үнэгүй/i.test(reply),
+    cityFree: (/\bcity\b|хот дотор|A zone|А бүс|хотын А/i.test(reply) && /\bfree\b|үнэгүй/i.test(reply))
+      || /delivery in the city is free|хот дотор хүргэлт үнэгүй|хотын А бүсэд хүргэлт үнэгүй/i.test(reply),
     countrysidePaid: /\bcountryside\b|орон нут|cargo fee|ачаа/i.test(reply),
     warrantyYears: reply.match(/(\d+)\s*(?:year|years|жил|년)/i)?.[1] ?? null,
     material: /904L|sapphire|сафир|сапфир|sapfir/i.test(reply),
@@ -438,11 +438,11 @@ export function translateReplyDeterministically(reply: string, language: Custome
     else return null;
   }
 
-  if (facts.cityFree && language === "mn") sentences.push("Хот дотор хүргэлт үнэгүй.");
-  if (facts.cityFree && language === "ko") sentences.push("시내 배송은 무료입니다.");
-  if (facts.cityFree && language === "en") sentences.push("Delivery in the city is free.");
-  if (facts.cityFree && language === "zh") sentences.push("市内配送免费。");
-  if (facts.cityFree && language === "ja") sentences.push("市内配送は無料です。");
+  if (facts.cityFree && language === "mn") sentences.push("Хотын А бүсэд хүргэлт үнэгүй.");
+  if (facts.cityFree && language === "ko") sentences.push("울란바토르 A구역 배송은 무료입니다.");
+  if (facts.cityFree && language === "en") sentences.push("Delivery in Ulaanbaatar's A zone is free.");
+  if (facts.cityFree && language === "zh") sentences.push("乌兰巴托A区配送免费。");
+  if (facts.cityFree && language === "ja") sentences.push("ウランバートルAゾーンの配送は無料です。");
   if (facts.countrysidePaid && language === "mn") sentences.push("Орон нутагт ачааны хөлсийг харилцагч төлнө.");
   if (facts.countrysidePaid && language === "ko") sentences.push("지방 배송의 화물비는 고객이 부담합니다.");
   if (facts.countrysidePaid && language === "en") sentences.push("For the countryside, the customer pays the cargo fee.");

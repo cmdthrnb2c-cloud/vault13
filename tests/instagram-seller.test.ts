@@ -174,6 +174,7 @@ describe("a recommendation is answered as a whole message", () => {
     };
     expect(aiReplyRejection("23 настай, POWERMATIC 80 зүгээр.", allowed)).toBeNull();
     expect(aiReplyRejection("Үнэ 350000₮, 5 ширхэг бэлэн. 97078707.", allowed)).toBeNull();
+    expect(aiReplyRejection("А бүсээс гадуур 8,000₮.", { ...allowed, prices: [350000, 8000] })).toBeNull();
     expect(aiReplyRejection("Үнэ 999999₮.", allowed)).toBe("price:999999");
     expect(aiReplyRejection("12 ширхэг үлдсэн.", allowed)).toBe("stock:12");
     expect(aiReplyRejection("Утас 99112233.", allowed)).toBe("phone:99112233");

@@ -53,6 +53,11 @@ describe("AI seller replies", () => {
     expect(knowledge).toContain("Trust > Short-term Sales");
     expect(knowledge).toContain("Confirmed watch models (Rolex models, Tissot PRX, Omega, Casio, TOMI, BOSS): 904L steel + sapphire glass.");
     expect(knowledge).toContain("Do not automatically apply 904L or sapphire to a new or unconfirmed product.");
+    expect(knowledge).toContain("Хотын А бүсэд хүргэлт үнэгүй");
+    expect(knowledge).toContain("8,000₮");
+    expect(knowledge).not.toContain("Never quote a delivery fee");
+    expect(system).toContain("Delivery is free in Ulaanbaatar's A zone and 8,000₮ outside the A zone.");
+    expect(system).not.toContain("Never quote a delivery fee number");
     expect(system).toContain("Customer-service guidelines (owner, 2026-12-20)");
     expect(system).toContain("Default language is Mongolian Cyrillic");
     const user = sellerUserPayload({
@@ -138,6 +143,8 @@ describe("AI seller replies", () => {
     expect(await ai!.sellerReply({ system: "sys", user: "user" })).toContain("За");
     expect(temperature).toBe(SELLER_TEMPERATURE);
     expect(guardSellerReply("За.", new Set(), "q")).toBeNull();
+    expect(guardSellerReply("А бүсээс гадуур 8,000₮.", new Set([8000]), "q")).toBeNull();
+    expect(guardSellerReply("Хүргэлт 15,000₮.", new Set([15000]), "q")).not.toBeNull();
   });
 
   it("formats the first price without an order ask", async () => {
@@ -291,7 +298,7 @@ describe("recognized watch photos", () => {
     expect(turn.reply).toContain("Rolex GMT-Master II Pepsi");
     expect(turn.reply).toContain("904L ган");
     expect(turn.reply).toContain("сафир шил");
-    expect(turn.reply).toContain("хот дотор үнэгүй хүргэлт");
+    expect(turn.reply).toContain("хотын А бүсэд үнэгүй хүргэлт");
     expect(turn.reply).toContain("250,000₮");
     expect(turn.reply).not.toMatch(/байж магадгүй|баталгаажуул|автомат|кварц|эзэн/i);
     expect(turn.reply).not.toContain(SOFT_ORDER_CTA);
@@ -306,7 +313,7 @@ describe("recognized watch photos", () => {
       photoNote: pepsiNote,
       catalog: [pepsi],
       complete: async () => JSON.stringify({
-        reply: "Rolex GMT-Master II Pepsi — 904L ган, сафир шилтэй, хот дотор үнэгүй хүргэлт. 250,000₮. Та захиалах бол хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй. Сайтаас ч захиалж болно: https://vault13-six.vercel.app/watches",
+        reply: "Rolex GMT-Master II Pepsi — 904L ган, сафир шилтэй, хотын А бүсэд үнэгүй хүргэлт. 250,000₮. Та захиалах бол хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй. Сайтаас ч захиалж болно: https://vault13-six.vercel.app/watches",
         handoff: null,
       }),
     });

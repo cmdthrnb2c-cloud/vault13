@@ -4,7 +4,7 @@ import { ASK_WHICH_PRODUCT } from "@/lib/instagram/handoff-policy";
 import { readInboundMessages } from "@/lib/instagram/payload";
 import { isRealCustomerMessage, repeatsRecentBotReply } from "@/lib/instagram/burst";
 
-const ARMANI = "Emporio Armani Meccanico rose gold mechanical — 904L ган, сафир шил, хот дотор үнэгүй хүргэлт. 399,000₮.";
+const ARMANI = "Emporio Armani Meccanico rose gold mechanical — 904L ган, сафир шил, хотын А бүсэд үнэгүй хүргэлт. 399,000₮.";
 const ASK_WITH_CTA = `${ASK_WHICH_PRODUCT} Та захиалах бол хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй.`;
 
 const state = vi.hoisted(() => ({

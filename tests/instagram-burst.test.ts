@@ -10,7 +10,7 @@ import { ORDER_WEBSITE, SOFT_ORDER_CTA } from "@/lib/instagram/faq";
 import { STAFF_HANDOFF } from "@/lib/instagram/handoff";
 import { ASK_WHICH_PRODUCT } from "@/lib/instagram/handoff-policy";
 
-const PEPSI = "Rolex GMT-Master II Pepsi — 904L ган, сафир шил, хот дотор үнэгүй хүргэлт. 250,000₮.";
+const PEPSI = "Rolex GMT-Master II Pepsi — 904L ган, сафир шил, хотын А бүсэд үнэгүй хүргэлт. 250,000₮.";
 const PEPSI_WITH_CTA = `${PEPSI} ${SOFT_ORDER_CTA} Сайтаас ч захиалж болно: ${ORDER_WEBSITE}`;
 
 describe("split text and photo bursts", () => {
@@ -131,7 +131,7 @@ describe("split text and photo bursts", () => {
     expect(isNearDuplicateProductReply(PEPSI_WITH_CTA, PEPSI)).toBe(true);
     expect(isNearDuplicateProductReply(PEPSI, PEPSI_WITH_CTA)).toBe(true);
     expect(isNearDuplicateProductReply(
-      "Omega Seamaster Diver 300M — 904L ган, сафир шил, автомат, хот дотор үнэгүй хүргэлт. 350,000₮.",
+      "Omega Seamaster Diver 300M — 904L ган, сафир шил, автомат, хотын А бүсэд үнэгүй хүргэлт. 350,000₮.",
       PEPSI,
     )).toBe(false);
     expect(isNearDuplicateProductReply(

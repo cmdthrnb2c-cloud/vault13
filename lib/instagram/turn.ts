@@ -8,7 +8,7 @@ import {
 } from "@/lib/instagram/catalog";
 import { mergeSlots, parseCustomerMessage, type IntentName, type ModelSlots, type Slots } from "@/lib/instagram/intent";
 import { aiFailureLogContext } from "@/lib/instagram/ai";
-import { aiReplyRejection, paymentDetails, sellerFactSheet, type ReplyFacts } from "@/lib/instagram/faq";
+import { aiReplyRejection, OUTSIDE_A_ZONE_DELIVERY_FEE, paymentDetails, sellerFactSheet, type ReplyFacts } from "@/lib/instagram/faq";
 import { formatMnt } from "@/lib/instagram/money";
 import { matchFallbackPrice, type MatchedFallback } from "@/lib/instagram/store-facts";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
@@ -75,6 +75,7 @@ function catalogFacts(catalog: BotProduct[]): ReplyFacts {
       for (const size of variant.sizes) stocks.push(size.stock);
     }
   }
+  if (!prices.includes(OUTSIDE_A_ZONE_DELIVERY_FEE)) prices.push(OUTSIDE_A_ZONE_DELIVERY_FEE);
   return {
     prices,
     stocks,

@@ -52,9 +52,10 @@ describe("owner-confirmed watch facts", () => {
     expect(datejust.reply).toContain(formatMnt(250000));
   });
 
-  it("states city and countryside delivery only when asked, without a fee or prepayment", () => {
+  it("states A-zone free delivery, 8,000₮ outside A zone, and countryside delivery only when asked", () => {
     const asked = planTurn({ text: "hurgelt", draft: {}, catalog: [] });
-    expect(asked.reply).toContain("Хот дотор хүргэлт үнэгүй");
+    expect(asked.reply).toContain("Хотын А бүсэд хүргэлт үнэгүй");
+    expect(asked.reply).toContain("8,000₮");
     expect(asked.reply).toContain("захиалсан өдөртөө");
     expect(asked.reply).toContain("унаагаар");
     expect(asked.reply).not.toMatch(/урьдчилгаа|10,000|15,000|20,000|эзэн/i);

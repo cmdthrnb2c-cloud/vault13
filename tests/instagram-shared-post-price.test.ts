@@ -275,8 +275,9 @@ it("answers a Casio post and delivery together without using old promotional pri
   await POST(signed([post, textEvent("delivery", "Хүргэлт байгаа юу ?", now + 4000)]));
   await runDeferredWork();
   expect(state.sent).toHaveLength(1);
-  expect(state.sent[0]).toMatch(/Casio.*үнэгүй хүргэнэ/);
-  expect(state.sent[0]).not.toMatch(/₮|ажилтан|аль загвар/);
+  expect(state.sent[0]).toMatch(/Casio.*Хотын А бүсэд хүргэлт үнэгүй/);
+  expect(state.sent[0]).toContain("8,000₮");
+  expect(state.sent[0]).not.toMatch(/149,000|109,000|ажилтан|аль загвар/);
 });
 
 it("uses the previous webhook's Casio caption for a delivery question", async () => {
@@ -284,7 +285,8 @@ it("uses the previous webhook's Casio caption for a delivery question", async ()
   await POST(signed([textEvent("delivery2", "Хүргэлт байгаа юу ?", Date.now())]));
   await runDeferredWork();
   expect(state.sent).toHaveLength(1);
-  expect(state.sent[0]).toMatch(/Casio.*үнэгүй хүргэнэ/);
+  expect(state.sent[0]).toMatch(/Casio.*Хотын А бүсэд хүргэлт үнэгүй/);
+  expect(state.sent[0]).toContain("8,000₮");
 });
 
 it("answers a standalone Casio caption with store pricing", async () => {

@@ -8,7 +8,7 @@ export const ROOT_DESCRIPTION =
   "VAULT 13 — цаг, хувцас болон өдөр тутмын хэрэглээний бүтээгдэхүүнийг нэг дороос.";
 
 export const WATCHES_DESCRIPTION =
-  "VAULT 13 Watches. Сонгогдсон цагнууд — Rolex, Omega, Tissot, Casio, BOSS, TOMI. Хот дотор хүргэлт үнэгүй.";
+  "VAULT 13 Watches. Сонгогдсон цагнууд — Rolex, Omega, Tissot, Casio, BOSS, TOMI. Хотын А бүсэд хүргэлт үнэгүй, А бүсээс гадуур 8,000₮.";
 
 export const rootMetadata: Metadata = {
   metadataBase: new URL(SITE_URL),

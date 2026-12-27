@@ -15,7 +15,8 @@ export type FaqTopic =
   | "payment"
   | "location";
 
-export const DELIVERY_ANSWER = "Хот дотор хүргэлт үнэгүй, захиалсан өдөртөө очно. Орон нутагт унаагаар явуулна, тээврийн хөлсийг та төлнө.";
+export const OUTSIDE_A_ZONE_DELIVERY_FEE = 8000;
+export const DELIVERY_ANSWER = "Хотын А бүсэд хүргэлт үнэгүй, А бүсээс гадуур 8,000₮, захиалсан өдөртөө очно. Орон нутагт унаагаар явуулна, тээврийн хөлсийг та төлнө.";
 
 export const LOCATION_ANSWER = "Манайх одоогоор биет дэлгүүргүй. Та 5-р сургуулийн замын урд ирээд үзэж болно. Ирэхээсээ өмнө 97078707 дугаарт холбогдоорой.";
 
@@ -47,7 +48,7 @@ export const GROUNDED_FACTS = [
   "904L зэвэрдэггүй ган is only the steel's name. Never say it never rusts, the glass never breaks, color never fades, it lasts forever, or that a watch is an official original or authentic.",
   "The only warranty is 1 year on the movement and 1 year on the battery. A return or exchange is only within 7 days, and only if the seal and the strap's protective cover are still intact. No return after they are removed. Do not state any other warranty length, repair term, or number.",
   "Only Omega Seamaster Diver 300M is confirmed automatic. Do not state the movement of any other model.",
-  "City delivery is free and arrives the same day. Countryside orders go by vehicle and the customer pays the transport fee. Never quote a delivery fee. Payment is on delivery, cash or bank transfer. Never mention prepayment. There is no physical shop. Customers may look in front of School 5's road and must call 97078707 before coming. Authenticity has no approved answer. Never say эзэн to the customer.",
+  "Delivery is free in Ulaanbaatar's A zone and arrives the same day. Delivery outside the A zone costs 8,000₮. Countryside orders go by vehicle and the customer pays the transport fee. Never invent any other delivery fee. Payment is on delivery, cash or bank transfer. Never mention prepayment. There is no physical shop. Customers may look in front of School 5's road and must call 97078707 before coming. Authenticity has no approved answer. Never say эзэн to the customer.",
 ].join(" ");
 
 const TOPICS: { id: FaqTopic; words: string[] }[] = [
