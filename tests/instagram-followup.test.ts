@@ -82,7 +82,8 @@ describe("the live Omega follow-up", () => {
     expect(buy.draft.awaiting).toBe("details");
 
     const delivery = planTurn({ text: "hurgelt", draft: first.draft, catalog: [omega] });
-    expect(delivery.reply).toContain("Хот дотор хүргэлт үнэгүй");
+    expect(delivery.reply).toContain("Хотын А бүсэд хүргэлт үнэгүй");
+    expect(delivery.reply).toContain("8,000₮");
     expect(delivery.reply).toContain("захиалсан өдөртөө");
     expect(delivery.reply).toContain("унаагаар");
     expect(delivery.reply).not.toMatch(/урьдчилгаа|15,000|10,000|20,000/);

@@ -478,7 +478,7 @@ function orderSummary(product: BotProduct, draft: Draft, price: number) {
   lines.push(`Хаяг: ${draft.address}`);
   lines.push(draft.delivery === "express"
     ? "Хүргэлт: шуурхай, хүргэсний дараа төлнө."
-    : "Хүргэлт: энгийн, хот дотор үнэгүй.");
+    : "Хүргэлт: энгийн, хотын А бүсэд үнэгүй, А бүсээс гадуур 8,000₮.");
   lines.push("");
   lines.push("Зөв бол «тийм» гэж бичээрэй. Болих бол «үгүй».");
   return lines.join("\n");
@@ -681,7 +681,7 @@ function advanceCheckout(
       customerAddress: next.address!,
       notes: next.delivery === "express"
         ? "Instagram chatbot. Шуурхай хүргэлт, хүргэсний дараа төлнө."
-        : "Instagram chatbot. Энгийн хүргэлт, хот дотор үнэгүй.",
+        : "Instagram chatbot. Энгийн хүргэлт, хотын А бүсэд үнэгүй, А бүсээс гадуур 8,000₮.",
       items: [item],
     },
     reply: "Захиалгыг бүртгэж байна.",

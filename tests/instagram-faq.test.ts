@@ -73,7 +73,8 @@ describe("Instagram FAQ and catalog responses", () => {
       expect(result.reply).not.toContain("₮");
     }
     if (text === "Хүргэлт байгаа юу?") {
-      expect(result.reply).toContain("Хот дотор хүргэлт үнэгүй");
+      expect(result.reply).toContain("Хотын А бүсэд хүргэлт үнэгүй");
+      expect(result.reply).toContain("8,000₮");
       expect(result.reply).toContain("унаагаар");
       expect(result.reply).not.toMatch(/урьдчилгаа|15,000|10,000/);
     }
@@ -108,7 +109,8 @@ describe("Instagram FAQ and catalog responses", () => {
       catalog: [preorder],
     });
 
-    expect(result.reply).toContain("Хот дотор хүргэлт үнэгүй");
+    expect(result.reply).toContain("Хотын А бүсэд хүргэлт үнэгүй");
+    expect(result.reply).toContain("8,000₮");
     expect(result.reply).toContain("унаагаар");
     noOwnerHandoff(result.reply);
   });
@@ -121,7 +123,8 @@ describe("Instagram FAQ and catalog responses", () => {
       alreadyHandedOff: true,
     });
 
-    expect(result.reply).toContain("Хот дотор хүргэлт үнэгүй");
+    expect(result.reply).toContain("Хотын А бүсэд хүргэлт үнэгүй");
+    expect(result.reply).toContain("8,000₮");
     noOwnerHandoff(result.reply);
   });
 
@@ -133,7 +136,8 @@ describe("Instagram FAQ and catalog responses", () => {
       catalog,
     });
 
-    expect(result.reply).toContain("Хот дотор хүргэлт үнэгүй");
+    expect(result.reply).toContain("Хотын А бүсэд хүргэлт үнэгүй");
+    expect(result.reply).toContain("8,000₮");
     expect(result.draft).toEqual(draft);
     expect(result.order).toBeNull();
     expect(result.handoff).toBeNull();

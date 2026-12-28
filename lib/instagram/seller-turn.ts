@@ -7,6 +7,8 @@ import {
   isOmegaWatch,
   ORDER_SITE_LINE,
   ORDER_WEBSITE,
+  DELIVERY_ANSWER,
+  OUTSIDE_A_ZONE_DELIVERY_FEE,
   SOFT_ORDER_CTA,
 } from "@/lib/instagram/faq";
 import { STAFF_HANDOFF, type Handoff, type HandoffReason } from "@/lib/instagram/handoff";
@@ -102,10 +104,10 @@ export function sellerSystemPrompt(knowledge: string, ownerExamples: OwnerReplyE
     "Follow the \"Customer-service guidelines (owner, 2026-12-20)\" in the knowledge for tone, honesty, recommendations, complaints, and forbidden claims. Owner decisions on 2026-12-20 resolve the earlier conflicts: language switching after two foreign messages, 904L/sapphire only for confirmed watch models, photo requests hand off, order asks stay address and phone, complaints hand off immediately, and staff cases now also include returns, exchanges, refunds, and payment discrepancies.",
     "Live catalog rows in the user message win over the knowledge file for price and stock.",
     "Conversation context and recent turns resolve short follow-ups. conversationContext.currentProductId is the watch already identified in this chat; later messages are about that catalog row unless the customer names a different watch. Verify any product id against the live catalog and ask one clear question when the reference is uncertain.",
-    "When photoIdentified is true, or the photo note says the watch is identified, that photo matches one catalog watch. Only for a bare photo or a simple price inquiry, reply with the model name, short confirmed specs, and formatted price. Do not ask the customer to confirm, and do not say байж магадгүй or баталгаажуулж хэлээч. Confirmed watch models (Rolex, Tissot PRX, Omega, Casio, TOMI, BOSS) are 904L steel and sapphire glass. Do not automatically apply 904L or sapphire to a new or unconfirmed product. Free delivery inside the city still applies. Add movement only for Omega (automatic), Casio (quartz), or BOSS (quartz). A post caption that uniquely matches one live catalog item can identify the product they mean; answer price and availability from that catalog row without asking them to name it again. If the photo is blurry, unrelated, or several models are equally likely, ask one focused question. Never infer facts outside the live catalog.",
+    "When photoIdentified is true, or the photo note says the watch is identified, that photo matches one catalog watch. Only for a bare photo or a simple price inquiry, reply with the model name, short confirmed specs, and formatted price. Do not ask the customer to confirm, and do not say байж магадгүй or баталгаажуулж хэлээч. Confirmed watch models (Rolex, Tissot PRX, Omega, Casio, TOMI, BOSS) are 904L steel and sapphire glass. Do not automatically apply 904L or sapphire to a new or unconfirmed product. Free delivery in Ulaanbaatar's A zone still applies. Delivery outside the A zone is 8,000₮. Add movement only for Omega (automatic), Casio (quartz), or BOSS (quartz). A post caption that uniquely matches one live catalog item can identify the product they mean; answer price and availability from that catalog row without asking them to name it again. If the photo is blurry, unrelated, or several models are equally likely, ask one focused question. Never infer facts outside the live catalog.",
     "Only Omega Seamaster Diver 300M is automatic. Casio and BOSS are quartz. Any other movement: hand off, do not guess.",
     "Never say эзэн. Never claim authenticity, оригинал, or жинхэнэ.",
-    "Never mention prepayment. Never quote a delivery fee number.",
+    "Never mention prepayment. Delivery is free in Ulaanbaatar's A zone and 8,000₮ outside the A zone. Never invent any other delivery fee.",
     "Payment is on delivery, cash or bank transfer. Give the bank account only when they ask how to transfer.",
     `The website is ${SELLER_SITE}. When you mention ordering, tell them they can also order there, but only if this conversation has not already received the website today (Asia/Ulaanbaatar). If websiteAlreadySentToday is true, do not include the website or "Сайтаас ч захиалж болно".`,
     "Write every price with a thousands separator, such as 300,000₮. Never write 300000₮.",
@@ -364,6 +366,7 @@ export function allowedPrices(knowledge: string, catalog: BotProduct[]) {
     const price = linePrice(product);
     if (price) prices.add(price);
   }
+  prices.add(OUTSIDE_A_ZONE_DELIVERY_FEE);
   return prices;
 }
 
@@ -507,7 +510,7 @@ export function confirmedWatchBlurb(name: string) {
   if (isOmegaWatch(name)) parts.push("автомат");
   else if (/casio|касио/i.test(name)) parts.push("кварц");
   else if (/\bboss\b|босс/i.test(name)) parts.push("кварц");
-  parts.push("хот дотор үнэгүй хүргэлт");
+  parts.push("хотын А бүсэд үнэгүй хүргэлт");
   return parts.join(", ");
 }
 
@@ -1037,7 +1040,7 @@ export async function runAiSellerTurn(input: {
   let direct = "";
   if (isDeliveryQuestion(input.text)) {
     const name = photoIsIdentified(input.photoNote) ? watchNameFromPhotoNote(input.photoNote ?? null) : null;
-    direct = (name ? `Тийм ээ, пост дээрх ${name} цагийг хүргэж өгнө. ` : "Тийм ээ, хүргэлттэй. ") + "Улаанбаатар хот дотор захиалсан өдөрт нь үнэгүй хүргэнэ. Орон нутаг руу унаагаар явуулдаг, унааны зардлыг худалдан авагч төлнө.";
+    direct = (name ? `Тийм ээ, пост дээрх ${name} цагийг хүргэж өгнө. ` : "Тийм ээ, хүргэлттэй. ") + DELIVERY_ANSWER;
   } else if (/^(?:өөр )?хэмжээтэй(?: нь)? (?:байдаг|байгаа|байна) (?:уу|юу)$/.test(question)) {
     direct = "Та бугуйвчны уртыг асууж байна уу, эсвэл цагны их биеийн диаметрийг үү?";
   } else if (/^(?:баттай )?цэвэр ган (?:байна уу|байгаа юу|байгаа ээ|мөн үү)$/.test(question)) {

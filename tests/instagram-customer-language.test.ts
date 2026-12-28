@@ -120,7 +120,8 @@ describe("which watches are in stock", () => {
     expect(omega.handoff).toBeNull();
 
     const delivery = planTurn({ text: "hurgelt bga yu", draft: {}, catalog });
-    expect(delivery.reply).toContain("Хот дотор хүргэлт үнэгүй");
+    expect(delivery.reply).toContain("Хотын А бүсэд хүргэлт үнэгүй");
+    expect(delivery.reply).toContain("8,000₮");
     expect(delivery.reply).toContain("захиалсан өдөртөө");
     expect(delivery.reply).toContain("унаагаар");
     expect(delivery.reply).not.toMatch(/урьдчилгаа|15,000|10,000|20,000/);

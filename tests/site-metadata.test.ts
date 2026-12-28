@@ -12,6 +12,9 @@ describe("VAULT 13 link preview", () => {
     });
     expect(watchesMetadata.title).toEqual({ absolute: SITE_NAME });
     expect(watchesMetadata.description).toContain("VAULT 13 Watches");
+    expect(watchesMetadata.description).toContain("Хотын А бүсэд хүргэлт үнэгүй");
+    expect(watchesMetadata.description).toContain("8,000₮");
+    expect(watchesMetadata.description).not.toContain("Хот дотор хүргэлт үнэгүй");
     expect(watchesMetadata.openGraph).toMatchObject({
       title: SITE_NAME,
       url: WATCHES_URL,
