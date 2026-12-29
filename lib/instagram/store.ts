@@ -252,7 +252,7 @@ export type ClaimedConversation = {
 export async function recentConversationTurns(supabase: Client, conversationId: number, currentId: number) {
   const { data, error } = await supabase
     .from("ig_messages")
-    .select("id, direction, sender, body, send_status, attachments, created_at")
+    .select("id, direction, sender, body, send_status, attachments, created_at, intent")
     .eq("conversation_id", conversationId)
     .order("id", { ascending: false })
     .limit(10);
@@ -264,7 +264,14 @@ export async function recentConversationTurns(supabase: Client, conversationId: 
     ? previous.attachments.find((item: { type?: string }) => ["ig_post", "share", "ig_reel", "reel"].includes(item?.type ?? ""))?.caption
     : undefined;
   const recentTurns = (data ?? []).reverse().flatMap((row) => {
-    const text = typeof row.body === "string" ? row.body.trim() : "";
+    // Do not repeat the address or approval code in a future model prompt.
+    const raw = typeof row.body === "string" ? row.body.trim() : "";
+    const text = row.intent === "order_review" ? "Захиалгын мэдээллийг шалгуулахаар илгээсэн."
+      : row.sender === "customer" ? raw
+        .replace(/^(?:батлах|batlah|batlakh) +[0-9]{4}$/i, "Захиалгын хариу")
+        .replace(/(?<!\d)(?:\+?976[ -]?)?[5-9]\d{3}[ -]?\d{4}(?!\d)/g, "[утас]")
+        .replace(/(?:^|\s)(?:хаяг|hayag|hayg|address)(?:\s*[:-]\s*|\s+)[^?？]+$/i, " [хаяг]").trim()
+      : raw;
     // The webhook passes the current inbound separately. Counting it again
     // would switch languages on the very first foreign message.
     if (!text || row.id >= currentId || (row.direction === "out" && row.send_status !== "sent")) return [];
@@ -638,6 +645,18 @@ export async function recordPendingBotReply(
   return id;
 }
 
+// The final text depends on the database result. Save it before sending so
+// a fast outgoing Instagram echo can match this row and won't pause the bot.
+export async function updatePendingCheckoutReply(
+  supabase: Client, conversationId: number, pendingId: number, reply: string, intent: string,
+) {
+  const { error } = await supabase.from("ig_messages")
+    .update({ body: reply.slice(0, 1000), intent })
+    .eq("id", pendingId).eq("conversation_id", conversationId)
+    .eq("sender", "bot").eq("send_status", "stored").eq("intent", "order_submit");
+  if (error) throw error;
+}
+
 export async function pauseConversationAfterHumanReply(
   supabase: Client,
   input: {
@@ -739,6 +758,41 @@ function readPlacedOrder(data: unknown) {
   return { id, total: Number.isFinite(total) ? total : 0, duplicate: record.duplicate === true };
 }
 
+// Only the locked, already-sent review in the database can supply the SKU,
+// price and contact fields. Never build a purchase from a model response.
+export async function confirmInstagramReview(
+  supabase: Client,
+  conversationId: number,
+  reviewId: string,
+  inboundMid: string,
+) {
+  try {
+    const { data, error } = await supabase.rpc("confirm_vault13_instagram_order", {
+      p_conversation_id: conversationId,
+      p_review_id: reviewId,
+      p_inbound_mid: inboundMid,
+    });
+    if (error) {
+      if (/CHAT_PAUSED|STALE_CONFIRMATION|INVALID_REVIEW|INVALID_CONFIRMATION/.test(error.message)) {
+        return { status: "superseded" as const };
+      }
+      if (/ITEM_CHANGED|TOTAL_MISMATCH|INSUFFICIENT_STOCK|VARIANT_NOT_FOUND|PRODUCT_NOT_FOUND/.test(error.message)) {
+        return { status: "changed" as const };
+      }
+      return { status: "unknown" as const };
+    }
+    const placed = readPlacedOrder(data);
+    if (!placed || placed.id <= 0 || !Number.isSafeInteger(placed.total) || placed.total <= 0) {
+      return { status: "unknown" as const };
+    }
+    return { status: "saved" as const, ...placed };
+  } catch {
+    // A transport timeout may follow a successful commit. Never retry with
+    // a new review key or tell the buyer that the order was rejected.
+    return { status: "unknown" as const };
+  }
+}
+
 export async function placeInstagramOrder(
   supabase: Client,
   input: { conversationId: number; order: IgOrderRequest }
@@ -823,12 +877,15 @@ export async function saveBotTurn(
 ) {
   const now = new Date().toISOString();
   const updates: Record<string, unknown> = {
-    draft: input.clearDraft ? {} : input.draft,
+    // A confirmed checkout already cleared the exact review in its transaction.
+    // A delayed receipt must not erase a subsequent draft.
+    ...(input.orderId ? {} : { draft: input.clearDraft ? {} : input.draft }),
     needs_followup: input.needsFollowup,
-    last_message_preview: input.reply.slice(0, 180),
+    last_message_preview: input.intent === "order_review"
+      ? "Захиалгын мэдээллийг шалгуулахаар илгээсэн." : input.reply.slice(0, 180),
     updated_at: now,
   };
-  if (input.orderId) updates.last_order_id = input.orderId;
+  // The checkout transaction also owns last_order_id, including on retries.
   if (input.customerName) updates.customer_name = input.customerName;
   if (input.context) updates.context = input.context;
   if (input.handoff) {

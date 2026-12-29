@@ -76,11 +76,18 @@ vi.mock("@/lib/instagram/store", () => ({
   handoffCommentAuthor: vi.fn(),
   loadBotPaused: vi.fn(),
   placeInstagramOrder: vi.fn(),
+  confirmInstagramReview: vi.fn(),
+  updatePendingCheckoutReply: vi.fn(async () => {}),
 }));
 
 import { POST } from "@/app/api/instagram/webhook/route";
 import { sendInstagramReply, sendOwnerHandoff } from "@/lib/instagram/graph";
-import { recordPendingBotReply, saveBotTurn } from "@/lib/instagram/store";
+import {
+  recordPendingBotReply, saveBotTurn, claimCustomerMessage, confirmInstagramReview,
+  discardPendingBotReply, loadCatalog, updatePendingCheckoutReply, type ClaimedConversation,
+} from "@/lib/instagram/store";
+import { toBotCatalog } from "@/lib/instagram/catalog";
+import { prepareReview } from "@/lib/instagram/order-review";
 
 async function runDeferredWork() {
   const callbacks = state.afterCallbacks.splice(0);
@@ -116,6 +123,9 @@ function webhookRequest(
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.mocked(confirmInstagramReview).mockReset();
+  vi.mocked(discardPendingBotReply).mockClear();
   state.saveError = null;
   state.sendOk = true;
   state.catalogError = null;
@@ -265,5 +275,137 @@ describe("autonomous DM delivery", () => {
       text: expect.stringContaining("ажилтан шалгах"),
     }));
     expect(sendOwnerHandoff).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("opt-in Instagram order confirmation", () => {
+  const sender = "17840000000000001";
+  const catalog = toBotCatalog([{ id: 17, name: "Omega Seamaster", category: "WATCHES", price: 350000, stock: 3 }]);
+  const context = { currentProductId: 17, confirmed: {}, assumptions: {} };
+  const details = { productId: 17, phone: "99112233", address: "БЗД 3-р байр" };
+  const draft = prepareReview(details, catalog, context)!;
+  const sent = { ...draft, review: { ...draft.review, promptId: 33 } };
+  const approve = "Батлах " + draft.review.code;
+  const pending: ClaimedConversation = {
+    duplicate: false, conversationId: 7, mode: "bot", handedOff: false, paused: false,
+    draft: sent, recentOrderId: null, lastCustomerMessageAt: new Date().toISOString(), lastBotReply: null,
+    lastBotReplyAt: null, recentTurns: [{ role: "bot", text: "Сайн байна уу. Omega Seamaster 350,000₮." }],
+    websiteLinkSentToday: false, context,
+  };
+  async function receive(text: string, overrides: Partial<ClaimedConversation> = {}, enabled = sender) {
+    vi.stubEnv("INSTAGRAM_ORDER_CONFIRMATION", enabled);
+    vi.mocked(claimCustomerMessage).mockResolvedValueOnce({ ...pending, ...overrides });
+    if (!(overrides.paused || overrides.handedOff || overrides.mode === "human" || overrides.duplicate)) {
+      vi.mocked(loadCatalog).mockResolvedValueOnce(catalog);
+    }
+    expect((await POST(webhookRequest(text))).status).toBe(200);
+    await runDeferredWork();
+  }
+  const saved = () => vi.mocked(saveBotTurn).mock.calls[0]?.[1];
+
+  it("replaces a complete staff draft with a review and binds the outbound message", async () => {
+    await receive("Хаяг БЗД 3-р байр", { draft: {
+      awaiting: "details", detailsStartedAt: Date.now(), productId: 17, quantity: 2, phone: details.phone,
+    } });
+    expect(saved()).toMatchObject({ intent: "order_review", handoff: null, clearDraft: false,
+      draft: { ...details, quantity: 2, awaiting: "confirm", review: { promptId: 44 } } });
+    expect(saved().reply).toContain("700,000₮");
+    expect(saved().reply).toContain("Батлах " + saved().draft.review?.code);
+    expect(saved().reply).not.toContain(details.phone);
+    expect(confirmInstagramReview).not.toHaveBeenCalled();
+    expect(sendOwnerHandoff).not.toHaveBeenCalled();
+  });
+
+  it("greets a first-time customer even for a complete first message", async () => {
+    await receive("Omega Seamaster авъя 99112233 Хаяг:БЗД 3-р байр", { draft: {}, recentTurns: [] });
+    expect(saved()).toMatchObject({ intent: "order_review", orderId: null });
+    expect(saved().reply).toMatch(/^Сайн байна уу/);
+  });
+
+  it.each(["", "17840000000000002"])("retains staff checkout when this sender is outside the pilot (%s)", async enabled => {
+    await receive("Хаяг БЗД 3-р байр", { draft: {
+      awaiting: "details", productId: 17, phone: details.phone,
+    } }, enabled);
+    expect(saved().handoff?.reason).toBe("manual_order");
+    expect(confirmInstagramReview).not.toHaveBeenCalled();
+  });
+
+  it("will not reuse a stale number from an old conversation", async () => {
+    await receive("Хаяг БЗД 3-р байр", { draft: {
+      awaiting: "details", detailsStartedAt: Date.now() - 90000000, productId: 17, phone: details.phone,
+    } });
+    expect(saved()?.intent).not.toBe("order_review");
+    expect(confirmInstagramReview).not.toHaveBeenCalled();
+  });
+
+  it.each(["за", "ok", "тийм", "Батлах 0000", "Хаяг СБД 4-р байр", "Болих"])("never writes on %s", async text => {
+    await receive(text);
+    expect(confirmInstagramReview).not.toHaveBeenCalled();
+    expect(saved().clearDraft).toBe(text === "Болих");
+    if (text.startsWith("Хаяг")) expect(saved().draft.review?.code).not.toBe(draft.review.code);
+  });
+
+  it.each([{ duplicate: true }, { mode: "human" as const }, { paused: true }, { handedOff: true }])(
+    "leaves a paused or already handled message alone (%j)", async override => {
+      await receive(approve, override);
+      expect(confirmInstagramReview).not.toHaveBeenCalled();
+      expect(sendInstagramReply).not.toHaveBeenCalled();
+    },
+  );
+
+  it("writes only from an exact confirmation and sends a truthful pending-payment receipt", async () => {
+    vi.mocked(confirmInstagramReview).mockResolvedValueOnce({ status: "saved", id: 321, total: 350000, duplicate: false });
+    await receive(approve);
+    expect(confirmInstagramReview).toHaveBeenCalledTimes(1);
+    expect(confirmInstagramReview).toHaveBeenCalledWith(expect.anything(), 7, draft.id, "in-mid");
+    expect(saved()).toMatchObject({ intent: "order_saved", orderId: 321, clearDraft: true,
+      handoff: { reason: "manual_order", question: expect.stringContaining("#321") } });
+    expect(updatePendingCheckoutReply).toHaveBeenCalledWith(expect.anything(), 7, 44, saved().reply, "order_saved");
+    expect(saved().reply).toMatch(/#321.*350,000₮.*хүргэлтийн үед/);
+    expect(sendOwnerHandoff).toHaveBeenCalledTimes(1);
+    expect(saved().needsFollowup).toBe(true); // the test owner is unavailable
+  });
+  it("keeps a successfully notified checkout with the bot", async () => {
+    vi.mocked(sendOwnerHandoff).mockResolvedValueOnce({ ok: true, messageId: "notice", deliveredMedia: [], mediaError: null });
+    vi.mocked(confirmInstagramReview).mockResolvedValueOnce({ status: "saved", id: 101, total: 350000, duplicate: false });
+    await receive(approve);
+    expect(saved()).toMatchObject({ orderId: 101, needsFollowup: false, handoff: null });
+  });
+  it("does not send a second fulfillment alert for an already saved receipt", async () => {
+    vi.mocked(confirmInstagramReview).mockResolvedValueOnce({ status: "saved", id: 321, total: 350000, duplicate: true });
+    await receive(approve);
+    expect(sendOwnerHandoff).not.toHaveBeenCalled();
+    expect(saved().orderId).toBe(321);
+  });
+  it("silently drops a reply if a newer message superseded the attempted checkout", async () => {
+    vi.mocked(confirmInstagramReview).mockResolvedValueOnce({ status: "superseded" });
+    await receive(approve);
+    expect(discardPendingBotReply).toHaveBeenCalledWith(expect.anything(), 44);
+    expect(sendInstagramReply).not.toHaveBeenCalled();
+    expect(saveBotTurn).not.toHaveBeenCalled();
+  });
+  it.each(["changed", "unknown"] as const)("routes a %s outcome to staff without claiming a sale", async status => {
+    vi.mocked(confirmInstagramReview).mockResolvedValueOnce({ status });
+    await receive(approve);
+    expect(saved()).toMatchObject({ orderId: null, needsFollowup: true, intent: "handoff" });
+    expect(saved().reply).not.toContain("бүртгэгдлээ");
+    if (status === "unknown") expect(saved().reply).toContain("Дахин батлах шаардлагагүй");
+  });
+  it("alerts staff when the order was inserted but the buyer receipt failed", async () => {
+    state.sendOk = false;
+    vi.mocked(confirmInstagramReview).mockResolvedValueOnce({ status: "saved", id: 321, total: 350000, duplicate: false });
+    await receive(approve);
+    expect(saved()).toMatchObject({ orderId: 321, sendStatus: "failed", needsFollowup: true });
+    expect(saved().handoff?.question).toContain("#321");
+    expect(sendOwnerHandoff).toHaveBeenCalledTimes(1);
+    expect(state.releaseCalls).toBe(0);
+  });
+  it("never releases a submitted claim even if the receipt and logging both fail", async () => {
+    state.sendOk = false;
+    state.saveError = new Error("connection dropped");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(confirmInstagramReview).mockResolvedValueOnce({ status: "unknown" });
+    await receive(approve);
+    expect(state.releaseCalls).toBe(0);
   });
 });
