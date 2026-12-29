@@ -1,7 +1,8 @@
 import { colorKey, normalizeText, textTokens, type BotProduct } from "./catalog";
 import { normalizeCustomerText } from "./latin";
+import { brandInText, colorsInText, discussedPreferences, isGiftMessage } from "./seller-recommend";
 import { watchBudget } from "./watch-budget";
-import { blankConversationContext, type ConversationContext } from "./types";
+import { blankConversationContext, type ConversationContext, type ConversationTurn } from "./types";
 
 // A description, a static price list or an AI suggestion is not a media match.
 const aliases: Record<string, string> = {
@@ -37,11 +38,20 @@ export function sellerContext(input: {
   context?: ConversationContext;
   photoName?: string | null;
   newMedia?: boolean;
+  turns?: ConversationTurn[];
 }) {
   const previous = input.context ?? blankConversationContext();
   const current = { ...previous, confirmed: { ...previous.confirmed } };
   const tokens = words(input.text.replace(/https?:\/\/\S+/gi, ""));
-  const colors = [...new Set(tokens.filter((token) => colorKey(token)))];
+  const colors = [...new Set([
+    ...tokens.filter((token) => colorKey(token)),
+    ...colorsInText(input.text),
+  ])];
+  const prefs = discussedPreferences({ text: input.text, turns: input.turns, context: previous });
+  if (prefs.brand) current.confirmed.discussedBrand = prefs.brand;
+  if (prefs.color) current.confirmed.preferredColor = prefs.color;
+  const brandNow = brandInText(input.text);
+  if (brandNow) current.confirmed.discussedBrand = brandNow;
   const rows = input.catalog.map((product) => ({ product, name: words(product.name) }));
   const keys = tokens.filter((token) => watchWords.has(token) || (
     token.length >= 3 && /\p{L}/u.test(token) && !skip.has(token) && !colorKey(token)
@@ -69,9 +79,10 @@ export function sellerContext(input: {
   if (colors.length) {
     delete current.selectedColor;
     if (colors.length === 1 && product) current.selectedColor = colors[0];
+    if (colors.length === 1) current.confirmed.preferredColor = colors[0];
   }
   const spoken = normalizeText(input.text);
-  if (/бэлгэнд|бэлэг болгож|бэлэглэх|belgend|belegend|beleglej|as a gift|for a gift/.test(spoken)) current.confirmed.purpose = "gift";
+  if (isGiftMessage(input.text) || prefs.gift) current.confirmed.purpose = "gift";
   if (/өөртөө|uurtuu|oortoo|for myself/.test(spoken)) current.confirmed.purpose = "self";
   const budget = watchBudget(input.text);
   if (budget && !/\d{8}/.test(input.text)) {

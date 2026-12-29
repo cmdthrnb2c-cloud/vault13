@@ -42,8 +42,8 @@ describe("VAULT 13 owner-style DM turns", () => {
   it.each(["бодож байгаад хэлье", "Эргээд холбогдъё", "bodoj baigaad hely", "ergeed holbogdy"])("closes %s once without a link or staff", async text => {
     const answer = await runAiSellerTurn({ ...known, text });
     expect(answer.handoff).toBeNull();
-    expect(answer.reply).toContain("авах цагныхаа зургийг");
-    expect(answer.reply).not.toMatch(/https|ажилтан|\?/);
+    expect(answer.reply).toContain("Тэгээрэй");
+    expect(answer.reply).not.toMatch(/https|ажилтан|\?|хаяг|утас|зураг/);
     const next = await runAiSellerTurn({ ...known, text, turns: [first, { role: "bot", text: answer.reply }] });
     expect(next.reply).not.toMatch(/хаяг|утас|зураг/);
   });

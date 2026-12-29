@@ -61,7 +61,7 @@ describe("website link once per Ulaanbaatar day", () => {
 
   it("includes the website on the first qualifying reply of the day", async () => {
     const turn = await runAiSellerTurn({
-      text: "бэлэн үү",
+      text: "Яаж захиалах вэ?",
       catalog: [omega],
       turns: [PRICE_TURN],
       now: SAME_DAY,
@@ -135,7 +135,7 @@ describe("website link once per Ulaanbaatar day", () => {
   it("allows the website again after midnight in Ulaanbaatar", async () => {
     expect(websiteAlreadySentToday([SITE_TURN], NEXT_DAY)).toBe(false);
     const turn = await runAiSellerTurn({
-      text: "бэлэн үү",
+      text: "Яаж захиалах вэ?",
       catalog: [omega],
       turns: [PRICE_TURN, SITE_TURN],
       now: NEXT_DAY,
@@ -147,7 +147,7 @@ describe("website link once per Ulaanbaatar day", () => {
 
   it("still sends the website once in a different conversation the same day", async () => {
     const turn = await runAiSellerTurn({
-      text: "бэлэн үү",
+      text: "Яаж захиалах вэ?",
       catalog: [omega],
       turns: [PRICE_TURN],
       now: SAME_DAY,
