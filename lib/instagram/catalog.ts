@@ -19,6 +19,7 @@ export type BotProduct = {
   price: number;
   image: string;
   images: string[];
+  videos?: string[];
   description: string;
   stock: number;
   availability: "IN_STOCK" | "PREORDER";
@@ -379,10 +380,11 @@ export function toBotProduct(row: Record<string, unknown>): BotProduct | null {
     price: parsePrice(row.price) ?? 0,
     image: typeof row.image === "string" ? row.image : "",
     images: stringList(row.images),
+    ...(Array.isArray(row.videos) ? { videos: stringList(row.videos) } : {}),
     description: typeof row.description === "string" ? row.description.trim() : "",
     stock: Number.isSafeInteger(Number(row.stock)) ? Math.max(0, Number(row.stock)) : 0,
     availability: normalizeAvailability(row.availability),
-    listingStatus: "available",
+    listingStatus: row.listing_status === "sold_out" || row.listingStatus === "sold_out" ? "sold_out" : "available",
     variants: readVariants(row.variants),
   };
 }

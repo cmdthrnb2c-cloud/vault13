@@ -219,3 +219,51 @@ describe("webhook after the Instagram reply is sent", () => {
     expect(sendInstagramReply).not.toHaveBeenCalled();
   });
 });
+
+describe("autonomous DM delivery", () => {
+  it("sends only matched catalog files, records the item, and never pings staff on success", async () => {
+    const { loadCatalog } = await import("@/lib/instagram/store");
+    const { toBotCatalog } = await import("@/lib/instagram/catalog");
+    const image = "https://shop.test/item.jpg";
+    const video = "https://shop.test/item.mp4";
+    vi.mocked(loadCatalog).mockResolvedValueOnce(toBotCatalog([
+      { id: 20, name: "Omega Seamaster", price: 350000, stock: 1, image, videos: [video] },
+    ]));
+    const response = await POST(webhookRequest("Omega зураг, бичлэг явуулаач"));
+    expect(response.status).toBe(200);
+    await runDeferredWork();
+    expect(sendInstagramReply).toHaveBeenCalledWith(expect.objectContaining({ imageUrls: [image], videoUrls: [video] }));
+    expect(saveBotTurn).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      context: expect.objectContaining({ currentProductId: 20 }), needsFollowup: false, intent: "pictures",
+    }));
+    expect(sendOwnerHandoff).not.toHaveBeenCalled();
+  });
+
+  it("retains the work item when the file and owner notification both fail", async () => {
+    const { loadCatalog } = await import("@/lib/instagram/store");
+    const { toBotCatalog } = await import("@/lib/instagram/catalog");
+    vi.mocked(loadCatalog).mockResolvedValueOnce(toBotCatalog([
+      { id: 20, name: "Omega Seamaster", price: 350000, stock: 1, image: "https://shop.test/item.jpg" },
+    ]));
+    vi.mocked(sendInstagramReply).mockResolvedValueOnce({ ok: true, messageId: "text", deliveredMedia: [], mediaError: "network" });
+    vi.mocked(sendOwnerHandoff).mockRejectedValueOnce(new Error("owner unavailable"));
+    await POST(webhookRequest("Omega зураг явуул"));
+    await runDeferredWork();
+    expect(sendOwnerHandoff).toHaveBeenCalledTimes(1);
+    expect(sendInstagramReply).toHaveBeenCalledTimes(1);
+    expect(state.releaseCalls).toBe(0);
+    expect(saveBotTurn).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      needsFollowup: true, sendStatus: "sent", deliveredMedia: [],
+      handoff: expect.objectContaining({ notifyStatus: "failed", question: expect.stringContaining("илгээгдсэнгүй") }),
+    }));
+  });
+
+  it("does not claim staff have already received an unanswered question", async () => {
+    await POST(webhookRequest("Ажилтантай холбогдмоор байна"));
+    await runDeferredWork();
+    expect(sendInstagramReply).toHaveBeenCalledWith(expect.objectContaining({
+      text: expect.stringContaining("ажилтан шалгах"),
+    }));
+    expect(sendOwnerHandoff).toHaveBeenCalledTimes(1);
+  });
+});

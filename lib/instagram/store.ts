@@ -9,6 +9,7 @@ import {
   type ConversationContext,
   type ConversationTurn,
   type Draft,
+  type InstagramAttachment,
 } from "@/lib/instagram/types";
 import {
   replyContainsWebsiteLink,
@@ -248,7 +249,7 @@ export type ClaimedConversation = {
   context: ConversationContext;
 };
 
-async function recentConversationTurns(supabase: Client, conversationId: number, currentId: number) {
+export async function recentConversationTurns(supabase: Client, conversationId: number, currentId: number) {
   const { data, error } = await supabase
     .from("ig_messages")
     .select("id, direction, sender, body, send_status, attachments, created_at")
@@ -264,7 +265,9 @@ async function recentConversationTurns(supabase: Client, conversationId: number,
     : undefined;
   const recentTurns = (data ?? []).reverse().flatMap((row) => {
     const text = typeof row.body === "string" ? row.body.trim() : "";
-    if (!text || (row.direction === "out" && row.send_status === "stored")) return [];
+    // The webhook passes the current inbound separately. Counting it again
+    // would switch languages on the very first foreign message.
+    if (!text || row.id >= currentId || (row.direction === "out" && row.send_status !== "sent")) return [];
     return [{
       role: row.direction === "out"
         ? row.sender === "admin" ? "admin" as const : "bot" as const
@@ -667,6 +670,14 @@ export async function pauseConversationAfterHumanReply(
   }
   if (!conversation) return;
 
+  if (input.appId && input.ownAppId && input.appId === input.ownAppId) return;
+  if (input.attachments.length) {
+    const { data, error } = await supabase.from("ig_messages").select("id")
+      .eq("conversation_id", conversation.id).eq("direction", "out").eq("sender", "bot")
+      .contains("attachments", [{ mediaId: input.metaMessageId }]).limit(1).maybeSingle();
+    if (error) throw error;
+    if (data) return;
+  }
   if (input.isEcho) {
     const pendingSince = new Date(Date.now() - 2 * 60 * 1000).toISOString();
     const body = input.text.slice(0, 1000);
@@ -694,8 +705,6 @@ export async function pauseConversationAfterHumanReply(
     if (recentError) throw recentError;
     if (recentBotReply) return;
   }
-
-  if (input.appId && input.ownAppId && input.appId === input.ownAppId) return;
 
   const now = new Date();
   const until = new Date(now.getTime() + HUMAN_REPLY_PAUSE_MS).toISOString();
@@ -796,6 +805,7 @@ export async function saveBotTurn(
     customerName?: string | null;
     reply: string;
     images: string[];
+    deliveredMedia?: InstagramAttachment[];
     intent: string;
     needsFollowup: boolean;
     orderId: number | null;
@@ -840,7 +850,7 @@ export async function saveBotTurn(
     direction: "out" as const,
     sender: "bot" as const,
     body: input.reply,
-    attachments: input.images.map((url) => ({ type: "image", url })),
+    attachments: input.deliveredMedia ?? input.images.map((url) => ({ type: "image", url })),
     intent: input.intent,
     send_status: input.sendStatus,
   };

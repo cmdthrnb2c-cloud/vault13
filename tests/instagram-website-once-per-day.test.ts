@@ -81,7 +81,7 @@ describe("website link once per Ulaanbaatar day", () => {
       complete: sellerComplete("Omega Seamaster Diver 300M хар өнгөтэй."),
     });
     expect(turn.reply).toContain("Omega Seamaster Diver 300M");
-    expect(turn.reply).toContain(SOFT_ORDER_CTA);
+    expect(turn.reply).not.toContain(SOFT_ORDER_CTA);
     expect(turn.reply).not.toContain(ORDER_WEBSITE);
     expect(turn.reply).not.toContain("Сайтаас ч захиалж болно");
     expect(turn.reply).not.toMatch(/:\s*$/);

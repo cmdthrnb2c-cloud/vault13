@@ -287,7 +287,7 @@ describe("photo then ene bnu is one product reply", () => {
     state.recentTurns = [{ role: "bot", text: PEPSI_INTRO }];
     state.replyText = "Rolex GMT-Master II Pepsi бэлэн байна.";
     state.earlierReply = PEPSI_INTRO;
-    const response = await POST(signed([customerEvent("follow-1", "tiim ee", Date.now())]));
+    const response = await POST(signed([customerEvent("follow-1", "Яаж захиалах вэ?", Date.now())]));
 
     expect(response.status).toBe(200);
     await runDeferredWork();

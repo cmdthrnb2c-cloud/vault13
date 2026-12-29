@@ -8,6 +8,7 @@ import {
   earlierBotReply,
   hasCustomerMessageSinceLastBotReply,
   loadCatalog,
+  recentConversationTurns,
 } from "@/lib/instagram/store";
 
 function clientWithProducts(data: unknown, error: Error | null = null) {
@@ -213,4 +214,15 @@ describe("reply races", () => {
     expect(await hasCustomerMessageSinceLastBotReply(db, 7, 3, "a")).toBe(false);
     expect(await hasCustomerMessageSinceLastBotReply(db, 7, 4)).toBe(true);
   });
+});
+
+it("only counts earlier delivered turns for language and sales context", async () => {
+  const client = messageClient([
+    { id: 1, conversation_id: 4, direction: "out", sender: "bot", body: "Гараагүй", send_status: "failed" },
+    { id: 2, conversation_id: 4, direction: "out", sender: "bot", body: "Сайн байна уу", send_status: "sent" },
+    { id: 3, conversation_id: 4, direction: "in", sender: "customer", body: "How much is this?" },
+    { id: 4, conversation_id: 4, direction: "in", sender: "customer", body: "Is it blue?" },
+  ]);
+  const { recentTurns } = await recentConversationTurns(client, 4, 3);
+  expect(recentTurns).toEqual([{ role: "bot", text: "Сайн байна уу", createdAt: null }]);
 });

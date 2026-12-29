@@ -37,11 +37,13 @@ import {
   releaseClaim,
   saveBotTurn,
 } from "@/lib/instagram/store";
+import { notifyOwner } from "@/lib/instagram/owner-alert";
+import { changedOrder } from "@/lib/instagram/seller-order";
 import { watchBudget } from "@/lib/instagram/watch-budget";
 import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, RECENT_IDENTICAL_REPLY_MS, isDanglingWatchReference, isDeliveryQuestion, isProductMediaType, mergeBurstMessages, repeatsRecentBotReply, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
 import { ASK_WHICH_PRODUCT, customerExplicitlyWantsStaff, isGenericAdPrompt, isUnclearCustomerMessage } from "@/lib/instagram/handoff-policy";
 import { loadOwnerReplyExamples } from "@/lib/instagram/owner-examples";
-import { ASK_PHOTO_MODEL, catalogPriceLine, customerExplicitlyOrdering, describeCustomerPhoto, directIntroFromPhoto, identifiedPhotoNote, photoIsIdentified, runAiSellerTurn, wantsIntroduction, STAFF_LINE } from "@/lib/instagram/seller-turn";
+import { type SellerResult, ASK_PHOTO_MODEL, catalogPriceLine, customerExplicitlyOrdering, describeCustomerPhoto, identifiedPhotoNote, photoIsIdentified, runAiSellerTurn, wantsIntroduction, STAFF_LINE } from "@/lib/instagram/seller-turn";
 import { stripWebsiteLink, websiteAlreadySentToday } from "@/lib/instagram/order-site";
 import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
 import { botMayReply } from "@/lib/instagram/window";
@@ -279,9 +281,10 @@ async function processIncoming(
     )?.url ?? "";
     let reply = "";
     const images: string[] = [];
+    const videos: string[] = [];
     let intent = "availability";
     let draft = claim.draft;
-    const clearDraft = false;
+    let clearDraft = changedOrder(text) && claim.draft.awaiting === "details";
     let needsFollowup = !text && !imageUrl;
     const orderId: number | null = null;
     let customerName: string | null = claim.draft.customerName ?? null;
@@ -400,16 +403,18 @@ async function processIncoming(
         if (line) note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
       }
       if (!sharedAttachments.length && !photoIsIdentified(note) && (!text || isDanglingWatchReference(text))) {
-        const remembered = claim.recentTurns.map((turn) => turn.text).join("\n");
+        const remembered = catalog.find(p => p.id === claim.context?.currentProductId)?.name
+          ?? claim.recentTurns.map((turn) => turn.text).join("\n");
         const line = catalogPriceLine([remembered, adTitle].filter(Boolean).join("\n"), catalog);
         if (line) note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
       }
       const ownerExamples = await loadOwnerReplyExamples(supabase);
       const websiteSentToday = claim.websiteLinkSentToday === true
         || websiteAlreadySentToday(claim.recentTurns);
-      const result = !ai && imageUrl && wantsIntroduction(text)
+      const result: SellerResult = !ai && imageUrl && !photoIsIdentified(note) && wantsIntroduction(text)
         ? {
-            reply: directIntroFromPhoto(note, catalog) ?? ASK_PHOTO_MODEL,
+            reply: ASK_PHOTO_MODEL,
+            context: { ...nextConversationContext, currentProductId: undefined, selectedColor: undefined },
             handoff: null,
             order: null,
             intent: "availability",
@@ -421,6 +426,8 @@ async function processIncoming(
             sharedPost: sharedAttachments.length > 0,
             photoNote: note,
             context: claim.context,
+            draft: claim.draft,
+            newMedia: Boolean(imageUrl || sharedAttachments.length || message.referral),
             ownerExamples,
             complete: ai ? (request) => ai.sellerReply(request) : null,
             websiteAlreadySentToday: websiteSentToday,
@@ -431,20 +438,29 @@ async function processIncoming(
       } else {
         reply = result.reply;
       }
+      if (result.media) {
+        images.push(...result.media.images);
+        videos.push(...result.media.videos);
+      }
       intent = result.intent;
       needsFollowup = Boolean(result.handoff);
       resultHandoff = result.handoff;
-      nextConversationContext = advanceConversationContext(nextConversationContext, {
+      nextConversationContext = advanceConversationContext(result.context ?? nextConversationContext, {
         text,
         intent,
         needsFollowup,
         evidence,
-        productId: identifiedProductId,
+        productId: result.context ? result.context.currentProductId ?? null : identifiedProductId,
         rememberProduct: identifiedProductId != null && (identifiedProductId === photoProductId || Boolean(captionLine)),
       });
+      if (result.handoff?.reason === "manual_order") delete nextConversationContext.unresolvedQuestion;
+      if (draft.awaiting === "details" && draft.productId !== nextConversationContext.currentProductId) clearDraft = true;
       if (result.order) {
+        clearDraft = false;
         draft = {
-          ...draft,
+          productId: nextConversationContext.currentProductId,
+          color: result.order.color,
+          ...(result.handoff ? {} : { awaiting: "details" as const }),
           ...(result.order.model ? { watchLabel: result.order.model } : {}),
           ...(result.order.phone ? { phone: result.order.phone } : {}),
           ...(result.order.address ? { address: result.order.address } : {}),
@@ -470,6 +486,10 @@ async function processIncoming(
       }
     }
 
+    if (resultHandoff && reply.includes(STAFF_LINE)) {
+      // Notification delivery is not yet known when the customer sees this.
+      reply = reply.replace(STAFF_LINE, "Энэ асуултыг ажилтан шалгах шаардлагатай байна. Түр хүлээнэ үү.");
+    }
     if (!(await customerMayReceiveReply(supabase, claim.conversationId, reply, undefined, !text ? message.mid : undefined))) return;
     if (!shouldSendBotReply(reply, claim.lastBotReply, null, claim.lastBotReplyAt)) return;
 
@@ -512,9 +532,15 @@ async function processIncoming(
       recipientId: message.senderId,
       text: reply,
       imageUrls: images,
+      ...(videos.length ? { videoUrls: videos } : {}),
       humanAgent: false,
-    });
+    }).catch(() => ({ ok: false as const, error: "Instagram хариу илгээхэд алдаа гарлаа." }));
 
+    const mediaFailed = sent.ok && Boolean(sent.mediaError);
+    if (mediaFailed || (!sent.ok && !resultHandoff)) {
+      resultHandoff = { reason: "unanswered", summary: text };
+      intent = "handoff";
+    }
     let handoff: {
       reason: string;
       question: string;
@@ -525,7 +551,11 @@ async function processIncoming(
     if (resultHandoff) {
       const question = handoffQuestion(
         resultHandoff,
-        [text, message.attachments.length > 0 ? "Зураг эсвэл shared post" : ""].filter(Boolean).join("\n"),
+        [
+          mediaFailed ? "Зураг эсвэл бичлэг илгээгдсэнгүй." : !sent.ok ? "Хариу илгээгдсэнгүй." : "",
+          text,
+          message.attachments.length > 0 ? "Зураг эсвэл shared post" : "",
+        ].filter(Boolean).join("\n"),
       );
       const notice = ownerHandoffText({
         customerLabel: customerName ? `${customerName} (${message.senderId})` : message.senderId,
@@ -533,7 +563,7 @@ async function processIncoming(
         reason: resultHandoff.reason,
         adminUrl: adminConversationUrl(claim.conversationId),
       });
-      const ownerSent = await sendOwnerHandoff(notice);
+      const ownerSent = await notifyOwner(notice, claim.conversationId, message.mid, resultHandoff.reason);
       if (!ownerSent.ok) {
         console.error("[instagram] owner handoff was not delivered:", ownerSent.error);
       }
@@ -553,15 +583,16 @@ async function processIncoming(
         clearDraft,
         customerName,
         reply,
-        images,
+        images: sent.ok ? images : [],
+        deliveredMedia: sent.ok ? sent.deliveredMedia : [],
         intent,
-        needsFollowup: needsFollowup || !sent.ok || Boolean(handoff),
+        needsFollowup: needsFollowup || claim.handedOff || !sent.ok || Boolean(handoff),
         orderId,
         sendStatus: sent.ok ? "sent" : "failed",
         handoff,
         metaMessageId: sent.ok ? sent.messageId : null,
         pendingMessageId,
-        context: nextConversationContext,
+        context: sent.ok ? nextConversationContext : claim.context,
       });
     } catch (error) {
       if (sent.ok) {

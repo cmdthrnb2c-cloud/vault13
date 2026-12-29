@@ -31,7 +31,13 @@ export function isGenericAdPrompt(text: string) {
   return GENERIC_AD_PROMPTS.some((pattern) => pattern.test(canonical));
 }
 
+export function customerWillDecideLater(text: string) {
+  const message = canonicalPrompt(text);
+  return /^(?:(?:за|za|ок|ok|тэгье|баярлалаа|bayrlalaa)[, ]+)*(?:(?:би |bi )?(?:бод(?:ож|оод)(?: байгаад)? (?:хэлье|хэле|хэлий|үзье|үзий|шийдье)|bod(?:oj|ood)(?: b(?:ai)?gaad)? (?:hel(?:y|ye|ie|ii)|uzy|uzii)|(?:дараа|эргэж|эргээд|сүүлд) (?:холбогд(?:ъё|ъе|ъёо|оё|ий|ъю|но)|бичье|хэлье)|(?:ergeed|ergej|daraa) (?:holbogd(?:y|yo|ii|ono)|bichy|hely)))(?: (?:ээ|аа|ee|aa|баярлалаа|bayrlalaa))?$/i.test(message);
+}
+
 export function customerExplicitlyWantsStaff(text: string) {
+  if (customerWillDecideLater(text)) return false;
   const spoken = normalizeCustomerText(text);
   const blob = `${spoken}\n${text.toLowerCase()}`;
   return /(ажилтантай\s*(?:ярь|холбог|уулз)|ajiltan(?:tai)?\s*yar|хүнтэй|хүнээр|эзэнтэй|оператор|operator|менежер|real person|холбогд|холбооч|speak to|talk to (?:a )?(?:human|person|someone|staff)|human agent)/.test(blob);
@@ -53,7 +59,7 @@ export function asksUnconfirmedMovement(text: string, hint: string | null = null
 export function asksAuthenticity(text: string) {
   const spoken = normalizeCustomerText(text);
   const blob = `${spoken}\n${text.toLowerCase()}`;
-  return /(жинхэнэ|оригинал|authentic|албан\s*ёсны|\bfake\b|is it real)/.test(blob);
+  return /(жинхэнэ|оригинал|хулхи|хуулбар|реплика|\b(?:replica|orig|original|hulhi|hualbar|huulbar)\b|authentic|албан\s*ёсны|\bfake\b|is it real)/.test(blob);
 }
 
 export function asksComplaint(text: string) {
@@ -73,8 +79,11 @@ export function isPhotoPurchase(text: string) {
 export function asksPhotoOrVideo(text: string) {
   const spoken = normalizeCustomerText(text);
   const blob = `${spoken}\n${text.toLowerCase()}`;
-  if (isPhotoPurchase(text)) return false;
-  return /(зураг|зургаа|бичлэг|видео).{0,24}(явуул|илгээ|үзүүл|явуулаач)/.test(blob)
+  if (isPhotoPurchase(text) || /(?:битгий|хэрэггүй|явуулахгүй|явуулсан|явууллаа|явуулах уу|илгээсэн|do not send|dont send)/.test(blob)) return false;
+  return /(?:zurag|zurg|bichleg|video|zurgaa).{0,24}(?:y[awvu]+l|ilge|uzuul|bnu|bna uu|bn uu|har[yi])/.test(blob)
+    || /(?:зураг|зургийг|бичлэг|видео).{0,12}(?:байна уу|бий юу|харъя|харж бол|үзье|үзэж бол)/.test(blob)
+    || /^(?:зураг|бичлэг|видео|zurag|bichleg|video|photo|picture)$/i.test(canonicalPrompt(text))
+    || /(зураг|зургаа|бичлэг|видео).{0,24}(явуул|илгээ|үзүүл|явуулаач)/.test(blob)
     || /(явуул|илгээ|үзүүл).{0,24}(зураг|бичлэг|видео)/.test(blob)
     || /(send|show).{0,24}(photo|photos|picture|pictures|video|videos)/.test(blob)
     || /(photo|photos|picture|pictures|video|videos).{0,24}(send|show|please)/.test(blob)
