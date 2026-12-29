@@ -29,7 +29,7 @@ function words(value: string) {
 }
 
 function hasColor(value: string, color: string) {
-  return words(value).includes(color);
+  return words(value).includes(colorKey(color) ?? normalizeText(color));
 }
 
 export function sellerContext(input: {

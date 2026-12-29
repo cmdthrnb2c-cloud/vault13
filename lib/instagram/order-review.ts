@@ -3,7 +3,7 @@ import { categories } from "@/lib/product-categories";
 import type { BotProduct } from "./catalog";
 import { formatMnt } from "./money";
 import { activeGift } from "./seller-offer";
-import { changedOrder } from "./seller-order";
+import { changedOrder, deliveryField } from "./seller-order";
 import type { ConversationContext, ConversationTurn, Draft } from "./types";
 import { MESSAGING_WINDOW_MS } from "./window";
 
@@ -121,17 +121,18 @@ export function reviewControl(input: {
     return token ? expired : null;
   }
   const phone = text.match(/^(?:(?:утас|utas|phone)\s*[:\-]?\s*)?(?:\+?976[ -]?)?([5-9]\d{3}[ -]?\d{4})$/i);
-  const address = text.match(/^(?:хаяг|hayag|hayg|address)(?:\s*[:\-]\s*|\s+)(.+)$/i);
+  const field = deliveryField(text, true);
+  // Only an address-only edit can silently retain the existing phone and model.
+  const address = field && !field.productText && !/[5-9]\d{3}[ -]?\d{4}/.test(text) ? field.address : null;
   const quantity = text.match(/^(\d{1,2})\s*(?:ширхэг|ш|sh|shirheg|pcs?)$/i);
   const editing = Boolean(phone || address || quantity);
-  if (address && /[?？]/.test(text)) return null;
   const uncertain = /^(?:за|za|тийм|tiim|зөв|ok|okay|баталъя|батлах|batlah|batlakh|yes)[.!]?$/i.test(text);
   if (!editing && !token && !uncertain) return null;
 
   const next = prepareReview({
     ...draft,
     ...(phone ? { phone: phone[1].replace(/\D/g, "") } : {}),
-    ...(address ? { address: address[1].trim() } : {}),
+    ...(address ? { address } : {}),
     ...(quantity ? { quantity: Number(quantity[1]) } : {}),
   }, catalog, context, now);
   if (!next || next.watchLabel !== draft.watchLabel || next.size !== draft.size) {

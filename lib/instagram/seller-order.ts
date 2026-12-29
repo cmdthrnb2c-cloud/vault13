@@ -10,8 +10,31 @@ function phoneIn(text: string) {
   return matches.length === 1 ? matches[0][1].replace(/\D/g, "") : null;
 }
 
-export function explicitOrderAddress(text: string) {
-  return text.match(/(?:^|\s)(?:хаяг|hayag|hayg|address)(?:\s*[:-]\s*|\s+)(.+)/i)?.[1];
+const addressLabel = /(?:^|\s)(?:хаяг|hayag|hayg|address)(?:\s*[:-]\s*|\s+)([\s\S]+)/i;
+const district = /^(?:бзд|сбд|бгд|схд|худ|чд|bzd|sbd|bgd|shd|skhd|hud|khud|chd)(?=[\s,.-])/i;
+
+function cleanAddress(text: string) {
+  const value = text.replace(/(?:\+?976[ -]?)?[5-9]\d{3}[ -]?\d{4}/g, "")
+    .replace(/[,\s]*(?:утас|utas|phone)?[:\s,]*$/i, "").replace(/\s+/g, " ").trim();
+  if (value.length < 4 || !/\p{L}/u.test(value) || /[?？]|https?:|үлдээ|яаж|хаана|өөрчлөх|болих|хэрэггүй/i.test(value)) return null;
+  if (/(?:^|\s)(?:уу|үү|юу|юү|uu|yu)[.!]*$/i.test(value)) return null;
+  return value;
+}
+
+// Street names and landmarks can contain watch colors and brands. Keep the
+// customer's words before the address for product matching and the rest for delivery.
+export function deliveryField(text: string, collecting: boolean) {
+  const labelled = text.match(addressLabel);
+  if (!labelled && !collecting) return null;
+  const value = cleanAddress(labelled?.[1] ?? text);
+  if (!value) return null;
+  if (labelled) return { address: value, productText: text.slice(0, labelled.index).trim(), labelled: true };
+  // Only accept a bare address during checkout, with a district, number
+  // and building marker. Price, delivery and change requests stay in chat.
+  if (!district.test(value) || !/\d/.test(value)
+    || !/(?:байр|тоот|орц|bair|toot|orts)/i.test(value)
+    || /(?:үнэ|хүрг|авъя|авья|захиал|солих|өнгөө|hurg|avya|zahial|solih)/i.test(value)) return null;
+  return { address: value, productText: "", labelled: false };
 }
 
 // Only the current inbound text can supply a new contact. Never accept
@@ -25,13 +48,11 @@ export function collectOrderDetails(
     && (draft.color == null || draft.color === variant?.color);
   const phone = phoneIn(text);
   const quoted = proposed?.address?.trim() ?? "";
-  const explicit = explicitOrderAddress(text);
-  const candidate = explicit ?? (quoted && text.includes(quoted) ? quoted : "");
-  const address = candidate.replace(/(?:\+?976[ -]?)?[5-9]\d{3}[ -]?\d{4}/g, "").replace(/[,\s]*(?:утас|utas|phone)?[:\s,]*$/i, "").trim();
-  const newAddress = address.length >= 4 && /\p{L}/u.test(address) && !/[?？]|https?:|(?:үлдээ|яаж|хаана|өөрчлөх|болих|хэрэггүй)/i.test(address) ? address : null;
+  const field = deliveryField(text, active || orderStarted);
+  const newAddress = field?.address ?? (quoted && text.includes(quoted) ? cleanAddress(quoted) : null);
   const completingSelection = active && selection.specified && product &&
     (draft.productId == null || (variant && draft.color == null));
-  if (!(active || orderStarted || (phone && newAddress && explicit)) || (!phone && !newAddress && !completingSelection)) return null;
+  if (!(active || orderStarted || (phone && newAddress && field?.labelled)) || (!phone && !newAddress && !completingSelection)) return null;
   const order: SellerOrder = {
     phone: phone ?? (active ? draft?.phone : null) ?? null,
     address: newAddress ?? (active ? draft?.address : null) ?? null,

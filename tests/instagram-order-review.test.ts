@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toBotCatalog, type BotProduct } from "@/lib/instagram/catalog";
 import { checkoutEnabled, prepareReview, requestedQuantity, reviewControl, reviewText } from "@/lib/instagram/order-review";
+import { deliveryField } from "@/lib/instagram/seller-order";
 import { runAiSellerTurn } from "@/lib/instagram/seller-turn";
 import { confirmInstagramReview } from "@/lib/instagram/store";
 import { MESSAGING_WINDOW_MS } from "@/lib/instagram/window";
@@ -91,6 +92,81 @@ describe("review safeguards", () => {
     vi.stubEnv("INSTAGRAM_GIFT_OFFER", JSON.stringify({ productIds: [1], giftId: 2,
       start: new Date(now - 5000).toISOString(), end: new Date(now + 5000).toISOString() }));
     expect(prepareReview(details, [item, { ...item, id: 2, name: "Gift" }], context, now)).toBeNull();
+  });
+});
+
+describe("product selection during delivery collection", () => {
+  const watches = toBotCatalog([
+    { id: 3, name: "Rolex Submariner Black", category: "WATCHES", price: 250000, stock: 3 },
+    { id: 4, name: "Rolex Submariner Green", category: "WATCHES", price: 250000, stock: 3 },
+  ]);
+  const available = [item, ...watches];
+
+  it.each([
+    [3, "Хаяг БЗД 3-р хороо Ногоон байр 5", "БЗД 3-р хороо Ногоон байр 5"],
+    [3, "БЗД 3-р хороо Ногоон байр 5", "БЗД 3-р хороо Ногоон байр 5"],
+    [3, "Хаяг БЗД 3-р хороо\nНогоон байр 5", "БЗД 3-р хороо Ногоон байр 5"],
+    [3, "BZD 3-r horoo nogoon bair 5", "BZD 3-r horoo nogoon bair 5"],
+    [1, "Хаяг СБД Rolex дэлгүүрийн урд", "СБД Rolex дэлгүүрийн урд"],
+  ] as const)("keeps watch %i for the delivery message %s", async (productId, message, address) => {
+    const complete = vi.fn();
+    const result = await runAiSellerTurn({
+      text: message, catalog: available, complete,
+      context: { ...context, currentProductId: productId },
+      draft: { awaiting: "details", productId, phone: details.phone },
+    });
+    expect(result.handoff?.reason).toBe("manual_order");
+    expect(result.order).toMatchObject({ address, phone: details.phone, model: available.find(w => w.id === productId)?.name });
+    expect(result.context?.currentProductId).toBe(productId);
+    expect(result.context?.confirmed.preferredColor).toBeUndefined();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("retains an explicitly named model before the address", async () => {
+    const result = await runAiSellerTurn({
+      text: "Omega Seamaster авъя 99112233 Хаяг СБД Rolex дэлгүүрийн урд",
+      catalog: available, complete: null, context: { ...context, currentProductId: 3 },
+    });
+    expect(result.context?.currentProductId).toBe(1);
+    expect(result.order).toMatchObject({ model: "Omega Seamaster", address: "СБД Rolex дэлгүүрийн урд" });
+  });
+
+  it("does not read a bare location outside checkout or a delivery question as consent", () => {
+    expect(deliveryField("БЗД 3-р хороо Ногоон байр 5", false)).toBeNull();
+    expect(deliveryField("БЗД 3-р байр луу хүргэх үү", true)).toBeNull();
+    expect(deliveryField("БЗД 3-р байр хүргэлт хэд вэ?", true)).toBeNull();
+    expect(deliveryField("Ногоон өнгө 2 ширхэг", true)).toBeNull();
+  });
+
+  it("requires a new confirmation after a district address edit without changing the model", () => {
+    const change = reviewControl({ ...input, text: "БЗД 12-р байр, Ногоон хаалга" });
+    if (change?.kind !== "review") throw new Error("Expected a corrected review");
+    expect(change.draft).toMatchObject({ productId: 1, watchLabel: item.name, address: "БЗД 12-р байр, Ногоон хаалга" });
+    expect(change.draft.review.code).not.toBe(draft.review.code);
+    expect(reviewControl({ ...input, draft: change.draft })?.kind).not.toBe("submit");
+  });
+
+  it("preserves the exact catalog variant when a black-watch buyer sends contacts separately", async () => {
+    const model: BotProduct = { ...watches[0], name: "Rolex Submariner", variants: ["Black", "Green"].map(color => ({
+      color, images: [], availability: "IN_STOCK", sizes: [{ size: "OS", stock: 1 }],
+    })) };
+    const source = { catalog: [model], complete: null };
+    const color = await runAiSellerTurn({ ...source, text: "har ungu" });
+    const buy = await runAiSellerTurn({
+      ...source, text: "авъя", turns: [{ role: "bot", text: color.reply }], context: color.context,
+    });
+    expect(buy.reply).toContain("утас");
+    const phone = await runAiSellerTurn({
+      ...source, text: details.phone, context: buy.context,
+      turns: [{ role: "customer", text: "авъя" }, { role: "bot", text: buy.reply }],
+    });
+    expect(phone.order?.color).toBe("Black");
+    const last = await runAiSellerTurn({
+      ...source, text: "Хаяг БЗД Ногоон байр 5", context: phone.context,
+      draft: { awaiting: "details", productId: model.id, phone: details.phone, color: phone.order?.color },
+    });
+    expect(last.order).toMatchObject({ color: "Black", phone: details.phone, address: "БЗД Ногоон байр 5" });
+    expect(last.handoff?.reason).toBe("manual_order");
   });
 });
 

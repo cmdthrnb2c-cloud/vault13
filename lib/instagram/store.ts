@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { linePrice, matchVariant, toBotCatalog } from "@/lib/instagram/catalog";
 import { BURST_WINDOW_MS, isDeliveryQuestion, RECENT_IDENTICAL_REPLY_MS, isRealCustomerMessage } from "@/lib/instagram/burst";
+import { deliveryField } from "@/lib/instagram/seller-order";
 import type { InboundInstagramMessage } from "@/lib/instagram/payload";
 import type { IgOrderRequest } from "@/lib/instagram/plan";
 import type { ConversationMessage, PlaceResult } from "@/lib/instagram/turn";
@@ -266,8 +267,9 @@ export async function recentConversationTurns(supabase: Client, conversationId: 
   const recentTurns = (data ?? []).reverse().flatMap((row) => {
     // Do not repeat the address or approval code in a future model prompt.
     const raw = typeof row.body === "string" ? row.body.trim() : "";
+    const field = row.sender === "customer" ? deliveryField(raw, true) : null;
     const text = row.intent === "order_review" ? "Захиалгын мэдээллийг шалгуулахаар илгээсэн."
-      : row.sender === "customer" ? raw
+      : row.sender === "customer" ? (field ? field.productText + " [хаяг]" : raw)
         .replace(/^(?:батлах|batlah|batlakh) +[0-9]{4}$/i, "Захиалгын хариу")
         .replace(/(?<!\d)(?:\+?976[ -]?)?[5-9]\d{3}[ -]?\d{4}(?!\d)/g, "[утас]")
         .replace(/(?:^|\s)(?:хаяг|hayag|hayg|address)(?:\s*[:-]\s*|\s+)[^?？]+$/i, " [хаяг]").trim()

@@ -62,7 +62,7 @@ import {
   truthfulStockReply,
 } from "./seller-recommend";
 import { catalogMediaReply, type SellerMedia } from "./seller-media";
-import { changedOrder, collectOrderDetails, explicitOrderAddress } from "./seller-order";
+import { changedOrder, collectOrderDetails, deliveryField } from "./seller-order";
 import { activeGift } from "./seller-offer";
 import { budgetReply, watchBudget } from "./watch-budget";
 import { formatMnt } from "@/lib/instagram/money";
@@ -1279,14 +1279,22 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
   const turns = input.turns ?? [];
   const language = replyLanguageForChat(input.text, turns);
   const mn = language === "mn";
+  const ordering = customerExplicitlyOrdering(input.text, []) && !changedOrder(input.text);
+  const recent = turns.slice(-4).filter(t => t.createdAt == null ||
+    (input.now ?? Date.now()) - new Date(t.createdAt).getTime() < 24 * 60 * 60 * 1000);
+  const requested = ordering || customerExplicitlyOrdering("", recent)
+    || recent.some(t => t.role === "bot" && hasOrderAsk(t.text, DIRECT_ADDRESS_ASK, SOFT_ORDER_CTA));
+  const field = deliveryField(input.text, requested || input.draft?.awaiting === "details");
+  const productText = field?.productText ?? input.text;
   const selection = sellerContext({
     ...input,
-    turns: input.turns,
+    text: productText,
     photoName: photoIsIdentified(input.photoNote) ? watchNameFromPhotoNote(input.photoNote ?? null) : null,
   });
-  const prefs = discussedPreferences({ text: input.text, turns: input.turns, context: selection.current });
-  const colorHit = !namedModelInText(input.text)
-    ? colorFollowUp({ text: input.text, catalog: input.catalog, turns: input.turns, context: selection.current })
+  const preferences = { text: productText, turns, context: selection.current };
+  const prefs = discussedPreferences(preferences);
+  const colorHit = !namedModelInText(productText)
+    ? colorFollowUp({ ...preferences, catalog: input.catalog })
     : null;
   if (colorHit?.product) {
     selection.current.currentProductId = colorHit.product.id;
@@ -1300,6 +1308,20 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
   const turn = { ...input, context: current };
   const forced = forcedStaffTurn(turn);
   if (forced) return forced;
+  const price = variant?.price ?? product?.price;
+  const inStock = product && isPurchasable(product) && (variant
+    ? variant.availability === "IN_STOCK" && variant.sizes.some(s => s.stock > 0)
+    : product.availability === "IN_STOCK" && (product.variants.length === 0 ||
+      product.variants.some(v => v.availability === "IN_STOCK" && v.sizes.some(s => s.stock > 0))));
+  // Resolve delivery details before suggesting a watch from the message.
+  const explicitContact = field
+    || /^(?:(?:утас|utas|phone)\s*[:\-]?\s*)?(?:\+?976[ -]?)?[5-9]\d{3}[ -]?\d{4}$/i.test(input.text.trim());
+  if (mn && explicitContact && !changedOrder(input.text) && !/[?？]/.test(input.text)) {
+    const verified = collectOrderDetails(input.text, selection, input.draft, null, requested);
+    if (verified?.handoff && (!inStock || !price)) return staff(input.text, price ? "out_of_stock" : "unanswered");
+    if (verified) return { ...verified, reply: ensureOpeningGreeting(verified.reply, language, turns), context: current };
+  }
+
   const media = catalogMediaReply(input.text, selection, turns);
   if (media?.missing) return staff(input.text);
   if (media?.reply) return {
@@ -1324,8 +1346,16 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
       const colorPrice = colorHit.product.variants.find((item) => item.color === colorHit.variantColor)?.price
         ?? colorHit.product.price;
       if (colorPrice) {
-        return simple(afterPrice(colorHit.product.name + (colorHit.variantColor && !colorHit.product.name.toLowerCase().includes(colorHit.variantColor.toLowerCase())
-          ? " · " + colorHit.variantColor : "") + " " + formatMnt(colorPrice) + ". " + confirmedWatchBlurb(colorHit.product.name) + ".", turns));
+        const label = colorHit.product.name + (colorHit.variantColor && !colorHit.product.name.toLowerCase().includes(colorHit.variantColor.toLowerCase())
+          ? " · " + colorHit.variantColor : "");
+        // A short availability question after a price quote needs a distinct
+        // answer. Repeating the same quote would be dropped by the echo guard.
+        const previous = turns.findLast(t => t.role === "bot")?.text;
+        if (previous?.includes(label) && amountsIn(previous).includes(colorPrice)
+          && /^(?:энэ )?(?:байна уу|байгаа юу|бэлэн үү|бий юу)$/.test(normalizeCustomerText(input.text))) {
+          return simple(label + " бэлэн байна.");
+        }
+        return simple(afterPrice(label + " " + formatMnt(colorPrice) + ". " + confirmedWatchBlurb(colorHit.product.name) + ".", turns));
       }
     }
   }
@@ -1337,13 +1367,7 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
       return simple(suggestion.includes("₮") ? afterPrice(suggestion, turns) : suggestion, "availability");
     }
   }
-  const price = variant?.price ?? product?.price;
   const askPrice = /үнэ|хэд (?:вэ|бэ)|how much|price/i.test(normalizeCustomerText(input.text));
-  const inStock = product && isPurchasable(product) && (variant
-    ? variant.availability === "IN_STOCK" && variant.sizes.some(s => s.stock > 0)
-    : product.availability === "IN_STOCK" && (product.variants.length === 0 ||
-      product.variants.some(v => v.availability === "IN_STOCK" && v.sizes.some(s => s.stock > 0))));
-  const ordering = customerExplicitlyOrdering(input.text, []) && !changedOrder(input.text);
   if (mn && product && selection.ambiguousColor && (ordering || (askPrice && product.variants.some(v => v.price && v.price !== price)))) {
     return simple("Та " + product.name + " загварын аль өнгийг сонирхож байна вэ?", "color");
   }
@@ -1362,19 +1386,6 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
     }
     return afterPrice(line, turns);
   };
-
-  const recent = turns.slice(-4).filter(t => t.createdAt == null ||
-    (input.now ?? Date.now()) - new Date(t.createdAt).getTime() < 24 * 60 * 60 * 1000);
-  const requested = ordering || customerExplicitlyOrdering("", recent)
-    || recent.some(t => t.role === "bot" && hasOrderAsk(t.text, DIRECT_ADDRESS_ASK, SOFT_ORDER_CTA));
-  // Explicit contact fields can be handled without passing them to the model.
-  const explicitContact = explicitOrderAddress(input.text)
-    || /^(?:(?:утас|utas|phone)\s*[:\-]?\s*)?(?:\+?976[ -]?)?[5-9]\d{3}[ -]?\d{4}$/i.test(input.text.trim());
-  if (mn && explicitContact && !changedOrder(input.text) && !/[?？]/.test(input.text)) {
-    const verified = collectOrderDetails(input.text, selection, input.draft, null, requested);
-    if (verified?.handoff && (!inStock || !price)) return staff(input.text, price ? "out_of_stock" : "unanswered");
-    if (verified) return { ...verified, reply: ensureOpeningGreeting(verified.reply, language, turns), context: current };
-  }
 
   // A confirmed live product can answer a price question even during an
   // inference outage. No guessing from an old price or another SKU.
