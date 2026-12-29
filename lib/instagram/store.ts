@@ -257,6 +257,10 @@ export async function recentConversationTurns(supabase: Client, conversationId: 
     .order("id", { ascending: false })
     .limit(10);
   if (error) throw error;
+  // A delivered assortment starts a new selection. Don't recover a previous
+  // product or contact request from older turns after the buyer starts over.
+  const overview = data?.find(row => row.id < currentId && row.intent === "watch_overview"
+    && row.direction === "out" && row.sender === "bot" && row.send_status === "sent");
   const current = data?.find(row => row.id === currentId);
   const previous = data?.find(row => row.id < currentId && row.direction === "in");
   const gap = Date.parse(current?.created_at) - Date.parse(previous?.created_at);
@@ -275,6 +279,7 @@ export async function recentConversationTurns(supabase: Client, conversationId: 
     // The webhook passes the current inbound separately. Counting it again
     // would switch languages on the very first foreign message.
     if (!text || row.id >= currentId || (row.direction === "out" && row.send_status !== "sent")) return [];
+    if (overview && row.id < overview.id) return [];
     return [{
       role: row.direction === "out"
         ? row.sender === "admin" ? "admin" as const : "bot" as const
@@ -900,7 +905,7 @@ export async function saveBotTurn(
 
   await updateConversationFields(supabase, { column: "id", value: input.conversationId }, updates);
 
-  const productId = input.draft.productId;
+  const productId = input.intent === "watch_overview" ? null : input.draft.productId;
   const row = {
     conversation_id: input.conversationId,
     meta_message_id: input.metaMessageId ?? null,

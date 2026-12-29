@@ -65,6 +65,7 @@ import { catalogMediaReply, type SellerMedia } from "./seller-media";
 import { changedOrder, collectOrderDetails, explicitOrderAddress } from "./seller-order";
 import { activeGift } from "./seller-offer";
 import { budgetReply, watchBudget } from "./watch-budget";
+import { watchOverview } from "./watch-overview";
 import { formatMnt } from "@/lib/instagram/money";
 import { ownerExamplesPrompt, type OwnerReplyExample } from "@/lib/instagram/owner-examples";
 import { SELLER_TEMPERATURE } from "@/lib/instagram/ai";
@@ -1277,6 +1278,12 @@ function afterPrice(reply: string, turns: ConversationTurn[]) {
 
 export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult> {
   const turns = input.turns ?? [];
+  const overview = watchOverview(input);
+  if (overview) return overview;
+  if (input.context?.lastIntent === "watch_overview" && !input.newMedia && !input.photoNote
+    && /^(?:авъя|авья|авмаар байна|захиалъя|захиална)$/.test(normalizeCustomerText(input.text))) {
+    return { reply: "Аль загварыг нь авах вэ?", intent: "choose_watch", context: input.context, handoff: null, order: null };
+  }
   const language = replyLanguageForChat(input.text, turns);
   const mn = language === "mn";
   const selection = sellerContext({
@@ -1308,6 +1315,9 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
   const simple = (line: string, intent = "availability"): SellerResult => ({
     reply: ensureOpeningGreeting(line, language, turns), intent, handoff: null, order: null, context: current,
   });
+  if (mn && !input.newMedia && !input.photoNote && !/[?？]/.test(input.text) && normalizeCustomerText(input.text) === "тийм") {
+    return simple("За 😊", "acknowledgement");
+  }
   if (mn && customerWillDecideLater(input.text)) {
     return simple("Тэгээрэй 😊", "decide_later");
   }

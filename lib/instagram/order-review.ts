@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { categories } from "@/lib/product-categories";
+import { normalizeCustomerText } from "./latin";
 import type { BotProduct } from "./catalog";
 import { formatMnt } from "./money";
 import { activeGift } from "./seller-offer";
@@ -108,7 +109,8 @@ export function reviewControl(input: {
   now?: number;
 }): Control | null {
   const { draft, catalog, context } = input;
-  const text = input.text.trim();
+  // A short yes can repeat the review, but never substitutes for the exact code.
+  const text = normalizeCustomerText(input.text) === "тийм" ? "тийм" : input.text.trim();
   const token = text.match(/^(?:батлах|batlah|batlakh) +(\d{4})$/i);
   const now = input.now ?? Date.now();
   const expired: Control = { kind: "stop", reply: "Хүчинтэй захиалгын хүсэлт алга байна. Шинээр бүртгээгүй. Авах загвараа дахин хэлээрэй." };
