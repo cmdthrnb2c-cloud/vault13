@@ -158,7 +158,7 @@ describe("owner decisions for the Instagram reply bot", () => {
     });
     expect(switched.reply).toMatch(/in stock/i);
     expect(switched.reply).not.toContain(SOFT_ORDER_CTA);
-    expect(switched.reply).toMatch(/delivery address and phone number/i);
+    expect(switched.reply).not.toMatch(/delivery address and phone number/i);
 
     const latin = await runAiSellerTurn({
       text: "une",
@@ -1050,9 +1050,10 @@ describe("owner decisions for the Instagram reply bot", () => {
         catalog: [omega],
         complete: async () => JSON.stringify({ reply: item.reply, handoff: null }),
       });
-      expect(turn.reply).toContain(item.ask);
-      expect(turn.reply).toContain(item.site);
-      expect(turn.reply).toContain("https://vault13-six.vercel.app/watches");
+      expect(turn.reply).toContain(item.reply.replace(/[。.?？]$/, "").slice(0, 12));
+      expect(turn.reply).not.toContain(item.ask);
+      expect(turn.reply).not.toContain(item.site);
+      expect(turn.reply).not.toContain("https://vault13-six.vercel.app/watches");
     }
   });
 
@@ -1118,7 +1119,7 @@ describe("owner decisions for the Instagram reply bot", () => {
 
   it("separates an order sentence that has no final period from the site line", async () => {
     const mongolian = await runAiSellerTurn({
-      text: "бэлэн үү",
+      text: "Яаж захиалах вэ?",
       catalog: [omega],
       turns: [{ role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." }],
       complete: async () => JSON.stringify({
@@ -1130,7 +1131,7 @@ describe("owner decisions for the Instagram reply bot", () => {
     expect(mongolian.reply).not.toMatch(/үлдээгээрэй Сайтаас/);
 
     const withPeriod = await runAiSellerTurn({
-      text: "бэлэн үү",
+      text: "Яаж захиалах вэ?",
       catalog: [omega],
       turns: [{ role: "bot", text: "Omega Seamaster Diver 300M 350,000₮." }],
       complete: async () => JSON.stringify({
@@ -1177,8 +1178,9 @@ describe("owner decisions for the Instagram reply bot", () => {
         catalog: [omega],
         complete: async () => JSON.stringify({ reply: item.reply, handoff: null }),
       });
-      expect(turn.reply).toContain(item.joined);
-      expect(turn.reply).toContain("https://vault13-six.vercel.app/watches");
+      expect(turn.reply).not.toContain(item.joined);
+      expect(turn.reply).not.toContain("https://vault13-six.vercel.app/watches");
+      expect(turn.reply).not.toMatch(/хаяг|address|주소|地址|住所/i);
     }
   });
 
@@ -1196,7 +1198,7 @@ describe("owner decisions for the Instagram reply bot", () => {
       }),
     });
     expect(chinese.reply).toContain("有货。");
-    expect(chinese.reply).toContain("如果要订购，请留下送货地址和电话号码。");
+    expect(chinese.reply).not.toContain("如果要订购，请留下送货地址和电话号码。");
     expect(chinese.reply).not.toContain("。.");
     expect(chinese.reply).not.toContain("。。");
 
@@ -1213,7 +1215,7 @@ describe("owner decisions for the Instagram reply bot", () => {
       }),
     });
     expect(japanese.reply).toContain("あります。");
-    expect(japanese.reply).toContain("注文する場合は、配送先住所と電話番号を残してください。");
+    expect(japanese.reply).not.toContain("注文する場合は、配送先住所と電話番号を残してください。");
     expect(japanese.reply).not.toContain("。.");
     expect(japanese.reply).not.toContain("。。");
   });

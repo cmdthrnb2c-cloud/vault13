@@ -49,6 +49,7 @@ import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, RECENT_IDENT
 import { ASK_WHICH_PRODUCT, customerExplicitlyWantsStaff, isGenericAdPrompt, isUnclearCustomerMessage } from "@/lib/instagram/handoff-policy";
 import { loadOwnerReplyExamples } from "@/lib/instagram/owner-examples";
 import { type SellerResult, ASK_PHOTO_MODEL, catalogPriceLine, customerExplicitlyOrdering, describeCustomerPhoto, identifiedPhotoNote, photoIsIdentified, runAiSellerTurn, wantsIntroduction, STAFF_LINE } from "@/lib/instagram/seller-turn";
+import { colorFollowUp, namedModelInText } from "@/lib/instagram/seller-recommend";
 import { stripWebsiteLink, websiteAlreadySentToday } from "@/lib/instagram/order-site";
 import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
 import { botMayReply, MESSAGING_WINDOW_MS } from "@/lib/instagram/window";
@@ -433,10 +434,20 @@ async function processIncoming(
         if (line) note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
       }
       if (!sharedAttachments.length && !photoIsIdentified(note) && (!text || isDanglingWatchReference(text))) {
-        const remembered = catalog.find(p => p.id === claim.context?.currentProductId)?.name
-          ?? claim.recentTurns.map((turn) => turn.text).join("\n");
-        const line = catalogPriceLine([remembered, adTitle].filter(Boolean).join("\n"), catalog);
-        if (line) note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
+        const colorHit = !namedModelInText(text)
+          ? colorFollowUp({ text, catalog, turns: claim.recentTurns, context: claim.context })
+          : null;
+        if (colorHit?.product && colorHit.inStock) {
+          note = [note, identifiedPhotoNote(colorHit.product.name)].filter(Boolean).join(" ");
+          identifiedProductId = colorHit.product.id;
+        } else if (!colorHit) {
+          const remembered = catalog.find(p => p.id === claim.context?.currentProductId)?.name;
+          const customerHistory = claim.recentTurns.filter((turn) => turn.role === "customer").map((turn) => turn.text).join("\n");
+          const line = catalogPriceLine([remembered, customerHistory, adTitle].filter(Boolean).join("\n"), catalog);
+          if (line && catalog.filter((product) => product.name === line.name).length === 1) {
+            note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
+          }
+        }
       }
       const ownerExamples = await loadOwnerReplyExamples(supabase);
       const websiteSentToday = claim.websiteLinkSentToday === true
