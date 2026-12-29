@@ -325,7 +325,7 @@ describe("recognized watch photos", () => {
     expect(turn.handoff).toBeNull();
   });
 
-  it("sends the order instructions and website on the next turn", async () => {
+  it("does not ask for contacts or push a link on a simple acknowledgement", async () => {
     const turn = await runAiSellerTurn({
       text: "tiim ee",
       turns: [{ role: "bot", text: directWatchIntro(pepsi.name, pepsi.price) }],
@@ -351,8 +351,8 @@ describe("recognized watch photos", () => {
       },
     });
     expect(turn.reply).toContain("Rolex GMT-Master II Pepsi");
-    expect(turn.reply).toContain(SOFT_ORDER_CTA);
-    expect(turn.reply).toContain("https://vault13-six.vercel.app/watches");
+    expect(turn.reply).not.toContain(SOFT_ORDER_CTA);
+    expect(turn.reply).not.toContain("https://vault13-six.vercel.app/watches");
     expect(turn.reply.replaceAll(SOFT_ORDER_CTA, "")).not.toContain("Хүргүүлэх хаяг, утасны дугаараа үлдээгээрэй");
     expect(turn.handoff).toBeNull();
   });

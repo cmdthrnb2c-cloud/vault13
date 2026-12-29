@@ -82,6 +82,8 @@ export function blankConversationContext(): ConversationContext {
 
 export type Draft = {
   id?: string;
+  review?: { code: string; issuedAt: number; promptId?: number };
+  detailsStartedAt?: number;
   productId?: number;
   color?: string;
   size?: string;

@@ -341,6 +341,10 @@ describe("seller grounding for media and context", () => {
     })) as Record<string, unknown>;
     expect(payload.conversationContext).toMatchObject({ currentProductId: omega.id, lastIntent: "price", mediaEvidence: { candidateProductIds: [omega.id] } });
     expect(payload.liveCatalog).toEqual([{
+      id: omega.id,
+      availability: omega.availability,
+      listingStatus: omega.listingStatus,
+      variants: omega.variants,
       name: omega.name,
       price: omega.price,
       priceText: formatMnt(omega.price),

@@ -8,17 +8,21 @@ export function instagramTextBody(recipientId: string, text: string, humanAgent:
   };
 }
 
-export function instagramImageBody(recipientId: string, imageUrl: string, humanAgent: boolean) {
+function mediaBody(recipientId: string, type: "image" | "video", url: string, humanAgent: boolean) {
   return {
     recipient: { id: recipientId },
     message: {
       attachment: {
-        type: "image",
-        payload: { url: imageUrl, is_reusable: true },
+        type,
+        payload: { url, is_reusable: true },
       },
     },
     ...(humanAgent ? { messaging_type: "MESSAGE_TAG" as const, tag: "HUMAN_AGENT" as const } : {}),
   };
+}
+
+export function instagramImageBody(recipientId: string, imageUrl: string, humanAgent: boolean) {
+  return mediaBody(recipientId, "image", imageUrl, humanAgent);
 }
 
 function graphTarget() {
@@ -141,6 +145,7 @@ export async function sendInstagramReply(input: {
   recipientId: string;
   text: string;
   imageUrls: string[];
+  videoUrls?: string[];
   humanAgent: boolean;
 }) {
   if (!/^\d+$/.test(input.recipientId)) {
@@ -152,20 +157,23 @@ export async function sendInstagramReply(input: {
   );
   if (!textResult.ok) return textResult;
 
-  for (const imageUrl of input.imageUrls.slice(0, 3)) {
-    if (!/^https:\/\/\S+$/i.test(imageUrl)) continue;
-    const imageResult = await postMessage(
-      instagramImageBody(input.recipientId, imageUrl, input.humanAgent)
-    );
-    if (!imageResult.ok) {
-      await postMessage(instagramTextBody(
-        input.recipientId,
-        "Зургийг явуулж чадсангүй. Би таныг ажилтантай холболоо, хариу өгтөл түр хүлээнэ үү.",
-        input.humanAgent
-      ));
-      return { ok: true as const, messageId: textResult.messageId ?? null, imageError: imageResult.error };
+  const files = [
+    ...input.imageUrls.map(url => ({ type: "image" as const, url })),
+    ...(input.videoUrls ?? []).map(url => ({ type: "video" as const, url })),
+  ];
+  const deliveredMedia: InstagramAttachment[] = [];
+  for (const file of files.slice(0, 3)) {
+    // Text has already been sent. Never rethrow a partial failure and replay
+    // the entire turn, or record the remaining files as delivered.
+    try {
+      if (!/^https:\/\/\S+$/i.test(file.url)) throw new Error("Invalid media address");
+      const body = mediaBody(input.recipientId, file.type, file.url, input.humanAgent);
+      const result = await postMessage(body);
+      if (!result.ok) return { ...textResult, deliveredMedia, mediaError: result.error };
+      deliveredMedia.push({ ...file, ...(result.messageId ? { mediaId: result.messageId } : {}) });
+    } catch {
+      return { ...textResult, deliveredMedia, mediaError: "Instagram media transfer failed" };
     }
   }
-
-  return { ok: true as const, messageId: textResult.messageId ?? null };
+  return { ...textResult, deliveredMedia, mediaError: null };
 }

@@ -21,6 +21,7 @@ import { verifyMetaSignature, verifyToken } from "@/lib/instagram/signature";
 import {
   claimComment,
   claimCustomerMessage,
+  confirmInstagramReview,
   finishComment,
   handoffCommentAuthor,
   loadBotPaused,
@@ -36,15 +37,21 @@ import {
   recordPendingBotReply,
   releaseClaim,
   saveBotTurn,
+  updatePendingCheckoutReply,
 } from "@/lib/instagram/store";
+import { checkoutEnabled, prepareReview, requestedQuantity, reviewControl, reviewText } from "@/lib/instagram/order-review";
+import { formatMnt } from "@/lib/instagram/money";
+import { ensureOpeningGreeting } from "@/lib/instagram/reply-language";
+import { notifyOwner } from "@/lib/instagram/owner-alert";
+import { changedOrder } from "@/lib/instagram/seller-order";
 import { watchBudget } from "@/lib/instagram/watch-budget";
 import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, RECENT_IDENTICAL_REPLY_MS, isDanglingWatchReference, isDeliveryQuestion, isProductMediaType, mergeBurstMessages, repeatsRecentBotReply, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
 import { ASK_WHICH_PRODUCT, customerExplicitlyWantsStaff, isGenericAdPrompt, isUnclearCustomerMessage } from "@/lib/instagram/handoff-policy";
 import { loadOwnerReplyExamples } from "@/lib/instagram/owner-examples";
-import { ASK_PHOTO_MODEL, catalogPriceLine, customerExplicitlyOrdering, describeCustomerPhoto, directIntroFromPhoto, identifiedPhotoNote, photoIsIdentified, runAiSellerTurn, wantsIntroduction, STAFF_LINE } from "@/lib/instagram/seller-turn";
+import { type SellerResult, ASK_PHOTO_MODEL, catalogPriceLine, customerExplicitlyOrdering, describeCustomerPhoto, identifiedPhotoNote, photoIsIdentified, runAiSellerTurn, wantsIntroduction, STAFF_LINE } from "@/lib/instagram/seller-turn";
 import { stripWebsiteLink, websiteAlreadySentToday } from "@/lib/instagram/order-site";
 import { createWatchVision, type WatchVisionMatch } from "@/lib/instagram/vision";
-import { botMayReply } from "@/lib/instagram/window";
+import { botMayReply, MESSAGING_WINDOW_MS } from "@/lib/instagram/window";
 import { createSupabaseAdminClient } from "@/lib/supabase-server";
 import { blankConversationContext, type InstagramAttachment, type MediaEvidence } from "@/lib/instagram/types";
 import { advanceConversationContext } from "@/lib/instagram/context";
@@ -255,9 +262,11 @@ async function processIncoming(
 ) {
   const claim = claimed ?? await claimCustomerMessage(supabase, message);
   if (message.contextOnly) return;
-  if (claim.duplicate || claim.paused || claim.mode === "human") return;
+  const automatic = checkoutEnabled(message.senderId);
+  if (claim.duplicate || claim.paused || claim.mode === "human" || (automatic && claim.handedOff)) return;
   if (!botMayReply(message.timestamp ?? claim.lastCustomerMessageAt)) return;
 
+  let submissionAttempted = false;
   try {
     const text = message.text.trim();
     if (shouldHoldForFollowingPhoto(text, message.attachments) && !message.referral?.adTitle) {
@@ -279,11 +288,16 @@ async function processIncoming(
     )?.url ?? "";
     let reply = "";
     const images: string[] = [];
+    const videos: string[] = [];
     let intent = "availability";
-    let draft = claim.draft;
-    const clearDraft = false;
+    const expired = automatic && claim.draft.awaiting === "details" && (
+      !claim.draft.detailsStartedAt || Date.now() - claim.draft.detailsStartedAt > MESSAGING_WINDOW_MS
+    );
+    let draft = expired ? {} : claim.draft;
+    let clearDraft = expired || Boolean(draft.review) || (changedOrder(text) && draft.awaiting === "details");
     let needsFollowup = !text && !imageUrl;
-    const orderId: number | null = null;
+    let orderId: number | null = null;
+    let submission: string | null = null;
     let customerName: string | null = claim.draft.customerName ?? null;
     let resultHandoff: Handoff | null = null;
     let nextConversationContext = claim.context ?? blankConversationContext();
@@ -296,8 +310,27 @@ async function processIncoming(
       const details = [message.referral.adTitle, message.referral.postId, message.referral.linkUrl].filter(Boolean);
       note = `Customer opened this conversation from an Instagram referral${parts.length ? ` (${parts.join(", ")})` : ""}.${details.length ? ` Ad context (unverified): ${JSON.stringify(details.join(" | "))}.` : ""} Use these as clues and match any product name against the live catalog.`;
     }
-    if (text || message.attachments.length > 0 || message.referral) {
-      const catalog = await loadCatalog(supabase);
+    const reviewCatalog = automatic && draft.review ? await loadCatalog(supabase) : null;
+    const control = automatic && !message.attachments.length && !message.referral
+      ? reviewControl({ draft, text, catalog: reviewCatalog ?? [], context: nextConversationContext })
+      : null;
+    if (control) {
+      reply = control.reply;
+      intent = "order_stopped";
+      clearDraft = true;
+      if (control.kind === "review") {
+        draft = control.draft;
+        intent = "order_review";
+        clearDraft = false;
+      } else if (control.kind === "submit") {
+        submission = control.id;
+        intent = "order_submit";
+      } else if (control.kind === "staff") {
+        resultHandoff = { reason: "unanswered", summary: text };
+        intent = "handoff";
+      }
+    } else if (text || message.attachments.length > 0 || message.referral) {
+      const catalog = reviewCatalog ?? await loadCatalog(supabase);
       const ai = createShopAi();
       if (imageUrl) {
         const vision = createWatchVision();
@@ -400,16 +433,18 @@ async function processIncoming(
         if (line) note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
       }
       if (!sharedAttachments.length && !photoIsIdentified(note) && (!text || isDanglingWatchReference(text))) {
-        const remembered = claim.recentTurns.map((turn) => turn.text).join("\n");
+        const remembered = catalog.find(p => p.id === claim.context?.currentProductId)?.name
+          ?? claim.recentTurns.map((turn) => turn.text).join("\n");
         const line = catalogPriceLine([remembered, adTitle].filter(Boolean).join("\n"), catalog);
         if (line) note = [note, identifiedPhotoNote(line.name)].filter(Boolean).join(" ");
       }
       const ownerExamples = await loadOwnerReplyExamples(supabase);
       const websiteSentToday = claim.websiteLinkSentToday === true
         || websiteAlreadySentToday(claim.recentTurns);
-      const result = !ai && imageUrl && wantsIntroduction(text)
+      const result: SellerResult = !ai && imageUrl && !photoIsIdentified(note) && wantsIntroduction(text)
         ? {
-            reply: directIntroFromPhoto(note, catalog) ?? ASK_PHOTO_MODEL,
+            reply: ASK_PHOTO_MODEL,
+            context: { ...nextConversationContext, currentProductId: undefined, selectedColor: undefined },
             handoff: null,
             order: null,
             intent: "availability",
@@ -421,6 +456,8 @@ async function processIncoming(
             sharedPost: sharedAttachments.length > 0,
             photoNote: note,
             context: claim.context,
+            draft,
+            newMedia: Boolean(imageUrl || sharedAttachments.length || message.referral),
             ownerExamples,
             complete: ai ? (request) => ai.sellerReply(request) : null,
             websiteAlreadySentToday: websiteSentToday,
@@ -431,26 +468,50 @@ async function processIncoming(
       } else {
         reply = result.reply;
       }
+      if (result.media) {
+        images.push(...result.media.images);
+        videos.push(...result.media.videos);
+      }
       intent = result.intent;
       needsFollowup = Boolean(result.handoff);
       resultHandoff = result.handoff;
-      nextConversationContext = advanceConversationContext(nextConversationContext, {
+      nextConversationContext = advanceConversationContext(result.context ?? nextConversationContext, {
         text,
         intent,
         needsFollowup,
         evidence,
-        productId: identifiedProductId,
+        productId: result.context ? result.context.currentProductId ?? null : identifiedProductId,
         rememberProduct: identifiedProductId != null && (identifiedProductId === photoProductId || Boolean(captionLine)),
       });
+      if (result.handoff?.reason === "manual_order") delete nextConversationContext.unresolvedQuestion;
+      if (draft.awaiting === "details" && draft.productId !== nextConversationContext.currentProductId) clearDraft = true;
       if (result.order) {
+        clearDraft = false;
         draft = {
-          ...draft,
+          productId: nextConversationContext.currentProductId,
+          color: result.order.color,
+          quantity: draft.awaiting === "details" && draft.productId === nextConversationContext.currentProductId
+            ? draft.quantity ?? 1 : requestedQuantity(text, claim.recentTurns),
+          ...(result.handoff ? {} : { awaiting: "details" as const, detailsStartedAt: draft.detailsStartedAt ?? Date.now() }),
           ...(result.order.model ? { watchLabel: result.order.model } : {}),
           ...(result.order.phone ? { phone: result.order.phone } : {}),
           ...(result.order.address ? { address: result.order.address } : {}),
           ...(result.order.name ? { customerName: result.order.name } : {}),
         };
         customerName = result.order.name ?? customerName;
+        if (automatic && resultHandoff?.reason === "manual_order") {
+          const review = prepareReview(draft, catalog, nextConversationContext);
+          if (review) {
+            draft = review;
+            reply = ensureOpeningGreeting(reviewText(review), "mn", claim.recentTurns);
+            resultHandoff = null;
+            needsFollowup = false;
+            intent = "order_review";
+            nextConversationContext.lastIntent = intent;
+          } else {
+            reply = ensureOpeningGreeting("Хүсэлтийг авлаа. Ажилтан мэдээллийг шалгаж, тантай холбогдоно. Захиалга хараахан баталгаажаагүй байна.", "mn", claim.recentTurns);
+          }
+        }
       }
     }
 
@@ -470,6 +531,10 @@ async function processIncoming(
       }
     }
 
+    if (resultHandoff && reply.includes(STAFF_LINE)) {
+      // Notification delivery is not yet known when the customer sees this.
+      reply = reply.replace(STAFF_LINE, "Энэ асуултыг ажилтан шалгах шаардлагатай байна. Түр хүлээнэ үү.");
+    }
     if (!(await customerMayReceiveReply(supabase, claim.conversationId, reply, undefined, !text ? message.mid : undefined))) return;
     if (!shouldSendBotReply(reply, claim.lastBotReply, null, claim.lastBotReplyAt)) return;
 
@@ -508,24 +573,84 @@ async function processIncoming(
       return;
     }
 
+    if (intent === "order_review" && draft.review) {
+      draft = { ...draft, review: { ...draft.review, promptId: pendingMessageId } };
+    }
+    let notifyFulfillment = false;
+    if (submission) {
+      submissionAttempted = true;
+      const receipt = await confirmInstagramReview(supabase, claim.conversationId, submission, message.mid);
+      if (receipt.status === "superseded") {
+        await discardPendingBotReply(supabase, pendingMessageId);
+        return;
+      }
+      if (receipt.status === "saved") {
+        orderId = receipt.id;
+        notifyFulfillment = !receipt.duplicate;
+        intent = "order_saved";
+        reply = "Захиалга #" + orderId + " бүртгэгдлээ. Барааны дүн " + formatMnt(receipt.total)
+          + ". Төлбөрөө хүргэлтийн үед төлөөрэй. Баярлалаа 😊";
+      } else {
+        intent = "handoff";
+        reply = receipt.status === "changed"
+          ? "Үнэ эсвэл үлдэгдэл өөрчлөгдсөн тул захиалгыг бүртгээгүй. Ажилтан шалгаж өгнө."
+          : "Захиалга бүртгэгдсэн эсэхийг ажилтан шалгана. Дахин батлах шаардлагагүй.";
+        resultHandoff = { reason: "unanswered", summary: reply };
+      }
+      nextConversationContext = { ...nextConversationContext, lastIntent: intent };
+      try {
+        await updatePendingCheckoutReply(supabase, claim.conversationId, pendingMessageId, reply, intent);
+      } catch {
+        // The buyer should still get the result of a committed order.
+        console.warn("[instagram] pending checkout reply could not be updated");
+      }
+    }
     const sent = await sendInstagramReply({
       recipientId: message.senderId,
       text: reply,
       imageUrls: images,
+      ...(videos.length ? { videoUrls: videos } : {}),
       humanAgent: false,
-    });
+    }).catch(() => ({ ok: false as const, error: "Instagram хариу илгээхэд алдаа гарлаа." }));
 
+    if (!sent.ok && intent === "order_review") clearDraft = true;
+    let missedAlert = null;
+    if (notifyFulfillment && sent.ok) {
+      const link = adminConversationUrl(claim.conversationId);
+      const notice = "Instagram захиалга #" + orderId + " бүртгэгдлээ. Төлбөр хүлээгдэж байна. Хүргэлтийг зохицуулна уу.\n" + link;
+      const alert = await notifyOwner(notice, claim.conversationId, message.mid, "manual_order");
+      if (!alert.ok) {
+        const status = handoffNotifyStatus(alert);
+        missedAlert = {
+          reason: "manual_order",
+          question: "Захиалга #" + orderId + " бүртгэгдсэн. Төлбөр хүлээгдэж байна. Хүргэлтийг зохицуулна уу.",
+          notifyStatus: status.notifyStatus,
+          notifyError: status.notifyError,
+        };
+      }
+    }
+    const mediaFailed = sent.ok && Boolean(sent.mediaError);
+    if (mediaFailed || (!sent.ok && !resultHandoff)) {
+      resultHandoff = { reason: "unanswered", summary: text };
+      intent = "handoff";
+    }
     let handoff: {
       reason: string;
       question: string;
       notifyStatus: "sent" | "failed" | "skipped";
       notifyError: string | null;
-    } | null = null;
+    } | null = missedAlert;
 
     if (resultHandoff) {
       const question = handoffQuestion(
         resultHandoff,
-        [text, message.attachments.length > 0 ? "Зураг эсвэл shared post" : ""].filter(Boolean).join("\n"),
+        [
+          orderId ? "Захиалга #" + orderId + " бүртгэгдсэн. Хүргэлтийг зохицуулна уу." : "",
+          submission && !orderId ? reply : "",
+          mediaFailed ? "Зураг эсвэл бичлэг илгээгдсэнгүй." : !sent.ok ? "Хариу илгээгдсэнгүй." : "",
+          text,
+          message.attachments.length > 0 ? "Зураг эсвэл shared post" : "",
+        ].filter(Boolean).join("\n"),
       );
       const notice = ownerHandoffText({
         customerLabel: customerName ? `${customerName} (${message.senderId})` : message.senderId,
@@ -533,7 +658,7 @@ async function processIncoming(
         reason: resultHandoff.reason,
         adminUrl: adminConversationUrl(claim.conversationId),
       });
-      const ownerSent = await sendOwnerHandoff(notice);
+      const ownerSent = await notifyOwner(notice, claim.conversationId, message.mid, resultHandoff.reason);
       if (!ownerSent.ok) {
         console.error("[instagram] owner handoff was not delivered:", ownerSent.error);
       }
@@ -553,15 +678,16 @@ async function processIncoming(
         clearDraft,
         customerName,
         reply,
-        images,
+        images: sent.ok ? images : [],
+        deliveredMedia: sent.ok ? sent.deliveredMedia : [],
         intent,
-        needsFollowup: needsFollowup || !sent.ok || Boolean(handoff),
+        needsFollowup: needsFollowup || claim.handedOff || !sent.ok || Boolean(handoff),
         orderId,
         sendStatus: sent.ok ? "sent" : "failed",
         handoff,
         metaMessageId: sent.ok ? sent.messageId : null,
         pendingMessageId,
-        context: nextConversationContext,
+        context: sent.ok ? nextConversationContext : claim.context,
       });
     } catch (error) {
       if (sent.ok) {
@@ -574,7 +700,7 @@ async function processIncoming(
       throw error;
     }
   } catch (error) {
-    await releaseClaim(supabase, message.mid);
+    if (!submissionAttempted) await releaseClaim(supabase, message.mid);
     throw error;
   }
 }

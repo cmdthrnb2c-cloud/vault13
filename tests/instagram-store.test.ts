@@ -8,6 +8,7 @@ import {
   earlierBotReply,
   hasCustomerMessageSinceLastBotReply,
   loadCatalog,
+  recentConversationTurns,
 } from "@/lib/instagram/store";
 
 function clientWithProducts(data: unknown, error: Error | null = null) {
@@ -213,4 +214,28 @@ describe("reply races", () => {
     expect(await hasCustomerMessageSinceLastBotReply(db, 7, 3, "a")).toBe(false);
     expect(await hasCustomerMessageSinceLastBotReply(db, 7, 4)).toBe(true);
   });
+});
+
+it("only counts earlier delivered turns for language and sales context", async () => {
+  const client = messageClient([
+    { id: 1, conversation_id: 4, direction: "out", sender: "bot", body: "Гараагүй", send_status: "failed" },
+    { id: 2, conversation_id: 4, direction: "out", sender: "bot", body: "Сайн байна уу", send_status: "sent" },
+    { id: 3, conversation_id: 4, direction: "in", sender: "customer", body: "How much is this?" },
+    { id: 4, conversation_id: 4, direction: "in", sender: "customer", body: "Is it blue?" },
+  ]);
+  const { recentTurns } = await recentConversationTurns(client, 4, 3);
+  expect(recentTurns).toEqual([{ role: "bot", text: "Сайн байна уу", createdAt: null }]);
+});
+
+it("keeps contact details and approval digits out of later model history", async () => {
+  const rows = [
+    { direction: "in", sender: "customer", body: "9911 2233" },
+    { direction: "in", sender: "customer", body: "Хаяг БЗД 123-р байр" },
+    { direction: "out", sender: "bot", intent: "order_review", body: "БЗД 123-р байр Батлах 5421" },
+    { direction: "in", sender: "customer", body: "Батлах 5421" },
+  ];
+  const db = messageClient(rows.map((row, index) => ({ ...row, id: index + 1, conversation_id: 4, send_status: "sent" })));
+  const { recentTurns } = await recentConversationTurns(db, 4, 5);
+  expect(recentTurns).toHaveLength(4);
+  expect(JSON.stringify(recentTurns)).not.toMatch(/9911|2233|БЗД|5421/);
 });

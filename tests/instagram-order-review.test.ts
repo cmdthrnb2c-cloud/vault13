@@ -1,0 +1,115 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { toBotCatalog, type BotProduct } from "@/lib/instagram/catalog";
+import { checkoutEnabled, prepareReview, requestedQuantity, reviewControl, reviewText } from "@/lib/instagram/order-review";
+import { runAiSellerTurn } from "@/lib/instagram/seller-turn";
+import { confirmInstagramReview } from "@/lib/instagram/store";
+import { MESSAGING_WINDOW_MS } from "@/lib/instagram/window";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+const [item] = toBotCatalog([{ id: 1, name: "Omega Seamaster", category: "WATCHES", price: 350000, stock: 3 }]);
+const catalog = [item];
+const context = { currentProductId: 1, confirmed: {}, assumptions: {} };
+const details = { phone: "99112233", productId: 1, address: "БЗД 3-р байр" };
+const now = Date.now();
+const initial = prepareReview(details, catalog, context, now)!;
+const draft = { ...initial, review: { ...initial.review, promptId: 33 } };
+const text = "Батлах " + draft.review.code;
+const input = { draft, catalog, context, now, text };
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe("review safeguards", () => {
+  it("enables only scoped senders until deliberately opened to all accounts", () => {
+    vi.stubEnv("INSTAGRAM_ORDER_CONFIRMATION", "");
+    expect(checkoutEnabled("17840000000000001")).toBe(false);
+    vi.stubEnv("INSTAGRAM_ORDER_CONFIRMATION", "17840000000000000, 17840000000000001");
+    expect(checkoutEnabled("17840000000000001")).toBe(true);
+    expect(checkoutEnabled("17840000000000002")).toBe(false);
+    vi.stubEnv("INSTAGRAM_ORDER_CONFIRMATION", "all");
+    expect(checkoutEnabled("17840000000000002")).toBe(true);
+    expect(checkoutEnabled("")).toBe(false);
+  });
+
+  it("reads counts only from an explicit, recent and unambiguous customer request", () => {
+    expect(requestedQuantity("СБД 3-р байр 99112233", [])).toBe(1);
+    expect(requestedQuantity("Утас 99112233", [{ role: "customer", text: "2ш авъя" }])).toBe(2);
+    expect(requestedQuantity("2 ширхэг 1 ширхэг", [])).toBe(0);
+    expect(requestedQuantity("авъя", [{ role: "customer", text: "2 ш", createdAt: now - 90000000 }])).toBe(1);
+    expect(requestedQuantity("авъя", [{ role: "customer", text: "2 ш" }, { role: "customer", text: "болих" }])).toBe(1);
+  });
+
+  it("skips inference when explicit contacts are sufficient", async () => {
+    const complete = vi.fn();
+    const result = await runAiSellerTurn({ text: "99112233 Хаяг БЗД 3-р байр", context, catalog, complete });
+    expect(complete).not.toHaveBeenCalled();
+    expect(result.order).toMatchObject({ phone: details.phone, address: details.address });
+  });
+
+  it.each(["Утас 8811 4433", "Хаяг:СБД 6-р байр", "2 ширхэг"])("changes the review and invalidates the old code for %s", edit => {
+    const updated = reviewControl({ ...input, text: edit });
+    if (updated?.kind !== "review") throw new Error("A new review was expected");
+    expect(updated.draft.id).not.toBe(draft.id);
+    expect(updated.draft.review.code).not.toBe(draft.review.code);
+    expect(updated.draft.review.promptId).toBeUndefined();
+    const delivered = { ...updated.draft, review: { ...updated.draft.review, promptId: 35 } };
+    expect(reviewControl({ ...input, draft: delivered })?.kind).toBe("review");
+    expect(reviewControl({ ...input, draft: delivered, text: "batlah " + delivered.review.code })?.kind).toBe("submit");
+  });
+
+  it("does not accept a code without a delivered prompt or after the time limit", () => {
+    expect(reviewControl({ ...input, draft: initial })?.kind).not.toBe("submit");
+    expect(reviewControl({ ...input, now: now + MESSAGING_WINDOW_MS + 1 })?.kind).toBe("stop");
+    expect(reviewControl({ ...input, text: text + " үгүй" })?.kind).not.toBe("submit");
+    expect(reviewControl({ ...input, draft: {}, text })?.kind).toBe("stop");
+    expect(reviewControl({ ...input, draft: { awaiting: "details" }, text: "Болих" })?.kind).toBe("stop");
+  });
+
+  it("quotes the new price for fresh consent and sends unavailable items to staff", () => {
+    expect(reviewControl({ ...input, catalog: [{ ...item, price: 370000 }] })).toMatchObject({
+      kind: "review", reply: expect.stringContaining("370,000₮"), draft: { watchPrice: 370000 },
+    });
+    expect(reviewControl({ ...input, catalog: [{ ...item, stock: 0 }] })?.kind).toBe("staff");
+    expect(reviewControl({ ...input, catalog: [{ ...item, name: "Different" }] })?.kind).toBe("staff");
+    expect(reviewControl({ ...input, catalog: [{ ...item, availability: "PREORDER" }] })?.kind).toBe("staff");
+  });
+
+  it("requires one exact variant and uses its stock and price", () => {
+    const variant: BotProduct = { ...item, variants: ["Blue", "Green"].map(color => ({
+      color, images: [], availability: "IN_STOCK", price: 355000, sizes: [{ size: "OS", stock: 2 }],
+    })) };
+    expect(prepareReview(details, [variant], context)).toBeNull();
+    const blue = { ...details, color: "Blue", quantity: 2 };
+    const review = prepareReview(blue, [variant], context)!;
+    expect(reviewText(review)).toMatch(/Blue × 2 ширхэг\nБарааны дүн 710,000₮/);
+    expect(prepareReview({ ...blue, quantity: 3 }, [variant], context)).toBeNull();
+    expect(prepareReview({ ...blue, quantity: 0 }, [variant], context)).toBeNull();
+    expect(prepareReview(blue, [{ ...variant, category: "CLOTHING" }], context)).toBeNull();
+  });
+
+  it("defers a promised or currently available gift to staff", () => {
+    expect(prepareReview(details, catalog, { ...context, confirmed: { lastGift: "2/old", lastGiftProductId: 1 } })).toBeNull();
+    vi.stubEnv("INSTAGRAM_GIFT_OFFER", JSON.stringify({ productIds: [1], giftId: 2,
+      start: new Date(now - 5000).toISOString(), end: new Date(now + 5000).toISOString() }));
+    expect(prepareReview(details, [item, { ...item, id: 2, name: "Gift" }], context, now)).toBeNull();
+  });
+});
+
+describe("safe checkout RPC outcomes", () => {
+  it.each([
+    ["CHAT_PAUSED", "superseded"], ["STALE_CONFIRMATION", "superseded"],
+    ["ITEM_CHANGED", "changed"], ["TOTAL_MISMATCH", "changed"], ["connection terminated", "unknown"],
+  ])("maps %s without retrying the write", async (message, status) => {
+    const rpc = vi.fn().mockResolvedValue({ error: { message } });
+    expect((await confirmInstagramReview({ rpc } as unknown as SupabaseClient, 12, draft.id, "mid")).status).toBe(status);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("confirm_vault13_instagram_order", {
+      p_conversation_id: 12, p_review_id: draft.id, p_inbound_mid: "mid",
+    });
+  });
+  it("does not claim a sale on a timeout or a malformed receipt", async () => {
+    const rpc = vi.fn().mockRejectedValueOnce(new Error("timeout")).mockResolvedValueOnce({ data: { id: 5 } });
+    const client = { rpc } as unknown as SupabaseClient;
+    expect((await confirmInstagramReview(client, 12, draft.id, "mid")).status).toBe("unknown");
+    expect((await confirmInstagramReview(client, 12, draft.id, "mid")).status).toBe("unknown");
+  });
+});

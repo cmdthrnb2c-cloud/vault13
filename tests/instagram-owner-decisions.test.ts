@@ -252,7 +252,7 @@ describe("owner decisions for the Instagram reply bot", () => {
     expect(loadVaultKnowledge()).toContain("Do not automatically apply 904L or sapphire to a new or unconfirmed product.");
   });
 
-  it("does not send photos and hands a photo or video request to staff", async () => {
+  it("clarifies the requested model and avoids claiming a file was sent", async () => {
     const photos = await runAiSellerTurn({
       text: "зураг явуулаарай",
       catalog: [omega],
@@ -261,8 +261,8 @@ describe("owner decisions for the Instagram reply bot", () => {
         handoff: null,
       }),
     });
-    expect(photos.reply).toBe(STAFF_HANDOFF);
-    expect(photos.handoff).not.toBeNull();
+    expect(photos.reply).toContain("Аль загварыг");
+    expect(photos.handoff).toBeNull();
     expect(photos.reply).not.toMatch(/явууллаа|зураг илгээлээ/i);
 
     const video = await runAiSellerTurn({
@@ -270,8 +270,8 @@ describe("owner decisions for the Instagram reply bot", () => {
       catalog: [omega],
       complete: async () => JSON.stringify({ reply: "Here is the video.", handoff: null }),
     });
-    expect(video.reply).toBe(STAFF_HANDOFF);
-    expect(sellerSystemPrompt(loadVaultKnowledge())).toContain("The bot never sends photos or videos.");
+    expect(video.reply).toContain("Аль загварыг");
+    expect(sellerSystemPrompt(loadVaultKnowledge())).toContain("The server sends requested images or videos");
 
     const buyingPhoto = await runAiSellerTurn({
       text: "энэ зураг авъя",
@@ -287,7 +287,7 @@ describe("owner decisions for the Instagram reply bot", () => {
     expect(buyingPhoto.reply).toContain("Omega Seamaster Diver 300M");
   });
 
-  it("keeps the address and phone ask, clarifies only unclear model color or quantity, and does not require name or payment choice", async () => {
+  it("does not push an acknowledgement into ordering, clarifies only unclear model color or quantity, and does not require name or payment choice", async () => {
     const next = await runAiSellerTurn({
       text: "tiim ee",
       turns: [{ role: "bot", text: directWatchIntro(omega.name, omega.price) }],
@@ -297,7 +297,7 @@ describe("owner decisions for the Instagram reply bot", () => {
         handoff: null,
       }),
     });
-    expect(next.reply).toContain(SOFT_ORDER_CTA);
+    expect(next.reply).not.toContain(SOFT_ORDER_CTA);
     expect(next.reply).not.toMatch(/нэрээ|төлбөрийн сонголт|payment choice/i);
 
     const unclearColor = await runAiSellerTurn({
@@ -484,7 +484,7 @@ describe("owner decisions for the Instagram reply bot", () => {
 
   it("keeps the Mongolian order sentence and uses the switched language after two foreign messages", async () => {
     const mongolian = await runAiSellerTurn({
-      text: "tiim ee",
+      text: "Яаж захиалах вэ?",
       turns: [{ role: "bot", text: "Сайн байна уу. Omega Seamaster Diver 300M 350,000₮." }],
       catalog: [omega],
       complete: async () => JSON.stringify({
@@ -590,7 +590,7 @@ describe("owner decisions for the Instagram reply bot", () => {
     });
     expect(second.reply).toContain("300,000₮");
     expect(second.reply).not.toMatch(/Если хотите заказать|оставьте адрес/);
-    expect(second.reply).toContain(SOFT_ORDER_CTA);
+    expect(second.reply).not.toContain(SOFT_ORDER_CTA);
   });
 
   it("rewrites an English model reply into the switched language without losing price or stock", async () => {
@@ -809,7 +809,7 @@ describe("owner decisions for the Instagram reply bot", () => {
     });
     expect(russianLooking.reply).toMatch(/[А-Яа-яӨөҮү]/);
     expect(russianLooking.reply).not.toMatch(/Здравствуйте|оставьте адрес|Если хотите заказать/);
-    expect(russianLooking.reply).toContain(SOFT_ORDER_CTA);
+    expect(russianLooking.reply).not.toContain(SOFT_ORDER_CTA);
     expect(russianLooking.reply).toContain("350,000₮");
   });
 
@@ -1383,7 +1383,9 @@ describe("owner decisions for the Instagram reply bot", () => {
         turns,
         complete: failingComplete(reply),
       });
-      expect(turn.reply).toBe(expected);
+      if (expected.includes("₮")) {
+        expect(turn.reply).toBe(expected + " Хотын А бүсэд хүргэлт үнэгүй. А бүсээс гадуур 8,000₮. Хүргэлтийн цагаа тохирч болно.");
+      } else expect(turn.reply).toBe(expected);
       expect(turn.reply).not.toBe(STAFF_HANDOFF);
     }
 
