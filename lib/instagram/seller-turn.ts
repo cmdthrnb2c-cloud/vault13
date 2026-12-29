@@ -1279,14 +1279,21 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
   const turns = input.turns ?? [];
   const language = replyLanguageForChat(input.text, turns);
   const mn = language === "mn";
+  // Ignore delivery landmarks while selecting a watch. The order collector
+  // independently checks for purchase intent before using the contact details.
+  const field = explicitOrderAddress(input.text, true);
+  const productText = field?.productText ?? input.text;
+  const explicitContact = field
+    || /^(?:(?:утас|utas|phone)\s*[:\-]?\s*)?(?:\+?976[ -]?)?[5-9]\d{3}[ -]?\d{4}$/i.test(input.text.trim());
   const selection = sellerContext({
     ...input,
-    turns: input.turns,
+    text: productText,
     photoName: photoIsIdentified(input.photoNote) ? watchNameFromPhotoNote(input.photoNote ?? null) : null,
   });
-  const prefs = discussedPreferences({ text: input.text, turns: input.turns, context: selection.current });
-  const colorHit = !namedModelInText(input.text)
-    ? colorFollowUp({ text: input.text, catalog: input.catalog, turns: input.turns, context: selection.current })
+  const preferences = { text: productText, turns, context: selection.current };
+  const prefs = discussedPreferences(preferences);
+  const colorHit = !explicitContact && !namedModelInText(productText)
+    ? colorFollowUp({ ...preferences, catalog: input.catalog })
     : null;
   if (colorHit?.product) {
     selection.current.currentProductId = colorHit.product.id;
@@ -1314,7 +1321,7 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
   if (mn && turns.length && /^(?:за |za )?(?:баярлалаа|баярлалаа шүү|bayrlalaa|bayarlalaa|thanks|thank you)$/i.test(normalizeText(input.text))) {
     return simple("Зүгээр ээ 😊", "thanks");
   }
-  const brandQuestion = brandInText(input.text) ?? (typeof current.confirmed.discussedBrand === "string" ? current.confirmed.discussedBrand : null);
+  const brandQuestion = explicitContact ? null : brandInText(input.text) ?? (typeof current.confirmed.discussedBrand === "string" ? current.confirmed.discussedBrand : null);
   if (mn && asksBrandWideStock(input.text, input.catalog) && brandQuestion) {
     return simple(brandStockReply(brandQuestion, input.catalog), "availability");
   }
@@ -1329,7 +1336,7 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
       }
     }
   }
-  if (mn && prefs.gift && !product && !namedModelInText(input.text) && !asksBrandWideStock(input.text)) {
+  if (mn && !explicitContact && prefs.gift && !product && !namedModelInText(input.text) && !asksBrandWideStock(input.text)) {
     const suggestion = giftRecommendation({ catalog: input.catalog, brand: prefs.brand, color: prefs.color });
     if (suggestion) {
       const picked = input.catalog.find((item) => suggestion.startsWith(item.name));
@@ -1368,8 +1375,6 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
   const requested = ordering || customerExplicitlyOrdering("", recent)
     || recent.some(t => t.role === "bot" && hasOrderAsk(t.text, DIRECT_ADDRESS_ASK, SOFT_ORDER_CTA));
   // Explicit contact fields can be handled without passing them to the model.
-  const explicitContact = explicitOrderAddress(input.text)
-    || /^(?:(?:утас|utas|phone)\s*[:\-]?\s*)?(?:\+?976[ -]?)?[5-9]\d{3}[ -]?\d{4}$/i.test(input.text.trim());
   if (mn && explicitContact && !changedOrder(input.text) && !/[?？]/.test(input.text)) {
     const verified = collectOrderDetails(input.text, selection, input.draft, null, requested);
     if (verified?.handoff && (!inStock || !price)) return staff(input.text, price ? "out_of_stock" : "unanswered");

@@ -112,6 +112,7 @@ vi.mock("@/lib/instagram/owner-examples", async (importOriginal) => {
 
 import { POST } from "@/app/api/instagram/webhook/route";
 import { sendInstagramReply } from "@/lib/instagram/graph";
+import { recentBotReplyBodies } from "@/lib/instagram/store";
 
 async function runDeferredWork() {
   const callbacks = state.afterCallbacks.splice(0);
@@ -170,6 +171,18 @@ describe("color follow-up webhook replies", () => {
     expect(sentTexts()[0]).toContain("Rolex Submariner Black");
     expect(sentTexts()[0]).not.toContain("Pepsi");
   });
+
+  it("answers a new availability question without replaying the previous quote", async () => {
+    state.context = { confirmed: { discussedBrand: "rolex" }, assumptions: {} };
+    await POST(signed([customerEvent("color-quote", "har ungu", Date.now())]));
+    await runDeferredWork();
+    const [quote] = sentTexts();
+    expect(quote).toContain("250,000₮");
+    vi.mocked(recentBotReplyBodies).mockResolvedValueOnce([quote]).mockResolvedValueOnce([quote]);
+    await POST(signed([customerEvent("color-check", "bnu", Date.now())]));
+    await runDeferredWork();
+    expect(sentTexts()).toEqual([quote, "Rolex Submariner Black бэлэн байна."]);
+  }, 10000);
 
   it("resolves color and bnu when both messages arrive in one payload", async () => {
     state.recentTurns = [{ role: "customer", text: "rolex buh zagwar bas belen bgayu" }];

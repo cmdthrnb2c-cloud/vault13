@@ -260,7 +260,18 @@ export function colorFollowUp(input: {
         : `${match.product.name}${price ? " " + formatMnt(price) : ""} одоогоор бэлэн алга байна.`,
     };
   }
-  return { product: match.product, variantColor: match.variantColor, inStock: true, reply: null as string | null };
+  // A second identical price quote is suppressed by the webhook. Answer
+  // the buyer's availability question directly after quoting this watch.
+  const label = match.product.name + (match.variantColor && !match.product.name.toLowerCase().includes(match.variantColor.toLowerCase())
+    ? " · " + match.variantColor : "");
+  const previous = input.turns?.findLast(t => t.role === "bot")?.text;
+  const price = linePrice(match.product, match.variantColor);
+  const quoted = price && previous?.includes(label) && previous.includes(formatMnt(price));
+  const asksStock = /^(?:энэ )?(?:байна уу|байгаа юу|бэлэн үү|бий юу)$/.test(normalizeCustomerText(input.text));
+  return {
+    product: match.product, variantColor: match.variantColor, inStock: true,
+    reply: quoted && asksStock ? label + " бэлэн байна." : null,
+  };
 }
 
 function colorLabel(color: string) {
