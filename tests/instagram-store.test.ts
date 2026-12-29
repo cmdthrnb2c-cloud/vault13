@@ -216,6 +216,19 @@ describe("reply races", () => {
   });
 });
 
+it.each(["sent", "failed"])("resets selection history only after an overview was delivered (%s)", async status => {
+  const db = messageClient([
+    { id: 1, conversation_id: 4, direction: "in", sender: "customer", body: "Rolex Pepsi" },
+    { id: 2, conversation_id: 4, direction: "out", sender: "bot", body: "Утас, хаяг?", send_status: "sent" },
+    { id: 3, conversation_id: 4, direction: "in", sender: "customer", body: "ymr2 tsag bn" },
+    { id: 4, conversation_id: 4, direction: "out", sender: "bot", body: "Бэлэн загварууд", intent: "watch_overview", send_status: status },
+    { id: 5, conversation_id: 4, direction: "in", sender: "customer", body: "авъя" },
+  ]);
+  const { recentTurns } = await recentConversationTurns(db, 4, 5);
+  expect(recentTurns.map(turn => turn.text)).toEqual(status === "sent"
+    ? ["Бэлэн загварууд"] : ["Rolex Pepsi", "Утас, хаяг?", "ymr2 tsag bn"]);
+});
+
 it("only counts earlier delivered turns for language and sales context", async () => {
   const client = messageClient([
     { id: 1, conversation_id: 4, direction: "out", sender: "bot", body: "Гараагүй", send_status: "failed" },

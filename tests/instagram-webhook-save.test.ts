@@ -231,6 +231,37 @@ describe("webhook after the Instagram reply is sent", () => {
 });
 
 describe("autonomous DM delivery", () => {
+  it("answers a general list question after a Pepsi pitch without continuing checkout", async () => {
+    vi.mocked(loadCatalog).mockResolvedValueOnce(toBotCatalog([
+      { id: 1, name: "Rolex GMT-Master II Pepsi", category: "WATCHES", price: 250000, stock: 2 },
+      { id: 2, name: "Casio MTP", category: "WATCHES", price: 109000, stock: 1 },
+      { id: 3, name: "Omega Seamaster", category: "WATCHES", price: 350000, stock: 1 },
+      { id: 4, name: "Sold watch", category: "WATCHES", price: 90000, stock: 0 },
+    ]));
+    const pitch = "Rolex GMT-Master II Pepsi 250,000₮. Хаяг, утасны дугаараа үлдээгээрэй.";
+    vi.mocked(claimCustomerMessage).mockResolvedValueOnce({
+      duplicate: false, conversationId: 7, mode: "bot", handedOff: false, paused: false,
+      draft: { awaiting: "details", productId: 1 }, recentOrderId: null,
+      lastCustomerMessageAt: new Date().toISOString(), lastBotReply: pitch, lastBotReplyAt: null,
+      recentTurns: [{ role: "customer", text: "tiin2" }, { role: "bot", text: pitch }],
+      websiteLinkSentToday: true,
+      context: { currentProductId: 1, selectedColor: "blue", confirmed: { discussedBrand: "rolex" }, assumptions: {} },
+    });
+    expect((await POST(webhookRequest("Tanaid ymr2 tsag bn"))).status).toBe(200);
+    await runDeferredWork();
+    expect(sendInstagramReply).toHaveBeenCalledTimes(1);
+    const reply = vi.mocked(sendInstagramReply).mock.calls[0][0].text;
+    expect(reply).toContain("Casio MTP — 109,000₮");
+    expect(reply).toContain("Omega Seamaster — 350,000₮");
+    expect(reply).not.toMatch(/Sold watch|хаяг|утас|https|904L|сафир|Сайн байна уу/i);
+    const saved = vi.mocked(saveBotTurn).mock.calls[0][1];
+    expect(saved).toMatchObject({ intent: "watch_overview", clearDraft: true, needsFollowup: false });
+    expect(saved.context?.currentProductId).toBeUndefined();
+    expect(saved.context?.selectedColor).toBeUndefined();
+    expect(confirmInstagramReview).not.toHaveBeenCalled();
+    expect(sendOwnerHandoff).not.toHaveBeenCalled();
+  });
+
   it("sends only matched catalog files, records the item, and never pings staff on success", async () => {
     const { loadCatalog } = await import("@/lib/instagram/store");
     const { toBotCatalog } = await import("@/lib/instagram/catalog");
@@ -338,7 +369,7 @@ describe("opt-in Instagram order confirmation", () => {
     expect(confirmInstagramReview).not.toHaveBeenCalled();
   });
 
-  it.each(["за", "ok", "тийм", "Батлах 0000", "Хаяг СБД 4-р байр", "Болих"])("never writes on %s", async text => {
+  it.each(["за", "ok", "тийм", "tiin2", "Батлах 0000", "Хаяг СБД 4-р байр", "Болих"])("never writes on %s", async text => {
     await receive(text);
     expect(confirmInstagramReview).not.toHaveBeenCalled();
     expect(saved().clearDraft).toBe(text === "Болих");
