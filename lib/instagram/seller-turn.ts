@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isPurchasable, linePrice, normalizeText, searchCatalog, type BotProduct } from "@/lib/instagram/catalog";
+import { isPurchasable, linePrice, normalizeText, searchCatalog, type BotProduct, type BotVariant } from "@/lib/instagram/catalog";
 import { isDeliveryQuestion, isDanglingWatchReference } from "@/lib/instagram/burst";
 import {
   DIRECT_ADDRESS_ASK,
@@ -61,7 +61,19 @@ import {
   startingFromPrice,
   truthfulStockReply,
 } from "./seller-recommend";
-import { catalogMediaReply, type SellerMedia } from "./seller-media";
+import {
+  catalogMediaReply,
+  customerAcceptsMediaOffer,
+  lastBotAskedMediaOffer,
+  MEDIA_OFFER_QUESTION,
+  mediaAlreadySentInChat,
+  mediaOfferAlreadyAsked,
+  mediaRequestText,
+  productHasCatalogMedia,
+  replyHasMediaOffer,
+  sendableMediaKind,
+  type SellerMedia,
+} from "./seller-media";
 import { changedOrder, collectOrderDetails, explicitOrderAddress } from "./seller-order";
 import { activeGift } from "./seller-offer";
 import { budgetReply, watchBudget } from "./watch-budget";
@@ -121,6 +133,7 @@ export function sellerSystemPrompt(knowledge: string, ownerExamples: OwnerReplyE
     "Any customer message written in Cyrillic is Mongolian. Do not treat Cyrillic as Russian or another language. Cyrillic messages do not count toward a foreign-language switch. If the customer writes in Cyrillic again, reply in Mongolian. Switch to a foreign language only when the customer has written 2 or more separate messages in that same foreign language. Mongolian written in Latin script, such as \"ene bnu\" or \"une\", is not a foreign language and stays Mongolian Cyrillic. A single foreign-language message does not switch the language.",
     "Answer the latest customer question first. An ad or photo is context only. Never replace a question about budget, size, delivery, warranty, color or another watch with an ad introduction. Respect both ends of a budget. Ask before exceeding it.",
     "Do not ask a menu-style question such as Submariner Black or Pepsi, or A эсвэл B. For a gift or undecided customer, suggest ONE in-stock watch, start with its full model name, and give the exact price. Never say аас эхлэж. Do not infer a watch from age.",
+    "On a product price or info reply, do not add your own follow-up question. The server may append one soft question offering catalog photos or videos. Do not write that question yourself, and do not invent another question.",
     "Choose the most helpful next step in your own words. Match the customer's mood. Be warm and brief, acknowledge doubts, explain calmly and never argue. A short answer can be enough. Never chase a silent customer.",
     "Never infer income or intent from age, profile, gender or writing style. Give gift advice only if they say it is a gift or ask for guidance. Don't steer someone who has made a choice.",
     "Use only confirmed details. Our own page shows the actual products. Mention packaging only when verified for that item. Do not promise a discount, a complimentary gift or a deadline. The server handles approved offers.",
@@ -138,9 +151,9 @@ export function sellerSystemPrompt(knowledge: string, ownerExamples: OwnerReplyE
     `The website is ${SELLER_SITE}. When you mention ordering, tell them they can also order there, but only if this conversation has not already received the website today (Asia/Ulaanbaatar). If websiteAlreadySentToday is true, do not include the website or "Сайтаас ч захиалж болно".`,
     "Write every price with a thousands separator, such as 300,000₮. Never write 300000₮.",
     "«ene baigaa yu», «энэ байгаа юу», and a photo that was not identified are not reasons to hand off. If the photo names a catalog watch, talk about that watch. If the model is still unknown, ask which model in one short sentence.",
-    "Mhn, тийм, за, and ok only acknowledge the watch. They have not decided to order.",
+    "Mhn, тийм, за, and ok only acknowledge the watch. They have not decided to order. If the previous bot reply offered catalog photos or videos, a short yes is a media request, not an order.",
     "The first reply that introduces a watch greets once, then gives the full model name and price, then short confirmed details and A-zone free delivery. The server will add local delivery terms and scheduling. Do not include an order request or the website in that first product-info reply.",
-    `After the price, respond to the latest question without a pitch. Do not ask for an address, phone, name, payment method, or photo, and do not append "${SOFT_ORDER_CTA}" or "${DIRECT_ADDRESS_ASK}", unless they clearly want to buy or ask how to order. No repeat requests, no push after thanks or hesitation.`,
+    `After the price, respond to the latest question without a pitch. Do not ask for an address, phone, name, payment method, or a customer photo, and do not append "${SOFT_ORDER_CTA}" or "${DIRECT_ADDRESS_ASK}", unless they clearly want to buy or ask how to order. Do not add a follow-up question of your own. No repeat requests, no push after thanks or hesitation.`,
     `Use "${DIRECT_ADDRESS_ASK}" once, only if they explicitly want to order. Ask only for address and phone. Only when asked how to order, you can say "${SOFT_ORDER_CTA}".`,
     "Clarify product model, color, or quantity only when those are unclear. Do not require the customer's name or a payment choice.",
     "The server sends requested images or videos from the matching live catalog item. Do not claim a file was sent. Do not generate media links.",
@@ -1276,6 +1289,75 @@ function afterPrice(reply: string, turns: ConversationTurn[]) {
   return [reply, ...details].join(" ");
 }
 
+function identifiedOfferProduct(input: {
+  reply: string;
+  catalog: BotProduct[];
+  photoNote?: string | null;
+  product?: BotProduct;
+  current: ConversationContext;
+}) {
+  if (input.product) return input.product;
+  if (input.current.currentProductId) {
+    const remembered = input.catalog.find((item) => item.id === input.current.currentProductId);
+    if (remembered) return remembered;
+  }
+  const named = input.catalog.filter((item) => input.reply.includes(item.name));
+  if (named.length === 1) return named[0];
+  const photo = photoIsIdentified(input.photoNote) ? watchNameFromPhotoNote(input.photoNote ?? null) : null;
+  if (!photo) return undefined;
+  const hits = input.catalog.filter((item) => normalizeText(item.name) === normalizeText(photo));
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
+function markMediaOffer(context: ConversationContext, productId: number) {
+  context.confirmed.mediaOfferAsked = 1;
+  context.confirmed.mediaOfferPending = 1;
+  context.confirmed.mediaOfferProductId = productId;
+}
+
+function withMediaOffer(result: SellerResult, input: {
+  text: string;
+  turns: ConversationTurn[];
+  catalog: BotProduct[];
+  photoNote?: string | null;
+  language: string;
+  product?: BotProduct;
+  variant?: BotVariant;
+  current: ConversationContext;
+}): SellerResult {
+  const context = result.context ?? input.current;
+  if (replyHasMediaOffer(result.reply) && !result.handoff) {
+    const offered = identifiedOfferProduct({ ...input, reply: result.reply, current: context });
+    if (offered) markMediaOffer(context, offered.id);
+    return { ...result, context };
+  }
+  if (
+    input.language !== "mn"
+    || result.handoff
+    || result.media
+    || result.order
+    || result.intent === "pictures"
+    || result.intent === "handoff"
+    || result.intent === "out_of_stock"
+    || result.intent === "order_details"
+    || result.reply.includes(STAFF_LINE)
+    || /[?？]\s*$/.test(result.reply)
+    || customerExplicitlyOrdering(input.text, [])
+    || mediaOfferAlreadyAsked(input.turns, context)
+    || mediaAlreadySentInChat(input.turns, context)
+    || !amountsIn(result.reply).some((amount) => amount > OUTSIDE_A_ZONE_DELIVERY_FEE)
+  ) {
+    return { ...result, context };
+  }
+  const offered = identifiedOfferProduct({ ...input, reply: result.reply, current: context });
+  if (!offered || !productHasCatalogMedia(offered, input.variant)) return { ...result, context };
+  markMediaOffer(context, offered.id);
+  const reply = /[.!?。！？]$/.test(result.reply.trim())
+    ? `${result.reply.trim()} ${MEDIA_OFFER_QUESTION}`
+    : `${result.reply.trim()}. ${MEDIA_OFFER_QUESTION}`;
+  return { ...result, reply, context };
+}
+
 export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult> {
   const turns = input.turns ?? [];
   const overview = watchOverview(input);
@@ -1307,6 +1389,44 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
   const turn = { ...input, context: current };
   const forced = forcedStaffTurn(turn);
   if (forced) return forced;
+  const finish = (result: SellerResult) => withMediaOffer(result, {
+    text: input.text,
+    turns,
+    catalog: input.catalog,
+    photoNote: input.photoNote,
+    language,
+    product: colorHit?.product ?? selection.product ?? product,
+    variant,
+    current,
+  });
+  if (mn && lastBotAskedMediaOffer(turns, current) && customerAcceptsMediaOffer(input.text)) {
+    const offerId = typeof current.confirmed.mediaOfferProductId === "number"
+      ? current.confirmed.mediaOfferProductId
+      : current.currentProductId;
+    const offered = input.catalog.find((item) => item.id === offerId) ?? product;
+    delete current.confirmed.mediaOfferPending;
+    if (offered) {
+      current.currentProductId = offered.id;
+      const kind = sendableMediaKind(offered, variant, current.selectedColor) ?? "both";
+      const mediaSelection = {
+        ...selection,
+        current,
+        product: offered,
+        unexplained: false,
+        specified: true,
+        ambiguousColor: offered.variants.length > 1 && !variant,
+      };
+      const accepted = catalogMediaReply(mediaRequestText(kind), mediaSelection, turns);
+      if (accepted?.missing) return staff(input.text);
+      if (accepted?.reply) {
+        return {
+          reply: accepted.reply, media: accepted.media, intent: "pictures", handoff: null, order: null, context: current,
+        };
+      }
+    }
+  } else {
+    delete current.confirmed.mediaOfferPending;
+  }
   const media = catalogMediaReply(input.text, selection, turns);
   if (media?.missing) return staff(input.text);
   if (media?.reply) return {
@@ -1319,23 +1439,23 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
     return simple("За 😊", "acknowledgement");
   }
   if (mn && customerWillDecideLater(input.text)) {
-    return simple("Тэгээрэй 😊", "decide_later");
+    return finish(simple("Тэгээрэй 😊", "decide_later"));
   }
   if (mn && turns.length && /^(?:за |za )?(?:баярлалаа|баярлалаа шүү|bayrlalaa|bayarlalaa|thanks|thank you)$/i.test(normalizeText(input.text))) {
-    return simple("Зүгээр ээ 😊", "thanks");
+    return finish(simple("Зүгээр ээ 😊", "thanks"));
   }
   const brandQuestion = brandInText(input.text) ?? (typeof current.confirmed.discussedBrand === "string" ? current.confirmed.discussedBrand : null);
   if (mn && asksBrandWideStock(input.text, input.catalog) && brandQuestion) {
-    return simple(brandStockReply(brandQuestion, input.catalog), "availability");
+    return finish(simple(brandStockReply(brandQuestion, input.catalog), "availability"));
   }
   if (mn && colorHit && !customerExplicitlyOrdering(input.text, []) && !changedOrder(input.text)) {
-    if (colorHit.reply) return simple(colorHit.reply, colorHit.inStock ? "availability" : "out_of_stock");
+    if (colorHit.reply) return finish(simple(colorHit.reply, colorHit.inStock ? "availability" : "out_of_stock"));
     if (colorHit.product && colorHit.inStock) {
       const colorPrice = colorHit.product.variants.find((item) => item.color === colorHit.variantColor)?.price
         ?? colorHit.product.price;
       if (colorPrice) {
-        return simple(afterPrice(colorHit.product.name + (colorHit.variantColor && !colorHit.product.name.toLowerCase().includes(colorHit.variantColor.toLowerCase())
-          ? " · " + colorHit.variantColor : "") + " " + formatMnt(colorPrice) + ". " + confirmedWatchBlurb(colorHit.product.name) + ".", turns));
+        return finish(simple(afterPrice(colorHit.product.name + (colorHit.variantColor && !colorHit.product.name.toLowerCase().includes(colorHit.variantColor.toLowerCase())
+          ? " · " + colorHit.variantColor : "") + " " + formatMnt(colorPrice) + ". " + confirmedWatchBlurb(colorHit.product.name) + ".", turns)));
       }
     }
   }
@@ -1344,7 +1464,7 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
     if (suggestion) {
       const picked = input.catalog.find((item) => suggestion.startsWith(item.name));
       if (picked) current.currentProductId = picked.id;
-      return simple(suggestion.includes("₮") ? afterPrice(suggestion, turns) : suggestion, "availability");
+      return finish(simple(suggestion.includes("₮") ? afterPrice(suggestion, turns) : suggestion, "availability"));
     }
   }
   const price = variant?.price ?? product?.price;
@@ -1355,12 +1475,12 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
       product.variants.some(v => v.availability === "IN_STOCK" && v.sizes.some(s => s.stock > 0))));
   const ordering = customerExplicitlyOrdering(input.text, []) && !changedOrder(input.text);
   if (mn && product && selection.ambiguousColor && (ordering || (askPrice && product.variants.some(v => v.price && v.price !== price)))) {
-    return simple("Та " + product.name + " загварын аль өнгийг сонирхож байна вэ?", "color");
+    return finish(simple("Та " + product.name + " загварын аль өнгийг сонирхож байна вэ?", "color"));
   }
   if (mn && product && !inStock && (askPrice || ordering || wantsIntroduction(input.text) || /бэлэн|байгаа/.test(normalizeCustomerText(input.text)))) {
     const preorder = product.listingStatus === "available" && (variant?.availability ?? product.availability) === "PREORDER";
-    return simple(product.name + (variant ? " · " + variant.color : "") +
-      (preorder ? " урьдчилсан захиалгаар авах боломжтой." : " одоогоор бэлэн алга байна."), "out_of_stock");
+    return finish(simple(product.name + (variant ? " · " + variant.color : "") +
+      (preorder ? " урьдчилсан захиалгаар авах боломжтой." : " одоогоор бэлэн алга байна."), "out_of_stock"));
   }
   const priced = (line: string) => {
     const offer = activeGift(input.catalog, product?.id, input.now ?? Date.now());
@@ -1383,7 +1503,7 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
   if (mn && explicitContact && !changedOrder(input.text) && !/[?？]/.test(input.text)) {
     const verified = collectOrderDetails(input.text, selection, input.draft, null, requested);
     if (verified?.handoff && (!inStock || !price)) return staff(input.text, price ? "out_of_stock" : "unanswered");
-    if (verified) return { ...verified, reply: ensureOpeningGreeting(verified.reply, language, turns), context: current };
+    if (verified) return finish({ ...verified, reply: ensureOpeningGreeting(verified.reply, language, turns), context: current });
   }
 
   // A confirmed live product can answer a price question even during an
@@ -1411,17 +1531,17 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
     const wrongPrice = amount.length === 1 && amount[0] !== price && (askPrice || result.reply.includes(product.name));
     const priceWasQuoted = turns.some(t => t.role === "bot" && amountsIn(t.text).includes(price));
     if (wrongPrice || (offline && (askPrice || (ordering && !priceWasQuoted)))) {
-      return simple(priced(label + " — " + formatMnt(price) + "."));
+      return finish(simple(priced(label + " — " + formatMnt(price) + ".")));
     }
     if (offline && ordering && priceWasQuoted && !/\d{4}|хаяг|hayag|hayg/i.test(input.text) && !input.draft?.awaiting) {
       const sentSite = input.websiteAlreadySentToday || websiteAlreadySentToday(turns, input.now);
-      return simple(DIRECT_ADDRESS_ASK + (sentSite ? "" : " " + ORDER_SITE_LINE), "order_details");
+      return finish(simple(DIRECT_ADDRESS_ASK + (sentSite ? "" : " " + ORDER_SITE_LINE), "order_details"));
     }
   }
   if (mn && !changedOrder(input.text) && (!result.handoff || result.handoff.reason === "unanswered")) {
     const details = collectOrderDetails(input.text, selection, input.draft, result.order, requested);
     if (details?.handoff && (!inStock || !price)) return staff(input.text, price ? "out_of_stock" : "unanswered");
-    if (details) return { ...details, reply: ensureOpeningGreeting(details.reply, language, turns), context: current };
+    if (details) return finish({ ...details, reply: ensureOpeningGreeting(details.reply, language, turns), context: current });
   }
   if (result.order?.phone || result.order?.address) return staff(input.text);
   if (!inStock && product && /бэлэн байна|in stock/i.test(result.reply)) return staff(input.text, "out_of_stock");
@@ -1450,5 +1570,5 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
       }
     }
   }
-  return { ...result, reply, order: null, context: current };
+  return finish({ ...result, reply, order: null, context: current });
 }
