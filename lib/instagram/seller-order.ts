@@ -23,7 +23,7 @@ function cleanAddress(text: string) {
 
 // Street names and landmarks can contain watch colors and brands. Keep the
 // customer's words before the address for product matching and the rest for delivery.
-export function deliveryField(text: string, collecting: boolean) {
+export function explicitOrderAddress(text: string, collecting: boolean) {
   const labelled = text.match(addressLabel);
   if (!labelled && !collecting) return null;
   const value = cleanAddress(labelled?.[1] ?? text);
@@ -48,7 +48,7 @@ export function collectOrderDetails(
     && (draft.color == null || draft.color === variant?.color);
   const phone = phoneIn(text);
   const quoted = proposed?.address?.trim() ?? "";
-  const field = deliveryField(text, active || orderStarted);
+  const field = explicitOrderAddress(text, active || orderStarted);
   const newAddress = field?.address ?? (quoted && text.includes(quoted) ? cleanAddress(quoted) : null);
   const completingSelection = active && selection.specified && product &&
     (draft.productId == null || (variant && draft.color == null));

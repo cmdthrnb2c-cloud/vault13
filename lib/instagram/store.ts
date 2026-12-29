@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { linePrice, matchVariant, toBotCatalog } from "@/lib/instagram/catalog";
 import { BURST_WINDOW_MS, isDeliveryQuestion, RECENT_IDENTICAL_REPLY_MS, isRealCustomerMessage } from "@/lib/instagram/burst";
-import { deliveryField } from "@/lib/instagram/seller-order";
+import { explicitOrderAddress } from "@/lib/instagram/seller-order";
 import type { InboundInstagramMessage } from "@/lib/instagram/payload";
 import type { IgOrderRequest } from "@/lib/instagram/plan";
 import type { ConversationMessage, PlaceResult } from "@/lib/instagram/turn";
@@ -267,7 +267,7 @@ export async function recentConversationTurns(supabase: Client, conversationId: 
   const recentTurns = (data ?? []).reverse().flatMap((row) => {
     // Do not repeat the address or approval code in a future model prompt.
     const raw = typeof row.body === "string" ? row.body.trim() : "";
-    const field = row.sender === "customer" ? deliveryField(raw, true) : null;
+    const field = row.sender === "customer" ? explicitOrderAddress(raw, true) : null;
     const text = row.intent === "order_review" ? "Захиалгын мэдээллийг шалгуулахаар илгээсэн."
       : row.sender === "customer" ? (field ? field.productText + " [хаяг]" : raw)
         .replace(/^(?:батлах|batlah|batlakh) +[0-9]{4}$/i, "Захиалгын хариу")

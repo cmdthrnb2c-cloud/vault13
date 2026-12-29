@@ -3,7 +3,7 @@ import { categories } from "@/lib/product-categories";
 import type { BotProduct } from "./catalog";
 import { formatMnt } from "./money";
 import { activeGift } from "./seller-offer";
-import { changedOrder, deliveryField } from "./seller-order";
+import { changedOrder, explicitOrderAddress } from "./seller-order";
 import type { ConversationContext, ConversationTurn, Draft } from "./types";
 import { MESSAGING_WINDOW_MS } from "./window";
 
@@ -121,7 +121,7 @@ export function reviewControl(input: {
     return token ? expired : null;
   }
   const phone = text.match(/^(?:(?:утас|utas|phone)\s*[:\-]?\s*)?(?:\+?976[ -]?)?([5-9]\d{3}[ -]?\d{4})$/i);
-  const field = deliveryField(text, true);
+  const field = explicitOrderAddress(text, true);
   // Only an address-only edit can silently retain the existing phone and model.
   const address = field && !field.productText && !/[5-9]\d{3}[ -]?\d{4}/.test(text) ? field.address : null;
   const quantity = text.match(/^(\d{1,2})\s*(?:ширхэг|ш|sh|shirheg|pcs?)$/i);

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toBotCatalog, type BotProduct } from "@/lib/instagram/catalog";
 import { checkoutEnabled, prepareReview, requestedQuantity, reviewControl, reviewText } from "@/lib/instagram/order-review";
-import { deliveryField } from "@/lib/instagram/seller-order";
+import { explicitOrderAddress } from "@/lib/instagram/seller-order";
 import { runAiSellerTurn } from "@/lib/instagram/seller-turn";
 import { confirmInstagramReview } from "@/lib/instagram/store";
 import { MESSAGING_WINDOW_MS } from "@/lib/instagram/window";
@@ -132,10 +132,10 @@ describe("product selection during delivery collection", () => {
   });
 
   it("does not read a bare location outside checkout or a delivery question as consent", () => {
-    expect(deliveryField("БЗД 3-р хороо Ногоон байр 5", false)).toBeNull();
-    expect(deliveryField("БЗД 3-р байр луу хүргэх үү", true)).toBeNull();
-    expect(deliveryField("БЗД 3-р байр хүргэлт хэд вэ?", true)).toBeNull();
-    expect(deliveryField("Ногоон өнгө 2 ширхэг", true)).toBeNull();
+    expect(explicitOrderAddress("БЗД 3-р хороо Ногоон байр 5", false)).toBeNull();
+    expect(explicitOrderAddress("БЗД 3-р байр луу хүргэх үү", true)).toBeNull();
+    expect(explicitOrderAddress("БЗД 3-р байр хүргэлт хэд вэ?", true)).toBeNull();
+    expect(explicitOrderAddress("Ногоон өнгө 2 ширхэг", true)).toBeNull();
   });
 
   it("requires a new confirmation after a district address edit without changing the model", () => {
