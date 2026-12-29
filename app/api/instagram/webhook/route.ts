@@ -7,7 +7,7 @@ import {
   sendPrivateCommentReply,
   sendPublicCommentReply,
 } from "@/lib/instagram/graph";
-import { adminConversationUrl, adminInstagramUrl, handoffNotifyStatus, handoffQuestion, ownerHandoffText, type Handoff } from "@/lib/instagram/handoff";
+import { adminConversationUrl, adminInstagramUrl, handoffNotifyStatus, handoffQuestion, ownerHandoffText, replyClaimsHandoff, STAFF_HANDOFF_UNCONFIRMED, STAFF_REVIEW_LINE, type Handoff } from "@/lib/instagram/handoff";
 import {
   buildPublicCommentReply,
   isNoiseComment,
@@ -34,6 +34,7 @@ import {
   hasCustomerMessageSinceLastBotReply,
   isRecordedOutgoingMessage,
   recentBotReplyBodies,
+  recordConversationHandoff,
   recordPendingBotReply,
   releaseClaim,
   saveBotTurn,
@@ -46,7 +47,7 @@ import { notifyOwner } from "@/lib/instagram/owner-alert";
 import { changedOrder } from "@/lib/instagram/seller-order";
 import { watchBudget } from "@/lib/instagram/watch-budget";
 import { BURST_HOLD_MS, BURST_WINDOW_MS, DUPLICATE_REPLY_WINDOW_MS, RECENT_IDENTICAL_REPLY_MS, isDanglingWatchReference, isDeliveryQuestion, isProductMediaType, mergeBurstMessages, repeatsRecentBotReply, shouldHoldForFollowingPhoto, shouldSendBotReply } from "@/lib/instagram/burst";
-import { ASK_WHICH_PRODUCT, customerExplicitlyWantsStaff, isGenericAdPrompt, isUnclearCustomerMessage } from "@/lib/instagram/handoff-policy";
+import { ASK_WHICH_PRODUCT, asksDamagedItem, customerExplicitlyWantsStaff, isGenericAdPrompt, isUnclearCustomerMessage } from "@/lib/instagram/handoff-policy";
 import { loadOwnerReplyExamples } from "@/lib/instagram/owner-examples";
 import { type SellerResult, ASK_PHOTO_MODEL, catalogPriceLine, customerExplicitlyOrdering, describeCustomerPhoto, identifiedPhotoNote, photoIsIdentified, runAiSellerTurn, wantsIntroduction, STAFF_LINE } from "@/lib/instagram/seller-turn";
 import { colorFollowUp, namedModelInText } from "@/lib/instagram/seller-recommend";
@@ -264,7 +265,10 @@ async function processIncoming(
   const claim = claimed ?? await claimCustomerMessage(supabase, message);
   if (message.contextOnly) return;
   const automatic = checkoutEnabled(message.senderId);
-  if (claim.duplicate || claim.paused || claim.mode === "human" || (automatic && claim.handedOff)) return;
+  const damagePhotoFollowup = message.attachments.some((item) => item.type === "image")
+    && claim.context?.confirmed.damagePhotoAsked === 1
+    && claim.context?.confirmed.damagePhotoReceived !== 1;
+  if (claim.duplicate || claim.paused || claim.mode === "human" || (automatic && claim.handedOff && !damagePhotoFollowup)) return;
   if (!botMayReply(message.timestamp ?? claim.lastCustomerMessageAt)) return;
 
   let submissionAttempted = false;
@@ -302,6 +306,7 @@ async function processIncoming(
     let customerName: string | null = claim.draft.customerName ?? null;
     let resultHandoff: Handoff | null = null;
     let nextConversationContext = claim.context ?? blankConversationContext();
+    const damageTurn = asksDamagedItem(text) || nextConversationContext.confirmed.damagePhotoAsked === 1;
     let evidence: MediaEvidence[] = [];
     let identifiedProductId: number | null = null;
     let photoProductId: number | null = null;
@@ -333,7 +338,9 @@ async function processIncoming(
     } else if (text || message.attachments.length > 0 || message.referral) {
       const catalog = reviewCatalog ?? await loadCatalog(supabase);
       const ai = createShopAi();
-      if (imageUrl) {
+      if (imageUrl && damageTurn) {
+        note = "Customer sent a photo after reporting a damaged or broken item. Do not identify, price, or describe this photo as a catalog watch.";
+      } else if (imageUrl) {
         const vision = createWatchVision();
         let match: WatchVisionMatch | null = null;
         if (vision) {
@@ -452,7 +459,7 @@ async function processIncoming(
       const ownerExamples = await loadOwnerReplyExamples(supabase);
       const websiteSentToday = claim.websiteLinkSentToday === true
         || websiteAlreadySentToday(claim.recentTurns);
-      const result: SellerResult = !ai && imageUrl && !photoIsIdentified(note) && wantsIntroduction(text)
+      const result: SellerResult = !damageTurn && !ai && imageUrl && !photoIsIdentified(note) && wantsIntroduction(text)
         ? {
             reply: ASK_PHOTO_MODEL,
             context: { ...nextConversationContext, currentProductId: undefined, selectedColor: undefined },
@@ -544,7 +551,34 @@ async function processIncoming(
 
     if (resultHandoff && reply.includes(STAFF_LINE)) {
       // Notification delivery is not yet known when the customer sees this.
-      reply = reply.replace(STAFF_LINE, "Энэ асуултыг ажилтан шалгах шаардлагатай байна. Түр хүлээнэ үү.");
+      reply = reply.replace(STAFF_LINE, STAFF_REVIEW_LINE);
+    }
+    if (replyClaimsHandoff(reply)) {
+      try {
+        const question = resultHandoff
+          ? handoffQuestion(resultHandoff, text || "хоосон")
+          : (text.slice(0, 300) || "хоосон");
+        const notice = ownerHandoffText({
+          customerLabel: customerName ? `${customerName} (${message.senderId})` : message.senderId,
+          question,
+          reason: resultHandoff?.reason ?? "unanswered",
+          adminUrl: adminConversationUrl(claim.conversationId),
+        });
+        const ownerSent = await notifyOwner(notice, claim.conversationId, message.mid, resultHandoff?.reason ?? "unanswered");
+        if (!ownerSent.ok) console.error("[instagram] owner handoff was not delivered:", ownerSent.error);
+        const noticeStatus = handoffNotifyStatus(ownerSent);
+        await recordConversationHandoff(supabase, {
+          conversationId: claim.conversationId,
+          reason: resultHandoff?.reason ?? "unanswered",
+          question,
+          notifyStatus: noticeStatus.notifyStatus,
+          notifyError: noticeStatus.notifyError,
+        });
+      } catch (error) {
+        console.error("[instagram] handoff was not recorded:", error instanceof Error ? error.message : "unknown error");
+        reply = reply.replaceAll(STAFF_LINE, STAFF_HANDOFF_UNCONFIRMED);
+        if (replyClaimsHandoff(reply)) reply = STAFF_HANDOFF_UNCONFIRMED;
+      }
     }
     if (!(await customerMayReceiveReply(supabase, claim.conversationId, reply, undefined, !text ? message.mid : undefined))) return;
     if (!shouldSendBotReply(reply, claim.lastBotReply, null, claim.lastBotReplyAt)) return;

@@ -8,6 +8,12 @@ export type Handoff = {
 };
 
 export const STAFF_HANDOFF = "Би таныг ажилтантай холболоо, хариу өгтөл түр хүлээнэ үү.";
+export const STAFF_HANDOFF_UNCONFIRMED = "Ажилтан удахгүй хариулна, түр хүлээнэ үү.";
+export const STAFF_REVIEW_LINE = "Энэ асуултыг ажилтан шалгах шаардлагатай байна. Түр хүлээнэ үү.";
+
+export function replyClaimsHandoff(reply: string) {
+  return reply.includes("холболоо") || reply.includes(STAFF_HANDOFF);
+}
 
 export function outOfStockReply(name: string, price: number | null, summary: string) {
   const priceText = price && price > 0 ? ` Үнэ ${formatMnt(price)}.` : "";

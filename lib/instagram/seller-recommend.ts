@@ -54,6 +54,13 @@ export function isGiftMessage(value: string) {
   return /бэлгэнд|бэлэг болгож|бэлэглэх|бэлэг|belgend|belegend|beleglej|belegleh|beleg|as a gift|for a gift/.test(spoken);
 }
 
+export function asksWhichIsBetter(value: string) {
+  const spoken = `${normalizeText(value)} ${normalizeCustomerText(value)}`;
+  return /аль нь (?:дээр|илүү|сайн)|ali ni (?:deer|iluu|sain)|which (?:is|one is) better|which is better/.test(spoken);
+}
+
+export const GIFT_BUDGET_ASK = "Хэд орчим төгрөгт багтааж сонгох вэ?";
+
 function productBrand(product: BotProduct) {
   return matchStoreFact(product.name)?.id ?? null;
 }
@@ -174,7 +181,9 @@ export function discussedPreferences(input: {
     brand,
     color,
     explicitModelAfterColor: modelAt > colorAt,
-    gift: previous?.confirmed.purpose === "gift" || messages.some((message) => isGiftMessage(message)),
+    gift: previous?.confirmed.purpose === "gift"
+      || previous?.confirmed.giftAdviceAsked === 1
+      || messages.some((message) => isGiftMessage(message) || asksWhichIsBetter(message)),
   };
 }
 
@@ -277,13 +286,25 @@ export function giftRecommendation(input: {
   catalog: BotProduct[];
   brand: string | null;
   color: string | null;
+  budgetMax?: number | null;
 }) {
   if (input.catalog.length === 0) return null;
-  const product = pickOneInStockWatch(input.catalog, input.brand, input.color);
-  if (!product) return "Одоогоор бэлэн цаг алга байна.";
+  const budgetMax = input.budgetMax && input.budgetMax > 0 ? input.budgetMax : null;
+  const inBudget = (product: BotProduct) => {
+    const price = linePrice(product) ?? product.price;
+    return !budgetMax || (price > 0 && price <= budgetMax);
+  };
+  const preferred = pickOneInStockWatch(input.catalog, input.brand, input.color);
+  const product = preferred && inBudget(preferred)
+    ? preferred
+    : input.catalog.find((item) => productReady(item) && inBudget(item)
+      && (!input.brand || matchStoreFact(item.name)?.id === input.brand)
+      && (!input.color || productMatchesColor(item, input.color)))
+      ?? (budgetMax ? null : preferred);
+  if (!product) return budgetMax ? "Энэ төсөвт багтах бэлэн цаг одоогоор алга байна." : "Одоогоор бэлэн цаг алга байна.";
   const price = linePrice(product) ?? product.price;
   if (!price) return `${product.name}.`;
-  return `${product.name} ${formatMnt(price)}.`;
+  return `${product.name} ${formatMnt(price)}. Бэлгэнд тохиромжтой.`;
 }
 
 export function replyContradictsColor(reply: string, color: string, catalog: BotProduct[], brand: string | null) {

@@ -16,6 +16,7 @@ import {
   ASK_WHICH_PRODUCT,
   asksAuthenticity,
   asksComplaint,
+  asksDamagedItem,
   asksExchange,
   asksPaymentDiscrepancy,
   customerWillDecideLater,
@@ -54,6 +55,8 @@ import {
   brandStockReply,
   colorFollowUp,
   discussedPreferences,
+  asksWhichIsBetter,
+  GIFT_BUDGET_ASK,
   giftRecommendation,
   menuQuestion,
   namedModelInText,
@@ -76,7 +79,7 @@ import {
 } from "./seller-media";
 import { changedOrder, collectOrderDetails, explicitOrderAddress } from "./seller-order";
 import { activeGift } from "./seller-offer";
-import { budgetReply, watchBudget } from "./watch-budget";
+import { budgetReply, spokenBudgetAmount, watchBudget } from "./watch-budget";
 import { watchOverview } from "./watch-overview";
 import { formatMnt } from "@/lib/instagram/money";
 import { ownerExamplesPrompt, type OwnerReplyExample } from "@/lib/instagram/owner-examples";
@@ -132,7 +135,7 @@ export function sellerSystemPrompt(knowledge: string, ownerExamples: OwnerReplyE
     "On a product or price inquiry, greet first if this chat has not been greeted, then give the full model name and the exact price, then short confirmed details. Keep it short.",
     "Any customer message written in Cyrillic is Mongolian. Do not treat Cyrillic as Russian or another language. Cyrillic messages do not count toward a foreign-language switch. If the customer writes in Cyrillic again, reply in Mongolian. Switch to a foreign language only when the customer has written 2 or more separate messages in that same foreign language. Mongolian written in Latin script, such as \"ene bnu\" or \"une\", is not a foreign language and stays Mongolian Cyrillic. A single foreign-language message does not switch the language.",
     "Answer the latest customer question first. An ad or photo is context only. Never replace a question about budget, size, delivery, warranty, color or another watch with an ad introduction. Respect both ends of a budget. Ask before exceeding it.",
-    "Do not ask a menu-style question such as Submariner Black or Pepsi, or A эсвэл B. For a gift or undecided customer, suggest ONE in-stock watch, start with its full model name, and give the exact price. Never say аас эхлэж. Do not infer a watch from age.",
+    "Do not ask a menu-style question such as Submariner Black or Pepsi, or A эсвэл B. For a gift or a which-is-better question, if no budget, brand, color, or model is known, ask once: \"Хэд орчим төгрөгт багтааж сонгох вэ?\". If a budget or preference is already known, suggest ONE in-stock watch, start with its full model name, give the exact price, and a short reason. Never say аас эхлэж. Do not infer a budget or a watch from age. Do not ask the budget question twice.",
     "On a product price or info reply, do not add your own follow-up question. The server may append one soft question offering catalog photos or videos. Do not write that question yourself, and do not invent another question.",
     "Choose the most helpful next step in your own words. Match the customer's mood. Be warm and brief, acknowledge doubts, explain calmly and never argue. A short answer can be enough. Never chase a silent customer.",
     "Never infer income or intent from age, profile, gender or writing style. Give gift advice only if they say it is a gift or ask for guidance. Don't steer someone who has made a choice.",
@@ -157,8 +160,8 @@ export function sellerSystemPrompt(knowledge: string, ownerExamples: OwnerReplyE
     `Use "${DIRECT_ADDRESS_ASK}" once, only if they explicitly want to order. Ask only for address and phone. Only when asked how to order, you can say "${SOFT_ORDER_CTA}".`,
     "Clarify product model, color, or quantity only when those are unclear. Do not require the customer's name or a payment choice.",
     "The server sends requested images or videos from the matching live catalog item. Do not claim a file was sent. Do not generate media links.",
-    "Complaints and damaged items hand off immediately. Do not decide a refund or return yourself.",
-    "Hand off when they explicitly ask for a person or staff, or the question is an agreed staff case: unconfirmed movement (anything except Omega automatic, Casio quartz, and BOSS quartz), authenticity, a complaint or damaged item, a stock, price, or custom-order exception the catalog does not cover, a missing requested file, a return, an exchange, a refund, or a payment discrepancy.",
+    "Damaged or broken item complaints: if no damage photo has been sent yet, ask once for a photo of the damaged part and still flag staff. When the photo arrives, or if it was already sent, do not ask again and complete the staff handoff. Do not identify or price a damage photo. Other complaints, returns, refunds, payment discrepancies, and explicit staff requests hand off immediately. Do not decide a refund or return yourself.",
+    "Hand off when they explicitly ask for a person or staff, or the question is an agreed staff case: unconfirmed movement (anything except Omega automatic, Casio quartz, and BOSS quartz), authenticity, a complaint, a stock, price, or custom-order exception the catalog does not cover, a missing requested file, a return, an exchange, a refund, or a payment discrepancy.",
     `For those cases set handoff and use this exact reply: ${STAFF_LINE} Do not add the order ask or the website to a staff handoff reply.`,
     "Never hand off because a message is vague, in English, or a Meta ad button such as \"Can I learn more about your business?\" or \"Can you check the price of a product?\".",
     `When the product is not identified, ask which product in one warm Mongolian sentence: ${ASK_WHICH_PRODUCT}`,
@@ -235,6 +238,8 @@ export function sellerUserPayload(input: {
   });
 }
 
+export const DAMAGE_PHOTO_ASK = "Ийм байдалтай очсонд уучлаарай. Гэмтсэн хэсгийн зургийг энэ чатанд явуулж болох уу? Ажилтан шалгах шаардлагатай байна.";
+
 function staff(summary: string, reason: HandoffReason = "unanswered"): SellerResult {
   return {
     reply: STAFF_LINE,
@@ -242,6 +247,20 @@ function staff(summary: string, reason: HandoffReason = "unanswered"): SellerRes
     order: null,
     intent: "handoff",
   };
+}
+
+function damagePhotoAlreadySent(input: {
+  photoNote?: string | null;
+  newMedia?: boolean;
+  context?: ConversationContext;
+}) {
+  return Boolean(input.photoNote)
+    || input.newMedia === true
+    || input.context?.confirmed.damagePhotoReceived === 1;
+}
+
+function damagePhotoPending(context?: ConversationContext) {
+  return context?.confirmed.damagePhotoAsked === 1 && context.confirmed.damagePhotoReceived !== 1;
 }
 
 function askWhichProduct(turns: ConversationTurn[] = [], text = ""): SellerResult {
@@ -643,14 +662,37 @@ function forcedStaffTurn(input: {
   catalog: BotProduct[];
   photoNote?: string | null;
   context?: ConversationContext;
+  newMedia?: boolean;
+  turns?: ConversationTurn[];
 }): SellerResult | null {
-  const summary = input.text.slice(0, 300);
+  const summary = [input.photoNote, input.text].filter(Boolean).join("\n").slice(0, 300) || "зураг";
   if (customerExplicitlyWantsStaff(input.text)) return staff(summary, "human");
   if (asksUnconfirmedMovement(input.text, productHint(input))) return staff(summary);
-  if (asksAuthenticity(input.text) || asksComplaint(input.text)) return staff(summary);
+  if (asksAuthenticity(input.text)) return staff(summary);
   if (asksReturn(input.text) || asksExchange(input.text) || asksRefund(input.text) || asksPaymentDiscrepancy(input.text)) {
     return staff(summary);
   }
+  const current = input.context ?? { confirmed: {}, assumptions: {} };
+  const damageCase = asksDamagedItem(input.text) || damagePhotoPending(current)
+    || (damagePhotoAlreadySent(input) && (current.confirmed.damagePhotoAsked === 1 || asksDamagedItem(input.text)));
+  if (damageCase) {
+    const next = { ...current, confirmed: { ...current.confirmed } };
+    if (damagePhotoAlreadySent(input) || current.confirmed.damagePhotoAsked === 1) {
+      next.confirmed.damagePhotoAsked = 1;
+      next.confirmed.damagePhotoReceived = damagePhotoAlreadySent(input) ? 1 : current.confirmed.damagePhotoReceived ?? 0;
+      return { ...staff(summary), context: next };
+    }
+    next.confirmed.damagePhotoAsked = 1;
+    const language = replyLanguageForChat(input.text, input.turns ?? []);
+    return {
+      reply: ensureOpeningGreeting(DAMAGE_PHOTO_ASK, language, input.turns ?? []),
+      handoff: { reason: "unanswered", summary: summary.slice(0, 300) },
+      order: null,
+      intent: "handoff",
+      context: next,
+    };
+  }
+  if (asksComplaint(input.text)) return staff(summary);
   if (asksUnknownPurchase(input.text, input.catalog) && !isPhotoPurchase(input.text)) {
     return staff(summary, "unknown_product");
   }
@@ -1340,7 +1382,11 @@ function withMediaOffer(result: SellerResult, input: {
     || result.intent === "handoff"
     || result.intent === "out_of_stock"
     || result.intent === "order_details"
+    || result.intent === "watch_overview"
+    || result.intent === "gift_budget"
     || result.reply.includes(STAFF_LINE)
+    || result.reply.includes(DAMAGE_PHOTO_ASK)
+    || result.reply.includes(GIFT_BUDGET_ASK)
     || /[?？]\s*$/.test(result.reply)
     || customerExplicitlyOrdering(input.text, [])
     || mediaOfferAlreadyAsked(input.turns, context)
@@ -1387,7 +1433,7 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
     ? product?.variants.find((item) => item.color === colorHit.variantColor)
     : selection.variant;
   const turn = { ...input, context: current };
-  const forced = forcedStaffTurn(turn);
+  const forced = forcedStaffTurn({ ...turn, newMedia: input.newMedia, turns });
   if (forced) return forced;
   const finish = (result: SellerResult) => withMediaOffer(result, {
     text: input.text,
@@ -1459,8 +1505,31 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
       }
     }
   }
-  if (mn && prefs.gift && !product && !namedModelInText(input.text) && !asksBrandWideStock(input.text)) {
-    const suggestion = giftRecommendation({ catalog: input.catalog, brand: prefs.brand, color: prefs.color });
+  const giftAdvice = prefs.gift || asksWhichIsBetter(input.text) || current.confirmed.giftAdviceAsked === 1;
+  const budgetFromAsk = current.confirmed.giftBudgetAsked === 1 ? spokenBudgetAmount(input.text) : null;
+  if (budgetFromAsk) {
+    current.budget = budgetFromAsk;
+    current.confirmed.minBudget = 0;
+  }
+  const knownBudget = current.budget
+    ?? watchBudget(input.text)?.max
+    ?? turns.filter((item) => item.role === "customer").map((item) => watchBudget(item.text)?.max).find((value) => value != null)
+    ?? budgetFromAsk
+    ?? null;
+  if (mn && giftAdvice && !product && !namedModelInText(input.text) && !asksBrandWideStock(input.text)) {
+    current.confirmed.giftAdviceAsked = 1;
+    if (prefs.gift) current.confirmed.purpose = "gift";
+    const preferenceKnown = Boolean(prefs.brand || prefs.color || knownBudget);
+    if (!preferenceKnown && current.confirmed.giftBudgetAsked !== 1) {
+      current.confirmed.giftBudgetAsked = 1;
+      return simple(GIFT_BUDGET_ASK, "gift_budget");
+    }
+    const suggestion = giftRecommendation({
+      catalog: input.catalog,
+      brand: prefs.brand,
+      color: prefs.color,
+      budgetMax: knownBudget,
+    });
     if (suggestion) {
       const picked = input.catalog.find((item) => suggestion.startsWith(item.name));
       if (picked) current.currentProductId = picked.id;
@@ -1551,7 +1620,7 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
     const stockFix = truthfulStockReply(reply, input.catalog, brand);
     if (stockFix) reply = ensureOpeningGreeting(stockFix, language, turns);
     if (startingFromPrice(reply) || menuQuestion(reply)) {
-      const suggestion = giftRecommendation({ catalog: input.catalog, brand, color: prefs.color });
+      const suggestion = giftRecommendation({ catalog: input.catalog, brand, color: prefs.color, budgetMax: current.budget });
       if (suggestion) reply = ensureOpeningGreeting(afterPrice(suggestion, turns), language, turns);
     }
     if (prefs.color && !prefs.explicitModelAfterColor && replyContradictsColor(reply, prefs.color, input.catalog, brand)) {

@@ -65,8 +65,14 @@ export function asksAuthenticity(text: string) {
 export function asksComplaint(text: string) {
   const spoken = normalizeCustomerText(text);
   const blob = `${spoken}\n${text.toLowerCase()}`;
-  return /(гомдол|эвдэр|хагар|ажиллахгүй|буруу ирсэн|буруу бараа|damaged|complaint|not working|broken|고장|불량| сломан|не работает|坏了|故障|壊れ)/.test(blob)
+  return /(гомдол|эвдэр|хагар|ажиллахгүй|буруу ирсэн|буруу бараа|гэмт|damaged|complaint|not working|broken|고장|불량| сломан|не работает|坏了|故障|壊れ)/.test(blob)
     || /(고장났|고장 났)/.test(text);
+}
+
+export function asksDamagedItem(text: string) {
+  const spoken = normalizeCustomerText(text);
+  const blob = `${spoken}\n${text.toLowerCase()}`;
+  return /(эвдэр|эвдэрсэн|хагар|гэмт|гэмтэл|ажиллахгүй|evder|gemt|hagar|damaged|broken|not working)/.test(blob);
 }
 
 export function isPhotoPurchase(text: string) {

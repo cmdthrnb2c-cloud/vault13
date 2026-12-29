@@ -63,6 +63,7 @@ vi.mock("@/lib/instagram/store", () => ({
   saveBotTurn: vi.fn(async () => {
     if (state.saveError) throw state.saveError;
   }),
+  recordConversationHandoff: vi.fn(async () => {}),
   recordPendingBotReply: vi.fn(async () => 44),
   earlierBotReply: vi.fn(async () => null),
   discardPendingBotReply: vi.fn(async () => {}),
@@ -438,5 +439,50 @@ describe("opt-in Instagram order confirmation", () => {
     vi.mocked(confirmInstagramReview).mockResolvedValueOnce({ status: "unknown" });
     await receive(approve);
     expect(state.releaseCalls).toBe(0);
+  });
+});
+
+describe("webhook damage photos and truthful handoff", () => {
+  it("asks for a damage photo, flags staff, and does not claim холболоо if saving fails", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await POST(webhookRequest("Шил нь хагарсан ирлээ"))).status).toBe(200);
+    await runDeferredWork();
+    expect(sendInstagramReply).toHaveBeenCalledWith(expect.objectContaining({
+      text: expect.stringContaining("Гэмтсэн хэсгийн зургийг"),
+    }));
+    expect(vi.mocked(sendInstagramReply).mock.calls[0][0].text).not.toContain("холболоо");
+    expect(saveBotTurn).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      handoff: expect.objectContaining({ reason: "unanswered" }),
+      context: expect.objectContaining({
+        confirmed: expect.objectContaining({ damagePhotoAsked: 1 }),
+      }),
+    }));
+
+    vi.mocked(sendInstagramReply).mockClear();
+    vi.mocked(saveBotTurn).mockClear();
+    state.saveError = new Error("handoff write failed");
+    vi.mocked(claimCustomerMessage).mockResolvedValueOnce({
+      duplicate: false, conversationId: 7, mode: "bot", handedOff: false, paused: false,
+      draft: {}, recentOrderId: null, lastCustomerMessageAt: new Date().toISOString(),
+      lastBotReply: null, lastBotReplyAt: null, recentTurns: [], websiteLinkSentToday: false,
+      context: { confirmed: {}, assumptions: {} },
+    });
+    expect((await POST(webhookRequest("ажилтантай ярья"))).status).toBe(200);
+    await runDeferredWork();
+    const sent = vi.mocked(sendInstagramReply).mock.calls[0]?.[0]?.text ?? "";
+    expect(sent).not.toContain("холболоо");
+    expect(errorSpy).toHaveBeenCalled();
+  });
+
+  it("does not reply when staff paused the chat", async () => {
+    vi.mocked(claimCustomerMessage).mockResolvedValueOnce({
+      duplicate: false, conversationId: 7, mode: "human", handedOff: false, paused: false,
+      draft: {}, recentOrderId: null, lastCustomerMessageAt: new Date().toISOString(),
+      lastBotReply: null, lastBotReplyAt: null, recentTurns: [], websiteLinkSentToday: false,
+      context: { confirmed: {}, assumptions: {} },
+    });
+    expect((await POST(webhookRequest("omega une"))).status).toBe(200);
+    await runDeferredWork();
+    expect(sendInstagramReply).not.toHaveBeenCalled();
   });
 });
