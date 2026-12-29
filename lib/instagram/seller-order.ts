@@ -10,6 +10,10 @@ function phoneIn(text: string) {
   return matches.length === 1 ? matches[0][1].replace(/\D/g, "") : null;
 }
 
+export function explicitOrderAddress(text: string) {
+  return text.match(/(?:^|\s)(?:хаяг|hayag|hayg|address)(?:\s*[:-]\s*|\s+)(.+)/i)?.[1];
+}
+
 // Only the current inbound text can supply a new contact. Never accept
 // generated contact data, a guessed price or contact fields from another DM.
 export function collectOrderDetails(
@@ -21,7 +25,7 @@ export function collectOrderDetails(
     && (draft.color == null || draft.color === variant?.color);
   const phone = phoneIn(text);
   const quoted = proposed?.address?.trim() ?? "";
-  const explicit = text.match(/(?:^|\s)(?:хаяг|hayag|hayg|address)\s*[:\-]?\s+(.+)/i)?.[1];
+  const explicit = explicitOrderAddress(text);
   const candidate = explicit ?? (quoted && text.includes(quoted) ? quoted : "");
   const address = candidate.replace(/(?:\+?976[ -]?)?[5-9]\d{3}[ -]?\d{4}/g, "").replace(/[,\s]*(?:утас|utas|phone)?[:\s,]*$/i, "").trim();
   const newAddress = address.length >= 4 && /\p{L}/u.test(address) && !/[?？]|https?:|(?:үлдээ|яаж|хаана|өөрчлөх|болих|хэрэггүй)/i.test(address) ? address : null;
@@ -49,5 +53,5 @@ export function collectOrderDetails(
 }
 
 export function changedOrder(text: string) {
-  return /(?:захиалгаа цуц|болилоо|авахаа бол|авахгүй|цуцал|boliloo|avahgui|awahgui|cancel)/.test(normalizeText(text));
+  return /^(?:болих|bolih|bolio)$|(?:захиалгаа цуц|болилоо|авахаа бол|авахгүй|цуцал|boliloo|avahgui|awahgui|cancel)/.test(normalizeText(text));
 }

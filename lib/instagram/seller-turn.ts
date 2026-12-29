@@ -49,7 +49,7 @@ import {
 import { customerWroteLatin, normalizeCustomerText } from "@/lib/instagram/latin";
 import { orderInstructionsRequested, sellerContext } from "./seller-context";
 import { catalogMediaReply, type SellerMedia } from "./seller-media";
-import { changedOrder, collectOrderDetails } from "./seller-order";
+import { changedOrder, collectOrderDetails, explicitOrderAddress } from "./seller-order";
 import { activeGift } from "./seller-offer";
 import { budgetReply, watchBudget } from "./watch-budget";
 import { formatMnt } from "@/lib/instagram/money";
@@ -1305,13 +1305,27 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
   }
   const priced = (line: string) => {
     const offer = activeGift(input.catalog, product?.id, input.now ?? Date.now());
-    if (offer && inStock && !selection.ambiguousColor && current.confirmed.lastGift !== offer.id
+    if (offer && product && inStock && !selection.ambiguousColor && current.confirmed.lastGift !== offer.id
       && price && amountsIn(line).includes(price)) {
       current.confirmed.lastGift = offer.id;
+      current.confirmed.lastGiftProductId = product.id;
       line += " " + offer.text;
     }
     return afterPrice(line, turns);
   };
+
+  const recent = turns.slice(-4).filter(t => t.createdAt == null ||
+    (input.now ?? Date.now()) - new Date(t.createdAt).getTime() < 24 * 60 * 60 * 1000);
+  const requested = ordering || customerExplicitlyOrdering("", recent)
+    || recent.some(t => t.role === "bot" && hasOrderAsk(t.text, DIRECT_ADDRESS_ASK, SOFT_ORDER_CTA));
+  // Explicit contact fields can be handled without passing them to the model.
+  const explicitContact = explicitOrderAddress(input.text)
+    || /^(?:(?:утас|utas|phone)\s*[:\-]?\s*)?(?:\+?976[ -]?)?[5-9]\d{3}[ -]?\d{4}$/i.test(input.text.trim());
+  if (mn && explicitContact && !changedOrder(input.text) && !/[?？]/.test(input.text)) {
+    const verified = collectOrderDetails(input.text, selection, input.draft, null, requested);
+    if (verified?.handoff && (!inStock || !price)) return staff(input.text, price ? "out_of_stock" : "unanswered");
+    if (verified) return { ...verified, reply: ensureOpeningGreeting(verified.reply, language, turns), context: current };
+  }
 
   // A confirmed live product can answer a price question even during an
   // inference outage. No guessing from an old price or another SKU.
@@ -1345,10 +1359,6 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
       return simple(DIRECT_ADDRESS_ASK + (sentSite ? "" : " " + ORDER_SITE_LINE), "order_details");
     }
   }
-  const recent = turns.slice(-4).filter(t => t.createdAt == null ||
-    (input.now ?? Date.now()) - new Date(t.createdAt).getTime() < 24 * 60 * 60 * 1000);
-  const requested = ordering || customerExplicitlyOrdering("", recent)
-    || recent.some(t => t.role === "bot" && hasOrderAsk(t.text, DIRECT_ADDRESS_ASK, SOFT_ORDER_CTA));
   if (mn && !changedOrder(input.text) && (!result.handoff || result.handoff.reason === "unanswered")) {
     const details = collectOrderDetails(input.text, selection, input.draft, result.order, requested);
     if (details?.handoff && (!inStock || !price)) return staff(input.text, price ? "out_of_stock" : "unanswered");
