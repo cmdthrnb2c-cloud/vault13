@@ -11,7 +11,7 @@ import type { ConversationContext, ConversationTurn } from "./types";
 // delivery time or "энэ ямар цаг вэ" must keep its more specific route.
 function browseQuestion(text: string, afterList: boolean) {
   const words = normalizeCustomerText(text)
-    .replace(/^(?:сайн байна уу|сайн уу|сну|hi|hello) /, "")
+    .replace(/^(?:сайн байна уу(?:\s*😊)?|сайн уу|сну|hi|hello) /, "")
     .split(" ");
   if (!words.every(word => /^(?:танай|танайд|танайх|танайхаас|одоо|өөр|бэлэн|ямар|цаг|цагууд|цагнууд|загвар|загварууд|байна|байгаа|байдаг|бий|уу|юу|вэ|бэ)$/.test(word))) return null;
   if (afterList && words.includes("өөр")) return { alternatives: true };

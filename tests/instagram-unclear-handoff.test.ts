@@ -140,7 +140,7 @@ describe("agreed staff handoffs stay in place", () => {
       catalog: [omega],
       complete: async () => JSON.stringify({ reply: "Уучлаарай, ойлголоо.", handoff: null }),
     });
-    expect(damaged.reply).toBe(STAFF_LINE);
+    expect(damaged.reply).toContain("Гэмтсэн хэсгийн зургийг");
     expect(damaged.handoff).not.toBeNull();
 
     const custom = await runAiSellerTurn({

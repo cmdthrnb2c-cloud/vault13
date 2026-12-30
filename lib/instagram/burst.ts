@@ -5,6 +5,7 @@ import {
   SOFT_ORDER_CTA,
 } from "@/lib/instagram/faq";
 import { STAFF_HANDOFF } from "@/lib/instagram/handoff";
+import { normalizeGreetingForms } from "@/lib/instagram/reply-language";
 import { normalizeCustomerText } from "@/lib/instagram/latin";
 import type { InstagramAttachment } from "@/lib/instagram/types";
 
@@ -84,7 +85,7 @@ export function shouldSendBotReply(
     && Number.isFinite(sentAt)
     && now >= sentAt
     && now - sentAt <= DUPLICATE_REPLY_WINDOW_MS;
-  if (last && next === last && withinWindow) return false;
+  if (last && (next === last || normalizeGreetingForms(next) === normalizeGreetingForms(last)) && withinWindow) return false;
   if (next === STAFF_HANDOFF && last === STAFF_HANDOFF) return false;
   if (recentBotReply && isNearDuplicateProductReply(next, recentBotReply)) return false;
   return true;
@@ -95,7 +96,10 @@ export const RECENT_IDENTICAL_REPLY_MS = 2 * 60 * 1000;
 export function repeatsRecentBotReply(reply: string, recentBodies: string[]) {
   const next = reply.trim();
   if (!next) return false;
-  return recentBodies.some((body) => body.trim() === next);
+  return recentBodies.some((body) => {
+    const previous = body.trim();
+    return previous === next || normalizeGreetingForms(previous) === normalizeGreetingForms(next);
+  });
 }
 
 export function isRealCustomerMessage(

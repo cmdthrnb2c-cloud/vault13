@@ -78,7 +78,7 @@ export function greetingFor(language: CustomerLanguage) {
   if (language === "ko") return "안녕하세요.";
   if (language === "zh") return "您好。";
   if (language === "ja") return "こんにちは。";
-  return "Сайн байна уу.";
+  return "Сайн байна уу 😊";
 }
 
 const WHICH_PRODUCT: Record<CustomerLanguage, { greet: string; again: string }> = {
@@ -177,9 +177,13 @@ const LATIN_MN_WORDS = new Set([
 
 export function stripRepeatGreeting(reply: string) {
   return reply
-    .replace(/^(сайн байна уу|sain baina uu|hello|hi|hey)[,!.\s]*/i, "")
+    .replace(/^(сайн байна уу(?:\s*😊)?|sain baina uu|hello|hi|hey)[,!.\s]*/i, "")
     .replace(/\s{2,}/g, " ")
     .trim();
+}
+
+export function normalizeGreetingForms(text: string) {
+  return text.replace(/Сайн байна уу(?:\s*😊)?\.?/gi, "Сайн байна уу.");
 }
 
 export function ensureOpeningGreeting(reply: string, language: CustomerLanguage, turns: ConversationTurn[] = []) {

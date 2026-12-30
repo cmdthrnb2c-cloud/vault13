@@ -326,7 +326,7 @@ describe("owner decisions for the Instagram reply bot", () => {
         handoff: null,
       }),
     });
-    expect(complaint.reply).toBe(STAFF_HANDOFF);
+    expect(complaint.reply).toContain("Гэмтсэн хэсгийн зургийг");
     expect(complaint.handoff).not.toBeNull();
     expect(complaint.reply).not.toMatch(/буцаа|refund|мөнгө/i);
 

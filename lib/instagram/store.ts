@@ -855,6 +855,29 @@ export async function placeInstagramOrder(
   return { ok: true, ...placed };
 }
 
+export async function recordConversationHandoff(
+  supabase: Client,
+  input: {
+    conversationId: number;
+    reason: string;
+    question: string;
+    notifyStatus: "sent" | "failed" | "skipped";
+    notifyError: string | null;
+  },
+) {
+  const now = new Date().toISOString();
+  await updateConversationFields(supabase, { column: "id", value: input.conversationId }, {
+    handed_off: true,
+    handoff_reason: input.reason,
+    handoff_question: input.question.slice(0, 500),
+    handoff_notify_status: input.notifyStatus,
+    handoff_notify_error: input.notifyError,
+    handoff_notified_at: input.notifyStatus === "sent" ? now : null,
+    needs_followup: true,
+    updated_at: now,
+  });
+}
+
 export async function saveBotTurn(
   supabase: Client,
   input: {

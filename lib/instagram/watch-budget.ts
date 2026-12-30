@@ -21,6 +21,16 @@ export function watchBudget(text: string) {
   return max >= 10000 && max <= 9999999 ? { min: 0, max } : null;
 }
 
+export function spokenBudgetAmount(text: string) {
+  const value = text.toLowerCase().replace(/(\d)[, .](?=\d{3}(?!\d))/g, "$1");
+  if (/наст|насны|настай|nastai|nasnii|years? old/.test(value)) return null;
+  if (/утас|phone|хаяг|hayag/.test(value)) return null;
+  const amount = value.match(/(?<!\d)(\d{1,7})\s*(к|k|мянга|₮|төг)?(?!\d)/);
+  if (!amount) return null;
+  const max = Number(amount[1]) * (/^(к|k|мянга)$/.test(amount[2] ?? "") || (Number(amount[1]) < 1000 && !amount[2]) ? 1000 : 1);
+  return max >= 10000 && max <= 9999999 ? max : null;
+}
+
 export function budgetReply(text: string, catalog: BotProduct[]) {
   const budget = watchBudget(text);
   if (!budget) return null;
