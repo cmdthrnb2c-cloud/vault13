@@ -905,15 +905,13 @@ export async function saveBotTurn(
 ) {
   const now = new Date().toISOString();
   const updates: Record<string, unknown> = {
-    // A confirmed checkout already cleared the exact review in its transaction.
-    // A delayed receipt must not erase a subsequent draft.
-    ...(input.orderId ? {} : { draft: input.clearDraft ? {} : input.draft }),
+    draft: input.orderId || input.clearDraft ? {} : input.draft,
     needs_followup: input.needsFollowup,
     last_message_preview: input.intent === "order_review"
       ? "Захиалгын мэдээллийг шалгуулахаар илгээсэн." : input.reply.slice(0, 180),
     updated_at: now,
   };
-  // The checkout transaction also owns last_order_id, including on retries.
+  if (input.orderId) updates.last_order_id = input.orderId;
   if (input.customerName) updates.customer_name = input.customerName;
   if (input.context) updates.context = input.context;
   if (input.handoff) {
