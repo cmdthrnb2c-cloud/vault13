@@ -126,6 +126,8 @@ describe("Instagram orders on the existing shop schema", () => {
     expect(first).toContain('"total": 250000');
     expect(query("select stock::text from public.products where id = 1")).toBe("3");
     expect(query("select (items->0->>'price') || '|' || payment_method from public.orders")).toBe("250000|INSTAGRAM");
+    expect(query("select order_status || '|' || payment_status from public.orders where payment_method = 'INSTAGRAM' limit 1"))
+      .toBe("Төлбөр хүлээгдэж байна|PENDING");
 
     const second = query(`
       select (public.create_vault13_instagram_order(

@@ -21,7 +21,6 @@ import { verifyMetaSignature, verifyToken } from "@/lib/instagram/signature";
 import {
   claimComment,
   claimCustomerMessage,
-  confirmInstagramReview,
   finishComment,
   handoffCommentAuthor,
   loadBotPaused,
@@ -38,10 +37,19 @@ import {
   recordPendingBotReply,
   releaseClaim,
   saveBotTurn,
-  updatePendingCheckoutReply,
+  placeInstagramOrder,
 } from "@/lib/instagram/store";
-import { checkoutEnabled, prepareReview, requestedQuantity, reviewControl, reviewText } from "@/lib/instagram/order-review";
-import { formatMnt } from "@/lib/instagram/money";
+import { requestedQuantity } from "@/lib/instagram/order-review";
+import {
+  ORDER_ALREADY_SAVED_REPLY,
+  ORDER_CHANGE_STAFF_REPLY,
+  ORDER_SAVE_FAILED_REPLY,
+  instagramOrderKey,
+  orderReceivedReply,
+  readyInstagramOrder,
+  recordedOrderFollowup,
+  type ReadyInstagramOrder,
+} from "@/lib/instagram/auto-order";
 import { ensureOpeningGreeting } from "@/lib/instagram/reply-language";
 import { notifyOwner } from "@/lib/instagram/owner-alert";
 import { changedOrder } from "@/lib/instagram/seller-order";
@@ -264,11 +272,7 @@ async function processIncoming(
 ) {
   const claim = claimed ?? await claimCustomerMessage(supabase, message);
   if (message.contextOnly) return;
-  const automatic = checkoutEnabled(message.senderId);
-  const damagePhotoFollowup = message.attachments.some((item) => item.type === "image")
-    && claim.context?.confirmed.damagePhotoAsked === 1
-    && claim.context?.confirmed.damagePhotoReceived !== 1;
-  if (claim.duplicate || claim.paused || claim.mode === "human" || (automatic && claim.handedOff && !damagePhotoFollowup)) return;
+  if (claim.duplicate || claim.paused || claim.mode === "human") return;
   if (!botMayReply(message.timestamp ?? claim.lastCustomerMessageAt)) return;
 
   let submissionAttempted = false;
@@ -295,14 +299,14 @@ async function processIncoming(
     const images: string[] = [];
     const videos: string[] = [];
     let intent = "availability";
-    const expired = automatic && claim.draft.awaiting === "details" && (
+    const expired = claim.draft.awaiting === "details" && (
       !claim.draft.detailsStartedAt || Date.now() - claim.draft.detailsStartedAt > MESSAGING_WINDOW_MS
     );
     let draft = expired ? {} : claim.draft;
-    let clearDraft = expired || Boolean(draft.review) || (changedOrder(text) && draft.awaiting === "details");
+    let clearDraft = expired || (changedOrder(text) && (draft.awaiting === "details" || Boolean(claim.recentOrderId)));
     let needsFollowup = !text && !imageUrl;
     let orderId: number | null = null;
-    let submission: string | null = null;
+    let pendingOrder: ReadyInstagramOrder | null = null;
     let customerName: string | null = claim.draft.customerName ?? null;
     let resultHandoff: Handoff | null = null;
     let nextConversationContext = claim.context ?? blankConversationContext();
@@ -316,27 +320,8 @@ async function processIncoming(
       const details = [message.referral.adTitle, message.referral.postId, message.referral.linkUrl].filter(Boolean);
       note = `Customer opened this conversation from an Instagram referral${parts.length ? ` (${parts.join(", ")})` : ""}.${details.length ? ` Ad context (unverified): ${JSON.stringify(details.join(" | "))}.` : ""} Use these as clues and match any product name against the live catalog.`;
     }
-    const reviewCatalog = automatic && draft.review ? await loadCatalog(supabase) : null;
-    const control = automatic && !message.attachments.length && !message.referral
-      ? reviewControl({ draft, text, catalog: reviewCatalog ?? [], context: nextConversationContext })
-      : null;
-    if (control) {
-      reply = control.reply;
-      intent = "order_stopped";
-      clearDraft = true;
-      if (control.kind === "review") {
-        draft = control.draft;
-        intent = "order_review";
-        clearDraft = false;
-      } else if (control.kind === "submit") {
-        submission = control.id;
-        intent = "order_submit";
-      } else if (control.kind === "staff") {
-        resultHandoff = { reason: "unanswered", summary: text };
-        intent = "handoff";
-      }
-    } else if (text || message.attachments.length > 0 || message.referral) {
-      const catalog = reviewCatalog ?? await loadCatalog(supabase);
+    if (text || message.attachments.length > 0 || message.referral) {
+      const catalog = await loadCatalog(supabase);
       const ai = createShopAi();
       if (imageUrl && damageTurn) {
         note = "Customer sent a photo after reporting a damaged or broken item. Do not identify, price, or describe this photo as a catalog watch.";
@@ -517,20 +502,107 @@ async function processIncoming(
           ...(result.order.name ? { customerName: result.order.name } : {}),
         };
         customerName = result.order.name ?? customerName;
-        if (automatic && resultHandoff?.reason === "manual_order") {
-          const review = prepareReview(draft, catalog, nextConversationContext);
-          if (review) {
-            draft = review;
-            reply = ensureOpeningGreeting(reviewText(review), "mn", claim.recentTurns);
-            resultHandoff = null;
-            needsFollowup = false;
-            intent = "order_review";
-            nextConversationContext.lastIntent = intent;
-          } else {
-            reply = ensureOpeningGreeting("Хүсэлтийг авлаа. Ажилтан мэдээллийг шалгаж, тантай холбогдоно. Захиалга хараахан баталгаажаагүй байна.", "mn", claim.recentTurns);
+        const followup = recordedOrderFollowup({
+          recentOrderId: claim.recentOrderId,
+          recordedProductId: claim.context?.currentProductId ?? draft.productId,
+          text,
+          nextProductId: nextConversationContext.currentProductId,
+        });
+        if (followup === "staff") {
+          reply = ensureOpeningGreeting(ORDER_CHANGE_STAFF_REPLY, "mn", claim.recentTurns);
+          resultHandoff = { reason: "manual_order", summary: text.slice(0, 300) };
+          needsFollowup = true;
+          intent = "handoff";
+          pendingOrder = null;
+        } else if (followup === "already") {
+          reply = ensureOpeningGreeting(ORDER_ALREADY_SAVED_REPLY, "mn", claim.recentTurns);
+          resultHandoff = { reason: "manual_order", summary: "Захиалга #" + claim.recentOrderId + " бүртгэгдсэн." };
+          needsFollowup = true;
+          intent = "order_saved";
+          orderId = claim.recentOrderId;
+        } else if (result.order.phone && result.order.address) {
+          pendingOrder = readyInstagramOrder({
+            draft,
+            order: result.order,
+            catalog,
+            context: nextConversationContext,
+            text,
+            turns: claim.recentTurns,
+            customerName,
+          });
+          if (!pendingOrder) {
+            reply = ensureOpeningGreeting("Хүсэлтийг авлаа. Ажилтан мэдээллийг шалгаж, тантай холбогдоно. Захиалга хараахан бүртгэгдээгүй байна.", "mn", claim.recentTurns);
+            resultHandoff = { reason: "manual_order", summary: result.handoff?.summary ?? text.slice(0, 300) };
+            needsFollowup = true;
+            intent = "handoff";
           }
         }
       }
+    }
+
+    if (claim.recentOrderId && changedOrder(text) && !pendingOrder) {
+      reply = ensureOpeningGreeting(ORDER_CHANGE_STAFF_REPLY, "mn", claim.recentTurns);
+      resultHandoff = { reason: "manual_order", summary: text.slice(0, 300) };
+      needsFollowup = true;
+      intent = "handoff";
+      clearDraft = true;
+    } else if (
+      claim.recentOrderId
+      && claim.context?.currentProductId
+      && nextConversationContext.currentProductId
+      && claim.context.currentProductId !== nextConversationContext.currentProductId
+    ) {
+      reply = ensureOpeningGreeting(ORDER_CHANGE_STAFF_REPLY, "mn", claim.recentTurns);
+      resultHandoff = { reason: "manual_order", summary: text.slice(0, 300) };
+      needsFollowup = true;
+      intent = "handoff";
+      pendingOrder = null;
+    }
+
+    if (pendingOrder) {
+      submissionAttempted = true;
+      let placed: Awaited<ReturnType<typeof placeInstagramOrder>> | null = null;
+      try {
+        placed = await placeInstagramOrder(supabase, {
+          conversationId: claim.conversationId,
+          order: {
+            idempotencyKey: instagramOrderKey(
+              claim.conversationId,
+              pendingOrder.productId,
+              pendingOrder.phone,
+              pendingOrder.address,
+            ),
+            customerName: pendingOrder.customerName,
+            customerPhone: pendingOrder.phone,
+            customerAddress: pendingOrder.address,
+            notes: "",
+            items: [{
+              id: pendingOrder.productId,
+              quantity: pendingOrder.quantity,
+              ...(pendingOrder.color ? { variantColor: pendingOrder.color } : {}),
+              ...(pendingOrder.size ? { variantSize: pendingOrder.size } : {}),
+            }],
+          },
+        });
+      } catch (error) {
+        console.error("[instagram] order save failed:", error instanceof Error ? error.message : "unknown error");
+        placed = { ok: false, error: "Захиалга хадгалаагүй." };
+      }
+      if (placed?.ok) {
+        orderId = placed.id;
+        intent = "order_saved";
+        clearDraft = true;
+        reply = ensureOpeningGreeting(orderReceivedReply(placed.id, pendingOrder.model, placed.total), "mn", claim.recentTurns);
+        resultHandoff = { reason: "manual_order", summary: "Захиалга #" + placed.id + " бүртгэгдсэн. Хүргэлтийг зохицуулна уу." };
+        needsFollowup = true;
+      } else {
+        intent = "handoff";
+        reply = ORDER_SAVE_FAILED_REPLY;
+        resultHandoff = { reason: "unanswered", summary: reply };
+        needsFollowup = true;
+        orderId = null;
+      }
+      nextConversationContext = { ...nextConversationContext, lastIntent: intent };
     }
 
     if (!reply) {
@@ -618,38 +690,6 @@ async function processIncoming(
       return;
     }
 
-    if (intent === "order_review" && draft.review) {
-      draft = { ...draft, review: { ...draft.review, promptId: pendingMessageId } };
-    }
-    let notifyFulfillment = false;
-    if (submission) {
-      submissionAttempted = true;
-      const receipt = await confirmInstagramReview(supabase, claim.conversationId, submission, message.mid);
-      if (receipt.status === "superseded") {
-        await discardPendingBotReply(supabase, pendingMessageId);
-        return;
-      }
-      if (receipt.status === "saved") {
-        orderId = receipt.id;
-        notifyFulfillment = !receipt.duplicate;
-        intent = "order_saved";
-        reply = "Захиалга #" + orderId + " бүртгэгдлээ. Барааны дүн " + formatMnt(receipt.total)
-          + ". Төлбөрөө хүргэлтийн үед төлөөрэй. Баярлалаа 😊";
-      } else {
-        intent = "handoff";
-        reply = receipt.status === "changed"
-          ? "Үнэ эсвэл үлдэгдэл өөрчлөгдсөн тул захиалгыг бүртгээгүй. Ажилтан шалгаж өгнө."
-          : "Захиалга бүртгэгдсэн эсэхийг ажилтан шалгана. Дахин батлах шаардлагагүй.";
-        resultHandoff = { reason: "unanswered", summary: reply };
-      }
-      nextConversationContext = { ...nextConversationContext, lastIntent: intent };
-      try {
-        await updatePendingCheckoutReply(supabase, claim.conversationId, pendingMessageId, reply, intent);
-      } catch {
-        // The buyer should still get the result of a committed order.
-        console.warn("[instagram] pending checkout reply could not be updated");
-      }
-    }
     const sent = await sendInstagramReply({
       recipientId: message.senderId,
       text: reply,
@@ -658,22 +698,8 @@ async function processIncoming(
       humanAgent: false,
     }).catch(() => ({ ok: false as const, error: "Instagram хариу илгээхэд алдаа гарлаа." }));
 
-    if (!sent.ok && intent === "order_review") clearDraft = true;
-    let missedAlert = null;
-    if (notifyFulfillment && sent.ok) {
-      const link = adminConversationUrl(claim.conversationId);
-      const notice = "Instagram захиалга #" + orderId + " бүртгэгдлээ. Төлбөр хүлээгдэж байна. Хүргэлтийг зохицуулна уу.\n" + link;
-      const alert = await notifyOwner(notice, claim.conversationId, message.mid, "manual_order");
-      if (!alert.ok) {
-        const status = handoffNotifyStatus(alert);
-        missedAlert = {
-          reason: "manual_order",
-          question: "Захиалга #" + orderId + " бүртгэгдсэн. Төлбөр хүлээгдэж байна. Хүргэлтийг зохицуулна уу.",
-          notifyStatus: status.notifyStatus,
-          notifyError: status.notifyError,
-        };
-      }
-    }
+    if (!sent.ok && intent === "order_saved" && !orderId) clearDraft = true;
+    const missedAlert = null;
     const mediaFailed = sent.ok && Boolean(sent.mediaError);
     if (mediaFailed || (!sent.ok && !resultHandoff)) {
       resultHandoff = { reason: "unanswered", summary: text };
@@ -691,7 +717,7 @@ async function processIncoming(
         resultHandoff,
         [
           orderId ? "Захиалга #" + orderId + " бүртгэгдсэн. Хүргэлтийг зохицуулна уу." : "",
-          submission && !orderId ? reply : "",
+          pendingOrder && !orderId ? reply : "",
           mediaFailed ? "Зураг эсвэл бичлэг илгээгдсэнгүй." : !sent.ok ? "Хариу илгээгдсэнгүй." : "",
           text,
           message.attachments.length > 0 ? "Зураг эсвэл shared post" : "",
