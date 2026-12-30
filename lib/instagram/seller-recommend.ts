@@ -51,7 +51,7 @@ export function namedModelInText(value: string) {
 
 export function isGiftMessage(value: string) {
   const spoken = `${normalizeText(value)} ${normalizeCustomerText(value)}`;
-  return /бэлгэнд|бэлэг болгож|бэлэглэх|бэлэг|belgend|belegend|beleglej|belegleh|beleg|as a gift|for a gift/.test(spoken);
+  return /бэлгэнд|бэлэгт|бэлэг болгож|бэлэглэ|бэлэг|belgend|belegt|belegend|beleglej|belegleh|beleg|as a gift|for a gift/.test(spoken);
 }
 
 export function asksWhichIsBetter(value: string) {
@@ -301,7 +301,19 @@ export function giftRecommendation(input: {
       && (!input.brand || matchStoreFact(item.name)?.id === input.brand)
       && (!input.color || productMatchesColor(item, input.color)))
       ?? (budgetMax ? null : preferred);
-  if (!product) return budgetMax ? "Энэ төсөвт багтах бэлэн цаг одоогоор алга байна." : "Одоогоор бэлэн цаг алга байна.";
+  if (!product) {
+    if (!budgetMax) return "Одоогоор бэлэн цаг алга байна.";
+    const pool = input.catalog.filter((item) => productReady(item)
+      && (!input.brand || matchStoreFact(item.name)?.id === input.brand)
+      && (!input.color || productMatchesColor(item, input.color)));
+    const closest = (pool.length ? pool : input.catalog.filter(productReady))
+      .map((item) => ({ item, price: linePrice(item) ?? item.price }))
+      .filter((row) => row.price > 0)
+      .sort((left, right) => Math.abs(left.price - budgetMax) - Math.abs(right.price - budgetMax) || left.price - right.price)[0];
+    return closest
+      ? `Энэ төсөвт багтах бэлэн цаг одоогоор алга. ${closest.item.name} ${formatMnt(closest.price)}.`
+      : "Энэ төсөвт багтах бэлэн цаг одоогоор алга байна.";
+  }
   const price = linePrice(product) ?? product.price;
   if (!price) return `${product.name}.`;
   return `${product.name} ${formatMnt(price)}. Бэлгэнд тохиромжтой.`;
