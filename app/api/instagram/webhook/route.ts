@@ -465,6 +465,7 @@ async function processIncoming(
             complete: ai ? (request) => ai.sellerReply(request) : null,
             websiteAlreadySentToday: websiteSentToday,
           });
+      if (result.skipSend) return;
       if (websiteSentToday) {
         const stripped = stripWebsiteLink(result.reply);
         reply = stripped || result.reply.replace(/https?:\/\/(?:www\.)?vault13-six\.vercel\.app\S*/gi, "").replace(/\s{2,}/g, " ").trim();

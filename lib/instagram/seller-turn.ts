@@ -36,6 +36,7 @@ import {
   askPhotoModelFor,
   askWhichWatchFor,
   detectCustomerLanguage,
+  type CustomerLanguage,
   ensureOpeningGreeting,
   orderAskFor,
   orderSiteLineFor,
@@ -86,6 +87,12 @@ import { ownerExamplesPrompt, type OwnerReplyExample } from "@/lib/instagram/own
 import { SELLER_TEMPERATURE } from "@/lib/instagram/ai";
 import { IN_STOCK_WATCHES, matchFallbackPrice } from "@/lib/instagram/store-facts";
 import { stripWebsiteLink, websiteAlreadySentToday } from "@/lib/instagram/order-site";
+import {
+  closingKind,
+  customerHasRealQuestion,
+  restatesRecentShopTurn,
+  THANKS_REPLY,
+} from "@/lib/instagram/closing";
 import type { ConversationContext, ConversationTurn, Draft } from "@/lib/instagram/types";
 import {
   WATCH_VISION_CANDIDATE_MIN,
@@ -117,6 +124,7 @@ export type SellerResult = {
   intent: string;
   media?: SellerMedia;
   context?: ConversationContext;
+  skipSend?: boolean;
 };
 
 let knowledgeCache: string | null = null;
@@ -157,6 +165,7 @@ export function sellerSystemPrompt(knowledge: string, ownerExamples: OwnerReplyE
     "Mhn, тийм, за, and ok only acknowledge the watch. They have not decided to order. If the previous bot reply offered catalog photos or videos, a short yes is a media request, not an order.",
     "The first reply that introduces a watch greets once, then gives the full model name and price, then short confirmed details and A-zone free delivery. The server will add local delivery terms and scheduling. Do not include an order request or the website in that first product-info reply.",
     `After the price, respond to the latest question without a pitch. Do not ask for an address, phone, name, payment method, or a customer photo, and do not append "${SOFT_ORDER_CTA}" or "${DIRECT_ADDRESS_ASK}", unless they clearly want to buy or ask how to order. Do not add a follow-up question of your own. No repeat requests, no push after thanks or hesitation.`,
+    `Thank-you, acknowledgment, and closing messages such as "zaa bayrllaa", "bayrllaa", "баярлалаа", "ok", "за ойлголоо", 👍, or ❤️ need a reply only when one is actually needed. If a short reply fits, say only "${THANKS_REPLY}". Pure filler such as "Ooooo" needs no reply. If a thanks message also asks a real question, answer the question. Never re-send, translate, or paraphrase a recent shop or owner message, including Latin and Cyrillic copies of the same sentence.`,
     `Use "${DIRECT_ADDRESS_ASK}" once, only if they explicitly want to order. Ask only for address and phone. Only when asked how to order, you can say "${SOFT_ORDER_CTA}".`,
     "Clarify product model, color, or quantity only when those are unclear. Do not require the customer's name or a payment choice.",
     "The server sends requested images or videos from the matching live catalog item. Do not claim a file was sent. Do not generate media links.",
@@ -1404,7 +1413,33 @@ function withMediaOffer(result: SellerResult, input: {
   return { ...result, reply, context };
 }
 
-export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult> {
+function skipClosingReply(context?: ConversationContext): SellerResult {
+  return { reply: "", skipSend: true, intent: "closing", handoff: null, order: null, context };
+}
+
+function thanksClosingReply(language: CustomerLanguage, turns: ConversationTurn[], context?: ConversationContext): SellerResult {
+  return {
+    reply: ensureOpeningGreeting(THANKS_REPLY, language, turns),
+    intent: "thanks",
+    handoff: null,
+    order: null,
+    context,
+  };
+}
+
+function suppressShopRestatement(input: SellerInput, result: SellerResult): SellerResult {
+  if (result.skipSend || result.handoff || result.media || result.order) return result;
+  if (customerHasRealQuestion(input.text) || /[?？]/.test(result.reply)) return result;
+  if (!restatesRecentShopTurn(result.reply, input.turns ?? [])) return result;
+  const turns = input.turns ?? [];
+  const language = replyLanguageForChat(input.text, turns);
+  if (closingKind(input.text) === "thanks") {
+    return thanksClosingReply(language, turns, result.context ?? input.context);
+  }
+  return skipClosingReply(result.context ?? input.context);
+}
+
+async function runAiSellerTurnBody(input: SellerInput): Promise<SellerResult> {
   const turns = input.turns ?? [];
   const overview = watchOverview(input);
   if (overview) return overview;
@@ -1487,8 +1522,10 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
   if (mn && customerWillDecideLater(input.text)) {
     return finish(simple("Тэгээрэй 😊", "decide_later"));
   }
-  if (mn && turns.length && /^(?:за |za )?(?:баярлалаа|баярлалаа шүү|bayrlalaa|bayarlalaa|thanks|thank you)$/i.test(normalizeText(input.text))) {
-    return finish(simple("Зүгээр ээ 😊", "thanks"));
+  if (turns.length && !input.newMedia && !input.photoNote) {
+    const closing = closingKind(input.text);
+    if (closing === "filler" || closing === "ack") return skipClosingReply(current);
+    if (closing === "thanks") return thanksClosingReply(language, turns, current);
   }
   const brandQuestion = brandInText(input.text) ?? (typeof current.confirmed.discussedBrand === "string" ? current.confirmed.discussedBrand : null);
   if (mn && asksBrandWideStock(input.text, input.catalog) && brandQuestion) {
@@ -1640,4 +1677,8 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
     }
   }
   return finish({ ...result, reply, order: null, context: current });
+}
+
+export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult> {
+  return suppressShopRestatement(input, await runAiSellerTurnBody(input));
 }
