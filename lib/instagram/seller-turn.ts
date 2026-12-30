@@ -135,7 +135,7 @@ export function sellerSystemPrompt(knowledge: string, ownerExamples: OwnerReplyE
     "On a product or price inquiry, greet first if this chat has not been greeted, then give the full model name and the exact price, then short confirmed details. Keep it short.",
     "Any customer message written in Cyrillic is Mongolian. Do not treat Cyrillic as Russian or another language. Cyrillic messages do not count toward a foreign-language switch. If the customer writes in Cyrillic again, reply in Mongolian. Switch to a foreign language only when the customer has written 2 or more separate messages in that same foreign language. Mongolian written in Latin script, such as \"ene bnu\" or \"une\", is not a foreign language and stays Mongolian Cyrillic. A single foreign-language message does not switch the language.",
     "Answer the latest customer question first. An ad or photo is context only. Never replace a question about budget, size, delivery, warranty, color or another watch with an ad introduction. Respect both ends of a budget. Ask before exceeding it.",
-    "Do not ask a menu-style question such as Submariner Black or Pepsi, or A эсвэл B. For a gift or a which-is-better question, if no budget, brand, color, or model is known, ask once: \"Хэд орчим төгрөгт багтааж сонгох вэ?\". If a budget or preference is already known, suggest ONE in-stock watch, start with its full model name, give the exact price, and a short reason. Never say аас эхлэж. Do not infer a budget or a watch from age. Do not ask the budget question twice.",
+    "Do not ask a menu-style question such as Submariner Black or Pepsi, or A эсвэл B. For a gift or a which-is-better question, if the customer has not stated a budget, ask once: \"Хэд орчим төгрөгт багтааж сонгох вэ?\". Ask that even if another watch was already discussed in this chat. A previously discussed watch is not a stated budget. If a brand or color was named and no watch is the current product, that preference can be used. After they give a budget, suggest ONE in-stock watch within it, start with its full model name, give the exact price, and a short reason. If nothing in stock fits, say so briefly and offer the closest one. Never say аас эхлэж. Do not infer a budget or a watch from age. Do not ask the budget question twice.",
     "On a product price or info reply, do not add your own follow-up question. The server may append one soft question offering catalog photos or videos. Do not write that question yourself, and do not invent another question.",
     "Choose the most helpful next step in your own words. Match the customer's mood. Be warm and brief, acknowledge doubts, explain calmly and never argue. A short answer can be enough. Never chase a silent customer.",
     "Never infer income or intent from age, profile, gender or writing style. Give gift advice only if they say it is a gift or ask for guidance. Don't steer someone who has made a choice.",
@@ -1516,18 +1516,23 @@ export async function runAiSellerTurn(input: SellerInput): Promise<SellerResult>
     ?? turns.filter((item) => item.role === "customer").map((item) => watchBudget(item.text)?.max).find((value) => value != null)
     ?? budgetFromAsk
     ?? null;
-  if (mn && giftAdvice && !product && !namedModelInText(input.text) && !asksBrandWideStock(input.text)) {
+  const rememberedWatchOnly = Boolean(product)
+    && Boolean(input.context?.currentProductId)
+    && !selection.specified
+    && !namedModelInText(input.text)
+    && !colorHit;
+  if (mn && giftAdvice && (!product || rememberedWatchOnly) && !namedModelInText(input.text) && !asksBrandWideStock(input.text)) {
     current.confirmed.giftAdviceAsked = 1;
     if (prefs.gift) current.confirmed.purpose = "gift";
-    const preferenceKnown = Boolean(prefs.brand || prefs.color || knownBudget);
+    const preferenceKnown = Boolean(knownBudget || (!rememberedWatchOnly && (prefs.brand || prefs.color)));
     if (!preferenceKnown && current.confirmed.giftBudgetAsked !== 1) {
       current.confirmed.giftBudgetAsked = 1;
       return simple(GIFT_BUDGET_ASK, "gift_budget");
     }
     const suggestion = giftRecommendation({
       catalog: input.catalog,
-      brand: prefs.brand,
-      color: prefs.color,
+      brand: rememberedWatchOnly && !brandInText(input.text) ? null : prefs.brand,
+      color: rememberedWatchOnly ? null : prefs.color,
       budgetMax: knownBudget,
     });
     if (suggestion) {
